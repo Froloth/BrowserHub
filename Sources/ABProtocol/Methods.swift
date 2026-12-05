@@ -1,0 +1,117 @@
+public import ABCore
+
+/// Method names of the client/daemon protocol.
+public enum RPCMethod: String, Sendable, CaseIterable {
+    case hello = "hello"
+    case daemonStatus = "daemon.status"
+    case daemonStop = "daemon.stop"
+    case sessionOpen = "session.open"
+    case sessionList = "session.list"
+    case sessionClose = "session.close"
+}
+
+public struct HelloParams: Sendable, Equatable, Codable {
+    public var protocolVersion: Int
+    public var clientBuild: String
+
+    public init(protocolVersion: Int, clientBuild: String) {
+        self.protocolVersion = protocolVersion
+        self.clientBuild = clientBuild
+    }
+}
+
+public struct HelloResult: Sendable, Equatable, Codable {
+    public var protocolVersion: Int
+    public var daemonBuild: String
+    public var pid: Int32
+    public var sessionCount: Int
+
+    public init(protocolVersion: Int, daemonBuild: String, pid: Int32, sessionCount: Int) {
+        self.protocolVersion = protocolVersion
+        self.daemonBuild = daemonBuild
+        self.pid = pid
+        self.sessionCount = sessionCount
+    }
+}
+
+public struct BrowserInfo: Sendable, Equatable, Codable {
+    /// For example `Chrome/159.0.8154.58`.
+    public var product: String
+    /// CDP protocol version reported by the browser.
+    public var protocolVersion: String
+    public var pid: Int32
+    public var headless: Bool
+
+    public init(product: String, protocolVersion: String, pid: Int32, headless: Bool) {
+        self.product = product
+        self.protocolVersion = protocolVersion
+        self.pid = pid
+        self.headless = headless
+    }
+}
+
+public enum SessionState: String, Sendable, Codable {
+    case running
+    case crashed
+}
+
+public struct SessionInfo: Sendable, Equatable, Codable {
+    public var id: SessionID
+    public var state: SessionState
+    public var browser: BrowserInfo
+
+    public init(id: SessionID, state: SessionState, browser: BrowserInfo) {
+        self.id = id
+        self.state = state
+        self.browser = browser
+    }
+}
+
+public struct SessionParams: Sendable, Equatable, Codable {
+    public var session: SessionID
+
+    public init(session: SessionID) {
+        self.session = session
+    }
+}
+
+public struct SessionOpenResult: Sendable, Equatable, Codable {
+    public var session: SessionInfo
+    /// False when the session already existed and was reused.
+    public var created: Bool
+
+    public init(session: SessionInfo, created: Bool) {
+        self.session = session
+        self.created = created
+    }
+}
+
+public struct SessionListResult: Sendable, Equatable, Codable {
+    public var sessions: [SessionInfo]
+
+    public init(sessions: [SessionInfo]) {
+        self.sessions = sessions
+    }
+}
+
+public struct DaemonStatusResult: Sendable, Equatable, Codable {
+    public var pid: Int32
+    public var daemonBuild: String
+    public var protocolVersion: Int
+    public var sessions: [SessionInfo]
+
+    public init(pid: Int32, daemonBuild: String, protocolVersion: Int, sessions: [SessionInfo]) {
+        self.pid = pid
+        self.daemonBuild = daemonBuild
+        self.protocolVersion = protocolVersion
+        self.sessions = sessions
+    }
+}
+
+public struct Acknowledgement: Sendable, Equatable, Codable {
+    public var ok: Bool
+
+    public init() {
+        self.ok = true
+    }
+}

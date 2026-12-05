@@ -1,0 +1,82 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+let strict: [SwiftSetting] = [
+    .treatAllWarnings(as: .error),
+    .enableUpcomingFeature("ExistentialAny"),
+    .enableUpcomingFeature("InternalImportsByDefault"),
+    .enableUpcomingFeature("MemberImportVisibility"),
+]
+
+let nioCore: Target.Dependency = .product(name: "NIOCore", package: "swift-nio")
+let nioPosix: Target.Dependency = .product(name: "NIOPosix", package: "swift-nio")
+let nioHTTP1: Target.Dependency = .product(name: "NIOHTTP1", package: "swift-nio")
+
+let package = Package(
+    name: "agent-browser",
+    platforms: [.macOS(.v15)],
+    products: [
+        .executable(name: "agent-browser", targets: ["agent-browser"]),
+        .executable(name: "agent-browserd", targets: ["agent-browserd"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.3"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
+    ],
+    targets: [
+        // Pure value types. No I/O, no NIO, no platform libc.
+        .target(name: "ABCore", swiftSettings: strict),
+        .target(name: "ABProtocol", dependencies: ["ABCore"], swiftSettings: strict),
+
+        // Boundary modules.
+        .target(name: "ABSystem", swiftSettings: strict),
+        .target(name: "ABTransport", dependencies: ["ABCore", nioCore, nioPosix], swiftSettings: strict),
+        .target(name: "ABCDP", dependencies: ["ABCore", "ABTransport", nioCore], swiftSettings: strict),
+        .target(
+            name: "ABChromium",
+            dependencies: ["ABCore", "ABCDP", "ABSystem", "ABTransport", nioPosix],
+            swiftSettings: strict
+        ),
+        .target(
+            name: "ABDaemon",
+            dependencies: ["ABCore", "ABProtocol", "ABSystem", "ABTransport", "ABChromium", nioCore, nioPosix],
+            swiftSettings: strict
+        ),
+        .target(
+            name: "ABClient",
+            dependencies: ["ABCore", "ABProtocol", "ABSystem", "ABTransport", nioCore, nioPosix],
+            swiftSettings: strict
+        ),
+
+        .executableTarget(
+            name: "agent-browser",
+            dependencies: [
+                "ABClient", "ABCore", "ABProtocol", "ABSystem", nioPosix,
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ],
+            swiftSettings: strict
+        ),
+        .executableTarget(
+            name: "agent-browserd",
+            dependencies: ["ABCore", "ABDaemon", "ABSystem"],
+            swiftSettings: strict
+        ),
+
+        // Test support.
+        .target(name: "ABFixtureServer", dependencies: [nioCore, nioPosix, nioHTTP1], swiftSettings: strict),
+
+        .testTarget(name: "ABCoreTests", dependencies: ["ABCore"], swiftSettings: strict),
+        .testTarget(name: "ABProtocolTests", dependencies: ["ABCore", "ABProtocol"], swiftSettings: strict),
+        .testTarget(name: "ABCDPTests", dependencies: ["ABCore", "ABCDP"], swiftSettings: strict),
+        .testTarget(
+            name: "ABChromiumTests",
+            dependencies: ["ABCore", "ABCDP", "ABChromium", "ABSystem", "ABFixtureServer", nioPosix],
+            swiftSettings: strict
+        ),
+        .testTarget(
+            name: "ABEndToEndTests",
+            dependencies: ["agent-browser", "agent-browserd", "ABCore", "ABProtocol"],
+            swiftSettings: strict
+        ),
+    ]
+)

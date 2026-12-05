@@ -1,0 +1,137 @@
+import ABClient
+import ABCore
+import ABProtocol
+import ABSystem
+import ArgumentParser
+import Foundation
+import NIOPosix
+
+/// What a command hands back for printing.
+struct CommandOutput {
+    var data: JSONValue
+    var text: String
+
+    init(_ data: some Encodable, text: String) throws(ABError) {
+        do {
+            self.data = try JSONValue(encoding: data)
+        } catch {
+            throw ABError(.internalError, "cannot encode the command result")
+        }
+        self.text = text
+    }
+}
+
+/// A command that talks to the daemon and reports through the shared output contract.
+protocol ABCommand: AsyncParsableCommand {
+    static var commandName: String { get }
+    var options: GlobalOptions { get }
+    func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput
+}
+
+extension ABCommand {
+    /// Runs the command, prints its output, and returns the process exit code.
+    func runReturningExitCode() async -> ABCore.ExitCode {
+        do {
+            let output = try await execute(try CommandContext.make())
+            if options.json {
+                printJSON(CLIEnvelope(command: Self.commandName, data: output.data))
+            } else {
+                print(output.text)
+            }
+            return .success
+        } catch {
+            if options.json {
+                printJSON(CLIEnvelope(command: Self.commandName, error: error))
+            } else {
+                var message = "error: \(error.message) [\(error.code.rawValue)]"
+                if let hint = error.hint { message += "\nhint: \(hint)" }
+                FileHandle.standardError.write(Data((message + "\n").utf8))
+            }
+            return error.code.exitCode
+        }
+    }
+
+    // The exit code is carried by an `ExitCode` error so ArgumentParser's own `main` is not needed.
+    mutating func run() async throws {
+        throw CommandExit(code: await runReturningExitCode())
+    }
+
+    private func printJSON(_ envelope: CLIEnvelope) {
+        // Encoding a value built from Codable DTOs does not fail; an empty object keeps the contract if it ever does.
+        let bytes = (try? JSONCoding.encode(envelope)) ?? Array("{}".utf8)
+        print(String(decoding: bytes, as: UTF8.self))
+    }
+}
+
+struct CommandExit: Error {
+    var code: ABCore.ExitCode
+}
+
+struct CommandContext {
+    var environment: [String: String]
+    var client: DaemonClient
+
+    static func make() throws(ABError) -> CommandContext {
+        let environment = CurrentProcess.environment
+        let paths = try AppPaths.resolve(environment: environment, userHome: CurrentProcess.userHomeDirectory)
+        guard let executable = CurrentProcess.executablePath() else {
+            throw ABError(.daemonUnreachable, "cannot determine the path of this executable")
+        }
+        // The daemon is always the sibling of this binary; PATH is never searched.
+        let daemonExecutable = URL(fileURLWithPath: executable).deletingLastPathComponent()
+            .appendingPathComponent("agent-browserd").path
+        return CommandContext(
+            environment: environment,
+            client: DaemonClient(
+                configuration: DaemonClientConfiguration(
+                    paths: paths, daemonExecutable: daemonExecutable, environment: environment),
+                group: MultiThreadedEventLoopGroup(numberOfThreads: 1)
+            )
+        )
+    }
+
+    /// Runs `body` against the daemon, starting it when needed.
+    func daemon<Result: Sendable>(
+        autoStart: Bool,
+        _ body: (DaemonConnection) async throws(ABError) -> Result
+    ) async throws(ABError) -> Result {
+        guard let result = try await client.withConnection(autoStart: autoStart, body) else {
+            throw ABError(.daemonUnreachable, "the daemon is not running")
+        }
+        return result
+    }
+
+    /// Runs `body` only when a daemon is already running. Returns nil otherwise.
+    func daemonIfRunning<Result: Sendable>(
+        _ body: (DaemonConnection) async throws(ABError) -> Result
+    ) async throws(ABError) -> Result? {
+        try await client.withConnection(autoStart: false, body)
+    }
+}
+
+@main
+enum Main {
+    static func main() async {
+        do {
+            var command = try Root.parseAsRoot()
+            if var asyncCommand = command as? any AsyncParsableCommand {
+                try await asyncCommand.run()
+            } else {
+                try command.run()
+            }
+            exit(ABCore.ExitCode.success.rawValue)
+        } catch let exitRequest as CommandExit {
+            exit(exitRequest.code.rawValue)
+        } catch {
+            // Help and version requests exit 0; every parse or validation failure is a usage error.
+            let isSuccess = Root.exitCode(for: error) == ArgumentParser.ExitCode.success
+            let message = Root.fullMessage(for: error)
+            if isSuccess {
+                print(message)
+                exit(ABCore.ExitCode.success.rawValue)
+            }
+            FileHandle.standardError.write(Data((message + "\n").utf8))
+            exit(ABCore.ExitCode.usage.rawValue)
+        }
+    }
+}

@@ -1,0 +1,159 @@
+import ABCDP
+import ABChromium
+import ABCore
+import ABFixtureServer
+import ABSystem
+import Foundation
+import NIOPosix
+import Synchronization
+import Testing
+
+/// Shared resources for tests that drive a real browser.
+enum TestBrowser {
+    static let executable: BrowserExecutable? = try? BrowserLocator.locate(
+        explicitPath: nil, environment: ProcessInfo.processInfo.environment
+    ) { FileManager.default.isExecutableFile(atPath: $0) }
+
+    static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
+
+    /// Chrome can take several seconds to quit when asked right after startup, and the profile is
+    /// thrown away anyway, so tests do not wait for a graceful exit for long.
+    static let closeGracePeriod: Duration = .seconds(1)
+
+    /// Launches a headless browser on a throwaway profile, runs `body`, then closes and cleans up.
+    static func with<T: Sendable>(_ body: (ChromiumBrowser) async throws -> T) async throws -> T {
+        let executable = try #require(executable)
+        let profile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ab-test-\(UUID().uuidString.prefix(8))").path
+        defer { try? FileManager.default.removeItem(atPath: profile) }
+        let browser = try await ChromiumLauncher.launch(
+            ChromiumLaunchOptions(
+                executable: executable, userDataDirectory: profile,
+                environment: ProcessInfo.processInfo.environment),
+            group: group)
+        do {
+            let result = try await body(browser)
+            await browser.close(gracePeriod: closeGracePeriod)
+            return result
+        } catch {
+            await browser.close(gracePeriod: closeGracePeriod)
+            throw error
+        }
+    }
+}
+
+/// Collects CDP events so a test can wait for one without missing earlier ones.
+final class EventLog: Sendable {
+    private let events = Mutex<[CDPEvent]>([])
+
+    init(_ connection: CDPConnection) async {
+        let stream = await connection.events()
+        Task { [self] in
+            for await event in stream {
+                events.withLock { $0.append(event) }
+            }
+        }
+    }
+
+    /// Number of events seen so far. Take it before an action to wait for events caused by the action.
+    var count: Int { events.withLock { $0.count } }
+
+    /// Returns the first matching event at or after position `start`, waiting for it if needed.
+    func first(after start: Int = 0, where predicate: @escaping @Sendable (CDPEvent) -> Bool) async throws -> CDPEvent {
+        try await withDeadline(.seconds(20), clock: ContinuousClock(), what: "CDP event") { [self] in
+            while true {
+                if let match = events.withLock({ $0.dropFirst(start).first(where: predicate) }) { return match }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+    }
+}
+
+/// The accessible name and DOM identity of one node of `Accessibility.getFullAXTree`.
+struct AXButton: Equatable {
+    var name: String
+    var hasBackendNodeID: Bool
+}
+
+func buttons(in tree: JSONValue) -> [AXButton] {
+    (tree["nodes"]?.arrayValue ?? []).compactMap { node in
+        guard node["role"]?["value"]?.stringValue == "button" else { return nil }
+        return AXButton(
+            name: node["name"]?["value"]?.stringValue ?? "", hasBackendNodeID: node["backendDOMNodeId"]?.intValue != nil)
+    }
+}
+
+@Suite(.enabled(if: TestBrowser.executable != nil, "no Chromium-family browser is installed"), .serialized)
+struct ChromiumIntegrationTests {
+    @Test func launchAnswersOverThePipeAndClosesCleanly() async throws {
+        let (product, status) = try await TestBrowser.with { browser in
+            let version = try await browser.connection.send("Browser.getVersion")
+            #expect(version["product"]?.stringValue == browser.version.product)
+            #expect(browser.process.exitStatus == nil)
+            return (browser.version.product, browser.process)
+        }
+        #expect(product.contains("/"))
+        // `close()` returned, so the process has been reaped.
+        #expect(status.exitStatus != nil)
+    }
+
+    @Test func accessibilityTreeCoversShadowRootsAndCrossSiteFrames() async throws {
+        let server = try await FixtureServer.start(group: TestBrowser.group)
+        defer { Task { await server.stop() } }
+
+        try await TestBrowser.with { browser in
+            let cdp = browser.connection
+            let log = await EventLog(cdp)
+
+            let target = try await cdp.send("Target.createTarget", params: ["url": "about:blank"])
+            let targetID = try #require(target["targetId"]?.stringValue)
+            let attached = try await cdp.send(
+                "Target.attachToTarget", params: ["targetId": .string(targetID), "flatten": true])
+            let page = try #require(attached["sessionId"]?.stringValue)
+            _ = try await cdp.send("Page.enable", sessionID: page)
+            _ = try await cdp.send(
+                "Target.setAutoAttach",
+                params: ["autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true], sessionID: page)
+
+            // Shadow DOM: open and closed roots are both in the tree, with DOM node ids.
+            var mark = log.count
+            _ = try await cdp.send("Page.navigate", params: ["url": .string(server.url("/shadow.html"))], sessionID: page)
+            _ = try await log.first(after: mark) { $0.method == "Page.loadEventFired" && $0.sessionId == page }
+            let shadowTree = try await cdp.send("Accessibility.getFullAXTree", sessionID: page)
+            let shadowButtons = buttons(in: shadowTree)
+            for name in ["Light action", "Open shadow action", "Closed shadow action"] {
+                #expect(shadowButtons.contains(AXButton(name: name, hasBackendNodeID: true)), "missing \(name)")
+            }
+
+            // Frames: the cross-site frame is a separate target reached through its own session.
+            mark = log.count
+            _ = try await cdp.send("Page.navigate", params: ["url": .string(server.url("/frames.html"))], sessionID: page)
+            _ = try await log.first(after: mark) { $0.method == "Page.loadEventFired" && $0.sessionId == page }
+
+            let topButtons = buttons(in: try await cdp.send("Accessibility.getFullAXTree", sessionID: page))
+            // The tree of the top frame stops at frame boundaries: each frame is fetched on its own.
+            #expect(topButtons == [AXButton(name: "Top action", hasBackendNodeID: true)])
+
+            let frameTree = try await cdp.send("Page.getFrameTree", sessionID: page)
+            let childFrames = frameTree["frameTree"]?["childFrames"]?.arrayValue ?? []
+            // The page session lists only the same-site frame. The cross-site frame is a separate target.
+            #expect(childFrames.compactMap { $0["frame"]?["url"]?.stringValue } == [server.url("/inner.html")])
+            let sameSite = try #require(
+                childFrames.first { $0["frame"]?["url"]?.stringValue?.contains("127.0.0.1") == true })
+            let sameSiteFrameID = try #require(sameSite["frame"]?["id"]?.stringValue)
+            let sameSiteButtons = buttons(
+                in: try await cdp.send(
+                    "Accessibility.getFullAXTree", params: ["frameId": .string(sameSiteFrameID)], sessionID: page))
+            #expect(sameSiteButtons.contains(AXButton(name: "Inner action", hasBackendNodeID: true)))
+
+            let iframeAttached = try await log.first { event in
+                event.method == "Target.attachedToTarget" && event.sessionId == page
+                    && event.params["targetInfo"]?["type"]?.stringValue == "iframe"
+            }
+            let iframeSession = try #require(iframeAttached.params["sessionId"]?.stringValue)
+            let crossSiteButtons = buttons(
+                in: try await cdp.send("Accessibility.getFullAXTree", sessionID: iframeSession))
+            #expect(crossSiteButtons.contains(AXButton(name: "Inner action", hasBackendNodeID: true)))
+        }
+    }
+}

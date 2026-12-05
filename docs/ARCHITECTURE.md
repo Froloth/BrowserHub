@@ -1,0 +1,475 @@
+# Architecture
+
+This document is the approved architecture of `agent-browser`. It resolves the open decisions listed in
+[VISION.md](VISION.md). The decisions themselves are recorded in [adr/](adr/).
+
+Each section says what is **implemented** (Phase 1, milestone M1.0) and what is **planned**.
+Statements about Chrome are either measured (see [Measurements](#measurements)) or marked as not measured.
+
+## Summary
+
+| Axis | Decision |
+| --- | --- |
+| Engine | Chromium over CDP is the only backend. Core models contain no CDP types. A `BrowserEngine` protocol is extracted only when a second adapter is built. |
+| CDP transport | `--remote-debugging-pipe` (descriptors 3 and 4) by default. WebSocket is used only to attach to an external browser (Phase 3). |
+| Topology | Thin CLI `agent-browser` and daemon `agent-browserd`, JSON-RPC 2.0 over a Unix domain socket, one JSON document per line. One session owns one Chrome process and one profile directory. |
+| Snapshot | CDP accessibility tree, a pure normalizer, then `@eN` refs. A ref is keyed by frame document and `backendDOMNodeId`, is issued only when a snapshot is delivered, and dies on main-frame navigation. |
+| TUI | Own implementation with pure `reduce` and `render` functions. Human takeover works inside the terminal first; relaunching a headed window is the fallback. |
+| Dependencies | `swift-argument-parser` and `swift-nio`. |
+| Platforms | macOS and Linux. Linux CI starts in Phase 2. |
+
+## 1. Browser engine
+
+`ABCore` and `ABProtocol` must not reference CDP types. CDP knowledge lives in `ABCDP` (protocol) and
+`ABChromium` (launching and driving). When a second adapter is funded, the engine protocol is extracted
+from the public surface of `ABChromium`. Candidates, in order: WebDriver BiDi, then `WKWebView`.
+
+| Criterion | Chromium CDP | `WKWebView` |
+| --- | --- | --- |
+| Real-web parity | Highest | WebKit-specific differences |
+| Headless and headed | Same binary (`--headless=new`); switching needs a relaunch | No true headless; needs an offscreen window and an AppKit run loop |
+| Network interception | `Network` and `Fetch` domains, response bodies | No public API for http/https interception |
+| Accessibility tree | `Accessibility.getFullAXTree` with DOM node ids | No public API to read it from outside the page |
+| Trusted input | `Input.*` produces trusted events | Script-dispatched events are untrusted |
+| Cross-site frames | Separate targets driven through auto-attached sessions | Frame-targeted script evaluation only |
+| Portability | macOS and Linux | macOS only |
+| Daemon constraints | Out-of-process engine; no main-thread requirement | Every call on the main thread |
+
+### Transport
+
+The daemon starts Chrome with `posix_spawn`, maps one pipe to descriptor 3 (commands) and one to
+descriptor 4 (messages), and frames messages with a NUL byte. No TCP port is opened, so no other local
+process can drive the browser. `CDPTransport` is a protocol because the scripted in-memory transport is
+needed for tests from the start.
+
+### Browser binary and profile
+
+- Lookup order: explicit path, `AGENT_BROWSER_CHROME`, then system locations (Chrome for Testing, Chrome,
+  Chromium, Edge on macOS; `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` on
+  `PATH` on Linux). An explicit or environment path that is not executable is an error and does not fall
+  through. **Implemented.**
+- The daemon always passes its own `--user-data-dir`. It must not drive the user's everyday browser profile.
+- No flag hides automation from web pages. `--no-sandbox` is never added by default. **Implemented, tested.**
+- Managed download of a pinned Chrome for Testing (`agent-browser install`) is planned for Phase 2.
+
+### Headless and headed
+
+Chrome cannot change mode while running. Switching relaunches the browser on the same profile and carries
+over cookies (`Storage.getCookies` / `Storage.setCookies`, including session cookies) and tab URLs.
+In-page script state and half-filled forms are lost. For that reason human takeover prefers the terminal
+(section 4). **Planned for Phase 2.**
+
+## 2. Process and session topology
+
+```
+agent-browser (CLI) ─┐
+agent-browser tui   ─┼─ Unix socket · JSON-RPC 2.0 · NDJSON ─▶ agent-browserd ─┬─ pipe ─▶ Chrome (session A)
+agent-browser mcp   ─┘                                                         └─ pipe ─▶ Chrome (session B)
+```
+
+### Daemon lifecycle (implemented)
+
+- Two executables. The client starts only the `agent-browserd` that sits next to it; `PATH` is not searched.
+- One daemon per home directory. It holds `run/daemon.instance.lock` (`flock`) for its whole life.
+- Auto-start: a failed connect makes the client take `run/daemon.start.lock`, spawn the daemon in a new
+  session with stdio redirected to `logs/daemon.log`, and poll the socket. Only one client starts it.
+- Read-only commands (`daemon status`, `session list`) and `daemon stop` never start a daemon.
+- Handshake: the first request on a connection must be `hello`. It carries the protocol version. The
+  reply carries the daemon's build identity (version, binary size, binary modification time). A client
+  that finds a daemon from another build stops it when it has no sessions and starts its own; otherwise
+  the command fails with `protocol_mismatch` (exit code 10).
+- `daemon stop` returns only after the daemon has closed every browser and released its instance lock.
+- Shutdown: `SIGTERM`, `SIGINT`, `daemon.stop`, or five minutes with no session and no client
+  (`AGENT_BROWSER_DAEMON_IDLE_SECONDS`, 1 to 86400). The daemon closes every session, then removes the socket.
+- A client that starts a daemon watches it: if the daemon exits before its socket answers, the command
+  fails at once with `daemon_unreachable` and points at `logs/daemon.log`.
+- A starting daemon waits up to ten seconds for the instance lock, so it can follow one that is shutting down.
+
+### Sessions and profiles
+
+| Concept | Definition | State |
+| --- | --- | --- |
+| Session | A live automation context, named by `--session` (default `default`, or `AGENT_BROWSER_SESSION`) | Implemented |
+| Ephemeral session | Uses `sessions/<id>/profile`; the directory is deleted when the session closes | Implemented |
+| Profile | A persistent identity in `profiles/<name>/`, selected with `--profile` | Planned (M1.2) |
+
+- Session names are validated: 1 to 64 characters from `A-Z a-z 0-9 . _ -`, not starting with a dot.
+- Two concurrent opens of the same session start one browser.
+- Opening a session whose browser has exited (`crashed`) starts a new browser.
+- Two sessions must not open the same persistent profile; the second fails with `profile_in_use`. Planned.
+- Browser contexts are not used for isolation: they cannot express persistent profiles and share one process.
+
+### Directories and socket
+
+- Home: `AGENT_BROWSER_HOME`, else `~/Library/Application Support/agent-browser` on macOS and
+  `$XDG_STATE_HOME/agent-browser` (or `~/.local/state/agent-browser`) on Linux.
+- Layout: `run/` (socket and locks), `logs/`, `sessions/<id>/` (profile, `browser.log`), later `profiles/`.
+- Every directory is created with mode `0700`; the socket has mode `0600`. **Implemented.**
+- The socket path is checked against the platform limit (103 bytes on macOS, 107 on Linux) and can be
+  overridden with `AGENT_BROWSER_SOCKET`. **Implemented, tested.**
+- Checking the peer uid of each connection is planned. NIO exposes no option for it, so it needs the raw
+  descriptor.
+
+### Crash recovery
+
+| Event | Detection | Behaviour | State |
+| --- | --- | --- | --- |
+| Chrome exits | `waitpid` on a dedicated thread | Session becomes `crashed`; the next `session open` starts a new browser. A failed action must never be replayed automatically. | Implemented (state only) |
+| Renderer crash | `Inspector.targetCrashed` | Only that tab is marked crashed; `reload` recovers it | Planned |
+| Daemon dies | Client connect fails | Chrome exits because its pipe closes (see below). The next command starts a new daemon over the stale socket. | Implemented, tested |
+| Client dies | Socket end-of-file | A running action finishes; subscriptions are dropped | Implemented, not covered by a test |
+
+Chrome does exit when its debugging pipe closes, but not always quickly. Measured with Chrome 159: 0.1 to
+0.7 seconds when the browser had been up for three seconds, and 3 to 9 seconds when the pipe closed right
+after startup, with one trial that took more than 29 seconds. A daemon that restarts onto a persistent profile within that
+window would find the profile locked. The **janitor** (planned, M1.2) therefore records each browser's pid
+and start time in the session directory and kills leftovers when a daemon starts.
+
+On macOS the browser needs a logged-in desktop session, in headless mode too. Measured with Chrome 159:
+after the login session ended, every launch aborted in `HIServices _RegisterApplication` (`SIGABRT`). The
+launcher reports this as `engine_error` (exit code 9) with a hint. Whether `chrome-headless-shell` avoids
+the requirement is not measured.
+
+The session journal (`sessions/<id>/state.json`: profile, launch options, last tab URLs; never cookies or
+page content) and `session resume` are planned for Phase 2.
+
+## 3. Snapshot and action protocol
+
+Everything in this section is **planned** unless marked otherwise. The frame and shadow-root facts it
+depends on are measured.
+
+### Snapshot pipeline
+
+1. **Collect** (`ABChromium`): attach to every frame with `Target.setAutoAttach {flatten: true}` and read
+   `Accessibility.getFullAXTree` per frame into `RawAXNode` values.
+2. **Normalize** (`ABCore`, pure): drop ignored, generic and presentational nodes, collapse single-child
+   wrappers, merge inline text, remove names duplicated by a child, splice child frames in at their owner
+   `iframe` node.
+3. **Assign refs** (`ABCore`, pure).
+4. **Render** (`ABCore`, pure): compact text or JSON.
+
+```
+# snapshot gen=7 tab=t1 url=https://example.test/login title="Sign in"
+- heading "Sign in" [level=1]
+- textbox "Email" @e1
+- textbox "Password" @e2 [password]
+- checkbox "Remember me" @e3 [checked]
+- button "Continue" @e4
+- iframe "Payment" @f1:
+  - textbox "Card number" @e5
+```
+
+The same DOM must give the same bytes: document order, no timestamps in the body, normalized whitespace.
+
+Measured facts the collector relies on (Chrome 159, asserted by `ChromiumIntegrationTests`):
+
+- Nodes inside open and closed shadow roots appear in the tree with a `backendDOMNodeId`.
+- The tree of a frame stops at frame boundaries. A same-site child frame is read with the `frameId`
+  parameter on the page session.
+- A cross-site frame is not in the page's `Page.getFrameTree`. It is a separate `iframe` target, reported
+  by `Target.attachedToTarget` on the page session, and is read through its own session.
+
+### Refs
+
+| Rule | Content |
+| --- | --- |
+| Key | Frame document (`frameId` and `loaderId`) and `backendDOMNodeId` |
+| Issued | Only when a `snapshot` response is delivered |
+| Stability | Within one document generation a node keeps its `@eN`. New nodes get the next number. Numbers are not reused within a generation. |
+| Main-frame navigation | Generation increases, the table is cleared, numbering restarts at 1. Same-document navigation (`pushState`) does not count. |
+| Child-frame navigation | Only refs inside that frame are invalidated |
+| DOM mutation | No eager invalidation. A ref is checked when used (`DOM.resolveNode` and connectedness); failure is `stale_ref` (exit code 4). |
+| Changed identity | The role and name seen at issue time are stored; a large change at use time adds a `ref_changed` warning |
+| Strict mode | `--gen <n>` rejects a generation mismatch, for several agents sharing one session |
+
+After a navigation the table stays empty until a new snapshot is delivered, so an old `@e3` can never
+point at a different element on the new page.
+
+Element refs are unique across all frames of a tab. The daemon maps a ref to a CDP session and node id, so
+agents never switch frames. `@fN` refs name frames for `snapshot --scope`. Target grammar: `@eN` and
+`css=…` in Phase 1; `text=…` and `role=button[name="…"]` in Phase 2.
+
+### Actions
+
+`ActionPlanner` (pure) produces steps and `ActionExecutor` (boundary) runs them: resolve the ref, scroll
+into view, check actionability (attached, visible, enabled, stable for two frames, hit-test reaches the
+target), retry until the deadline, send trusted input, wait for the page to settle, report.
+
+Every action result carries `{navigated, generation, domChanged}`. With `--snapshot` the result also
+carries the post-action snapshot, which saves a round trip.
+
+### Token budget
+
+| Control | Effect |
+| --- | --- |
+| `--mode interactive` | Interactive elements with minimal landmarks and headings. Default. |
+| `--mode full` | The whole accessibility tree |
+| `--mode text` | Readable Markdown (Phase 2) |
+| `--diff` | Changes since the last snapshot delivered for this tab |
+| `--viewport` | Only nodes that intersect the viewport |
+| `--scope @eN`, `--depth N` | Subtree and depth limits |
+| `--max-tokens N` | Deterministic estimate (bytes / 4). Every cut is marked, for example `… 42 more (use --scope @e17)`. |
+
+Password values are never emitted.
+
+### CLI contract (implemented)
+
+- Form: `agent-browser <command> [--session id] [--json]`.
+- With `--json` stdout is exactly one JSON object. Diagnostics go to stderr.
+
+```json
+{"command":"session open","data":{"created":true,"session":{"browser":{"headless":true,"pid":10756,"product":"Chrome/159.0.8154.58","protocolVersion":"1.3"},"id":"default","state":"running"}},"ok":true,"v":1}
+{"command":"session close","error":{"code":"session_not_found","details":{"session":"nope"},"hint":"run `agent-browser session list`","message":"no session named nope","retryable":false},"ok":false,"v":1}
+```
+
+- `v` is the schema major version. Within one major version fields are only added. `error.code` is a
+  closed set (`ErrorCode`). Keys are sorted, so output is byte-stable.
+- Planned: JSON Schemas in `docs/schema/v1/`, and NDJSON event streaming (`events --watch`) with a
+  per-session sequence number, `--since`, and an explicit `events.dropped` event.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 | Action failed, or an internal error |
+| 2 | Usage or argument error |
+| 3 | Timeout |
+| 4 | Stale ref or target not found |
+| 5 | Navigation or network error |
+| 6 | Blocked by policy |
+| 7 | Human intervention required |
+| 8 | Session or profile error |
+| 9 | Browser crashed, engine error, or no browser found |
+| 10 | Daemon unreachable or version mismatch |
+| 130 | Interrupted |
+
+### IPC
+
+JSON-RPC 2.0, one message per line, 16 MiB frame limit checked at the boundary. Errors use JSON-RPC code
+`-32000` and carry the full `ABError` in `data`. **Implemented.** Methods today: `hello`, `daemon.status`,
+`daemon.stop`, `session.open`, `session.list`, `session.close`.
+
+Planned: a `CommandCatalog` value table in `ABProtocol` as the single source for CLI help, RPC validation,
+MCP tool schemas and documentation. Large payloads (screenshots, PDFs, response bodies) are returned as
+file paths unless `--inline` is given.
+
+### MCP bridge (planned, Phase 3)
+
+`agent-browser mcp` is a stdio MCP server in the same binary and a daemon client like the CLI. Tools map
+one to one to catalog commands. It is implemented on the existing JSON-RPC codec; adopting the official
+Swift SDK and the protocol revision to pin are evaluated when Phase 3 starts (not measured).
+
+### Security and isolation
+
+- A pure `PolicyEngine` judges document navigations against allow and deny lists.
+- Downloads go only to the session's sandbox directory. Uploads come only from allowed roots, checked
+  after resolving symlinks.
+- Secrets enter through `fill --secret-stdin` or `--secret-env` and are carried in a `Redacted<T>` wrapper
+  so they cannot reach logs, the action log, or events. Cookie values and `Authorization` headers are
+  masked by default.
+- CAPTCHA and authentication gates are detected and the agent is paused (exit code 7). No feature solves them.
+
+## 4. Terminal UI and human takeover (planned, Phase 3)
+
+`agent-browser tui` is a daemon client, not part of the daemon. Several TUIs may watch one session.
+
+```
+keys · mouse · resize ─┐
+daemon events         ─┼─▶ reduce(state, event) → (state, effects) ─▶ render(state, size) → frame ─▶ diff ─▶ ANSI
+ticks                 ─┘          pure                                   pure                 pure    boundary
+```
+
+No third-party TUI library is used. Display width of Korean text and emoji is a known risk: a
+grapheme-cluster width table lives in `ABTUI` and is pinned by golden tests.
+
+```
+┌ ● default   [t1 Sign in] [t2 Docs]                    headless · AGENT ┐
+│ ← → ⟳  https://example.test/login                                      │
+├───────────────────────────────────────────┬────────────────────────────┤
+│ Page (semantic)                           │ Action log                 │
+│   heading "Sign in"                       │ 12:01:03 agent open …      │
+│ ▸ [e1] textbox "Email"                    │ 12:01:04 agent fill @e1    │
+│   [e2] textbox "Password" ••••            │ 12:01:05 ⚠ human_required  │
+│   [e4] button "Continue"                  ├────────────────────────────┤
+│                                           │ Console · Network          │
+├───────────────────────────────────────────┴────────────────────────────┤
+│ : command line · status · key hints                                    │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### Control lease (pure state machine in `ABCore`)
+
+```
+AgentControl ──request(reason)──▶ HandoffRequested ──accept──▶ HumanControl(owner) ──release──▶ AgentControl
+```
+
+- A handoff is requested by the agent (`request-human`), by gate detection in the daemon, or by a person.
+- During `HumanControl`, mutating commands from other clients wait until their timeout and then fail with
+  exit code 7. An agent waits with `wait --for human-done`.
+- On release the ref table is cleared. The `control.released` event says only whether the URL changed.
+- Human input is logged as `human typed 12 chars into @e2 [redacted]`, never as content.
+
+| Level | Method | State kept | Use | Phase |
+| --- | --- | --- | --- | --- |
+| 1 | Semantic control in the terminal: move focus across refs, type, click, masked input | Everything (same browser) | Login, 2FA codes; works over SSH | 3 |
+| 2 | Pixel view in the terminal (`Page.startScreencast`, Kitty graphics protocol) with mouse forwarding | Everything | Image CAPTCHAs | 4 |
+| 3 | Relaunch headed (`takeover --headed`) | Cookies and tabs only | Passkeys, sites that reject headless | 2 and 3 |
+
+Takeover must also work without the TUI: `takeover`, `handback` and exit code 7 give CLI and MCP agents
+the same flow.
+
+## 5. Package and concurrency
+
+```
+agent-browser (exe) ──▶ ABClient ──▶ ABProtocol ──▶ ABCore
+        └──▶ ArgumentParser  └──▶ ABSystem, ABTransport
+agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ──▶ ABTransport ──▶ NIO
+                             └──▶ ABProtocol, ABSystem, ABTransport
+```
+
+| Target | Kind | Content |
+| --- | --- | --- |
+| `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `AppPaths`, `withDeadline`. Later: refs, snapshot normalizer and renderer, action planner, policy engine, control lease. |
+| `ABProtocol` | Pure | JSON-RPC messages and codec, method DTOs, `CLIEnvelope`, protocol version. Later: `CommandCatalog`. |
+| `ABSystem` | Boundary | The only target that imports the platform libc: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity. |
+| `ABTransport` | Boundary | Adapts the pure framer to NIO: framed channels over pipes and Unix sockets. |
+| `ABCDP` | Pure codec and one actor | CDP codec, `CDPConnection`, `CDPTransport`, `PipeTransport`, `ScriptedTransport`. Hand-written domain types are added as they are needed. |
+| `ABChromium` | Boundary | Browser lookup, launch arguments, `ChromiumLauncher`, `ChromiumBrowser`. Later: sessions, snapshot collection, action execution. |
+| `ABDaemon` | Boundary | `SessionManager`, request router, daemon run loop, idle exit. |
+| `ABClient` | Boundary | Daemon auto-start, handshake, request and response. |
+| `ABFixtureServer` | Test support | Local HTTP server (`NIOHTTP1`) and fixture pages. |
+| `ABTUI`, `ABMCP` | — | Phase 3. |
+
+`ABTransport` was added during M1.0: three targets need the same NIO framing code.
+
+### Rules
+
+- `ABCore` and `ABProtocol` contain only `Sendable` value types and import nothing but Foundation (for
+  `Codable`, `Data`) and each other. `PurityTests` reads their sources and fails on any other import or
+  on I/O symbols.
+- Only `ABSystem` may import `Darwin`, `Glibc` or `Musl`.
+- State that lives across suspension points is owned by an actor: `CDPConnection`, `SessionManager`. The
+  daemon has no `@MainActor` code; its main thread only waits for signals.
+- All socket and pipe I/O runs on NIO event loops and reaches structured concurrency through
+  `NIOAsyncChannel`. Channel handlers only adapt framing. `EventLoopFuture` does not appear in any public API.
+- Time is read through an injected `Clock` where a test needs to control it.
+- A cancelled or timed-out caller must not leave a continuation pending: `CDPConnection.send` and
+  `ChildProcess.waitForExit` resume on cancellation.
+- Planned: a per-session command queue with a single consumer, so actor re-entrancy cannot interleave two
+  actions; bounded event fan-out with drop counters (the counter exists in `CDPConnection`).
+
+### Package settings
+
+Swift tools 6.2, language mode 6, macOS 15 as the Apple minimum. Every target, including tests, uses
+`treatAllWarnings(as: .error)`, `ExistentialAny`, `InternalImportsByDefault` and `MemberImportVisibility`.
+
+Dependencies: `swift-nio` 2.105.3 or later (`NIOCore`, `NIOPosix`, `NIOHTTP1` for the fixture server) and
+`swift-argument-parser` 1.8.2 or later (only in the `agent-browser` executable). Not used: swift-nio-extras,
+swift-nio-ssl, swift-log, Network.framework, `URLSession`, any TUI library.
+
+### Build and test
+
+```bash
+eyebuild swift dev -- build
+eyebuild swift dev -- test
+eyebuild swift dev -- test --filter 'ABCoreTests|ABProtocolTests|ABCDPTests'   # no browser needed
+eyebuild swift dev -- build --show-bin-path
+eyebuild rm dev
+```
+
+Tests that need a browser are skipped, and reported as skipped, when none is installed. They fail when a
+browser is installed but cannot start, for example on a Mac with no logged-in desktop session. Temporary
+profiles and homes follow `TMPDIR`.
+
+## 6. Milestones and verification
+
+### Phase 1 — an agent logs in to a fixture app, headless
+
+| Milestone | Content | State |
+| --- | --- | --- |
+| M1.0 Walking skeleton | Package, CLI → daemon → Chrome over the pipe, `session open/list/close`, `daemon status/stop`, measurements | Done |
+| M1.1 Pure core | Refs, normalizer, renderers, `CommandCatalog` | Next |
+| M1.2 Daemon | Named profiles, per-session command queue, session idle timeout, janitor, peer uid check | |
+| M1.3 Commands | `open` `snapshot` `click` `fill` `type` `press` `wait` `eval` `screenshot` `get` `back` `forward` `reload` | |
+| M1.4 Fixture E2E | Login flow against the fixture server | |
+
+Phase 1 is complete when unit, integration and end-to-end tests pass 20 times in a row, there are no
+warnings, the login fixture snapshot matches its golden file byte for byte, and no browser survives a
+killed daemon once the janitor has run.
+
+### Phase 2 — real-web completeness
+
+Tabs and popups, cross-site frame stitching, selector grammar, dialogs, downloads and uploads, cookies and
+storage, network recording and interception, console, PDF, emulation, event streaming, snapshot diff and
+budgets, reader mode, policy engine, journal and resume, headed launch and relaunch, secret input,
+`agent-browser install`.
+
+Linux: CI builds and runs the browser-free test layers at the start of Phase 2, and runs the browser
+layers on a pinned Chrome for Testing by its end. Both platforms must share the same golden snapshots.
+Linux cannot be verified on the development machine (no Swift SDK and no container runtime installed), so
+the Linux branch of `ABSystem` is unverified until that CI exists.
+
+### Phase 3 — TUI, takeover, MCP
+
+`ABTUI`, control lease, gate detection, `takeover` and `handback`, `ABMCP`, WebSocket `connect`.
+
+### Phase 4 — completeness and hardening
+
+Pixel view, HAR and trace export, action recording and replay, performance budgets, schema freeze,
+distribution, engine protocol extraction and evaluation of a second adapter.
+
+### Verification layers
+
+| Layer | Subject | Method | State |
+| --- | --- | --- | --- |
+| 1. Pure units | Framer, codecs, error and exit codes, paths, later the normalizer and planner | Parameterized `swift-testing`; the framer is cut at every byte boundary | Implemented |
+| 2. Scripted CDP | `CDPConnection` | `ScriptedTransport`, no browser | Implemented |
+| 3. Real Chrome | Launch, accessibility tree across shadow roots and frames | `ABFixtureServer` and headless Chrome | Implemented |
+| 4. CLI black box | Built binaries, daemon lifecycle, output contract | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` | Implemented |
+| 5. TUI | Screens | Render goldens and a pty smoke test | Phase 3 |
+
+The fixture server listens on `127.0.0.1` with a system-chosen port. The same server answers for
+`localhost`, which Chrome treats as another site, so one server produces cross-site frames. Fixture pages
+are static and use no timers. Planned: server-side gates that a test opens and closes, instead of sleeps.
+
+## Measurements
+
+Chrome 159.0.8154.58, Swift 6.4.2, macOS 27.2, Apple silicon. Latencies are wall-clock times of the whole
+CLI process, release build.
+
+| What | Result |
+| --- | --- |
+| Clean release build (dependencies fetched from the local cache) | 27 s |
+| Process spawn baseline (`/usr/bin/true`), n=50 | p50 2.1 ms |
+| `agent-browser --help`, n=50 | p50 7.2 ms |
+| `daemon status` with no daemon (NIO start and failed connect), n=50 | p50 9.9 ms |
+| `session list` with a running daemon (connect, hello, one call), n=50 | p50 10.7 ms, max 23.7 ms |
+| `session open`, existing session, n=50 | p50 10.7 ms |
+| `session open`, daemon not running (daemon start and browser launch), n=5 | p50 365 ms, max 863 ms |
+| `session open`, daemon running (browser launch), n=5 | p50 342 ms |
+| `session close` after 3 s idle, n=5 | p50 125 ms |
+| Browser process group, headless `about:blank`, idle | 11 processes, 818 MiB RSS sum (shared pages counted more than once) |
+| Daemon with one session | 10.3 MiB RSS |
+| Browser exit after its parent dies, browser up 3 s, n=3 | 0.11 s, 0.14 s, 0.73 s |
+| Browser exit after its parent dies right after startup, n=5 | 2.9 s, 4.2 s, 9.1 s, 9.2 s, and one still alive at 29 s (gone within about 40 s) |
+| `Browser.close` to exit, browser up 1 s | 1.1 s |
+| `Browser.close` right after startup | Can exceed the 5 s grace period; the process group is then killed |
+
+Not measured: Linux build and behaviour, memory with real pages, behaviour of Chromium, Edge and
+`chrome-headless-shell`.
+
+Verification state of M1.0: the full suite (56 tests at the time) passed six times in a row. The desktop
+login session of the development machine then ended, and from that point every Chrome launch aborted. The
+changes made afterwards (browser cleanup when attaching to the pipe fails, the exit-status wait and abort
+hint in the launcher, daemon fail-fast, the idle setting, three daemon lifecycle tests) are covered by the
+54 tests that need no browser, which pass. The five tests that launch a browser must be run again in a
+logged-in session.
+
+## Open items
+
+- Running on macOS without a desktop session (SSH-only hosts, CI): Chrome 159 cannot start there. Evaluate
+  `chrome-headless-shell` when `agent-browser install` is built; this may change ADR 0005.
+- Janitor for leftover browsers, and the lifeline question it raises: whether a small supervisor process
+  per browser should kill it when the daemon dies, instead of relying on the pipe and the janitor.
+- Peer uid check on the daemon socket.
+- Binary name: a public CLI with the same name and a similar command grammar exists on npm. Review before
+  distribution.

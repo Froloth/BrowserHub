@@ -1,0 +1,137 @@
+import ABClient
+import ABCore
+import ABProtocol
+import ArgumentParser
+
+struct GlobalOptions: ParsableArguments {
+    @Option(name: .long, help: "Session name. Defaults to $AGENT_BROWSER_SESSION, then \"default\".")
+    var session: String?
+
+    @Flag(name: .long, help: "Print exactly one JSON object on stdout.")
+    var json = false
+
+    func sessionID(environment: [String: String]) throws(ABError) -> SessionID {
+        try SessionID(session ?? environment["AGENT_BROWSER_SESSION"] ?? SessionID.default.rawValue)
+    }
+}
+
+struct Root: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "agent-browser",
+        abstract: "A terminal browser for AI agents and people.",
+        subcommands: [SessionCommand.self, DaemonCommand.self]
+    )
+}
+
+struct SessionCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "session",
+        abstract: "Manage browser sessions.",
+        subcommands: [Open.self, List.self, Close.self]
+    )
+
+    struct Open: ABCommand {
+        static let configuration = CommandConfiguration(abstract: "Start the session's browser, or reuse it.")
+        static let commandName = "session open"
+        @OptionGroup var options: GlobalOptions
+
+        func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
+            let id = try options.sessionID(environment: context.environment)
+            let result = try await context.daemon(autoStart: true) { connection throws(ABError) in
+                try await connection.call(.sessionOpen, params: SessionParams(session: id), as: SessionOpenResult.self)
+            }
+            return try CommandOutput(
+                result, text: "\(result.created ? "started" : "reused") \(describe(result.session))")
+        }
+    }
+
+    struct List: ABCommand {
+        static let configuration = CommandConfiguration(abstract: "List live sessions.")
+        static let commandName = "session list"
+        @OptionGroup var options: GlobalOptions
+
+        func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
+            let result =
+                try await context.daemonIfRunning { connection throws(ABError) in
+                    try await connection.call(.sessionList, as: SessionListResult.self)
+                } ?? SessionListResult(sessions: [])
+            let text = result.sessions.isEmpty ? "no sessions" : result.sessions.map(describe).joined(separator: "\n")
+            return try CommandOutput(result, text: text)
+        }
+    }
+
+    struct Close: ABCommand {
+        static let configuration = CommandConfiguration(abstract: "Close the session and its browser.")
+        static let commandName = "session close"
+        @OptionGroup var options: GlobalOptions
+
+        func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
+            let id = try options.sessionID(environment: context.environment)
+            let closed = try await context.daemonIfRunning { connection throws(ABError) in
+                try await connection.call(.sessionClose, params: SessionParams(session: id), as: Acknowledgement.self)
+            }
+            guard closed != nil else {
+                throw ABError(
+                    .sessionNotFound, "no session named \(id)", hint: "run `agent-browser session list`",
+                    details: ["session": .string(id.rawValue)])
+            }
+            return try CommandOutput(SessionParams(session: id), text: "closed \(id)")
+        }
+    }
+}
+
+struct DaemonCommand: AsyncParsableCommand {
+    static let configuration = CommandConfiguration(
+        commandName: "daemon",
+        abstract: "Inspect or stop the background daemon.",
+        subcommands: [Status.self, Stop.self]
+    )
+
+    struct StatusOutput: Codable {
+        var running: Bool
+        var daemon: DaemonStatusResult?
+    }
+
+    struct StopOutput: Codable {
+        var stopped: Bool
+    }
+
+    struct Status: ABCommand {
+        static let configuration = CommandConfiguration(abstract: "Show whether the daemon is running.")
+        static let commandName = "daemon status"
+        @OptionGroup var options: GlobalOptions
+
+        func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
+            let status = try await context.daemonIfRunning { connection throws(ABError) in
+                try await connection.call(.daemonStatus, as: DaemonStatusResult.self)
+            }
+            let text =
+                status.map { "running pid \($0.pid), \($0.sessions.count) session(s), build \($0.daemonBuild)" }
+                ?? "not running"
+            return try CommandOutput(StatusOutput(running: status != nil, daemon: status), text: text)
+        }
+    }
+
+    struct Stop: ABCommand {
+        static let configuration = CommandConfiguration(abstract: "Close every session and stop the daemon.")
+        static let commandName = "daemon stop"
+        @OptionGroup var options: GlobalOptions
+
+        func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
+            let stopped = try await context.daemonIfRunning { connection throws(ABError) in
+                try await connection.call(.daemonStop, as: Acknowledgement.self)
+            }
+            if stopped != nil {
+                // Return only once the daemon and its browsers are gone, so the next command starts cleanly.
+                try await context.client.waitUntilStopped()
+            }
+            return try CommandOutput(
+                StopOutput(stopped: stopped != nil), text: stopped != nil ? "stopped" : "not running")
+        }
+    }
+}
+
+private func describe(_ session: SessionInfo) -> String {
+    let mode = session.browser.headless ? "headless" : "headed"
+    return "\(session.id) \(session.state.rawValue) \(session.browser.product) pid \(session.browser.pid) \(mode)"
+}

@@ -1,0 +1,167 @@
+#if canImport(Darwin)
+internal import Darwin
+#elseif canImport(Glibc)
+internal import Glibc
+#elseif canImport(Musl)
+internal import Musl
+#else
+#error("unsupported platform")
+#endif
+/// Maps a descriptor of this process onto a fixed descriptor number in the child.
+public struct DescriptorMapping: Sendable, Equatable {
+    public var parent: CInt
+    public var child: CInt
+
+    public init(parent: CInt, child: CInt) {
+        self.parent = parent
+        self.child = child
+    }
+}
+
+public struct SpawnRequest: Sendable {
+    public enum Detachment: Sendable {
+        /// The child leads a new process group, so the whole group can be signalled at once.
+        case processGroup
+        /// The child leads a new session and has no controlling terminal.
+        case session
+    }
+
+    public var executable: String
+    /// Arguments after `argv[0]`.
+    public var arguments: [String]
+    public var environment: [String: String]
+    public var descriptorMap: [DescriptorMapping]
+    /// File that receives stdout and stderr (appended). Nil discards both.
+    public var outputPath: String?
+    public var detachment: Detachment
+
+    public init(
+        executable: String,
+        arguments: [String],
+        environment: [String: String],
+        descriptorMap: [DescriptorMapping] = [],
+        outputPath: String? = nil,
+        detachment: Detachment = .processGroup
+    ) {
+        self.executable = executable
+        self.arguments = arguments
+        self.environment = environment
+        self.descriptorMap = descriptorMap
+        self.outputPath = outputPath
+        self.detachment = detachment
+    }
+}
+
+public enum ProcessSpawner {
+    /// Lowest descriptor number used for the temporary duplicates made before spawning.
+    /// It must be above every `DescriptorMapping.child` so the `dup2` actions cannot clobber each other.
+    private static let scratchDescriptorFloor: CInt = 64
+
+    /// Starts a child process and returns its pid.
+    ///
+    /// The child gets `/dev/null` as stdin, the mapped descriptors, and nothing else from this process.
+    public static func spawn(_ request: SpawnRequest) throws(SystemError) -> Int32 {
+        precondition(
+            request.descriptorMap.allSatisfy { $0.child > 2 && $0.child < scratchDescriptorFloor },
+            "child descriptors must be in 3..<\(scratchDescriptorFloor)"
+        )
+
+        // Duplicate every mapped descriptor to a high number first. `dup2(a, b)` with a == b would keep
+        // close-on-exec set, and two mappings could otherwise overwrite each other's source.
+        var scratch: [CInt] = []
+        defer { scratch.forEach(Descriptor.closeQuietly) }
+        for mapping in request.descriptorMap {
+            let duplicate = fcntl(mapping.parent, F_DUPFD_CLOEXEC, scratchDescriptorFloor)
+            guard duplicate >= 0 else { throw .last("fcntl(F_DUPFD_CLOEXEC)") }
+            scratch.append(duplicate)
+        }
+
+        #if canImport(Darwin)
+        var actions: posix_spawn_file_actions_t?
+        var attributes: posix_spawnattr_t?
+        #else
+        var actions = posix_spawn_file_actions_t()
+        var attributes = posix_spawnattr_t()
+        #endif
+
+        try check(posix_spawn_file_actions_init(&actions), "posix_spawn_file_actions_init")
+        defer { posix_spawn_file_actions_destroy(&actions) }
+        try check(posix_spawnattr_init(&attributes), "posix_spawnattr_init")
+        defer { posix_spawnattr_destroy(&attributes) }
+
+        try check(
+            posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0),
+            "posix_spawn_file_actions_addopen(stdin)"
+        )
+        try check(
+            posix_spawn_file_actions_addopen(
+                &actions, 1, request.outputPath ?? "/dev/null", O_WRONLY | O_CREAT | O_APPEND, 0o600),
+            "posix_spawn_file_actions_addopen(stdout)"
+        )
+        try check(posix_spawn_file_actions_adddup2(&actions, 1, 2), "posix_spawn_file_actions_adddup2(stderr)")
+        for (mapping, duplicate) in zip(request.descriptorMap, scratch) {
+            try check(
+                posix_spawn_file_actions_adddup2(&actions, duplicate, mapping.child),
+                "posix_spawn_file_actions_adddup2"
+            )
+        }
+
+        // The child starts with default signal dispositions and an empty mask, whatever this process set up.
+        var allSignals = sigset_t()
+        var noSignals = sigset_t()
+        sigfillset(&allSignals)
+        sigemptyset(&noSignals)
+        try check(posix_spawnattr_setsigdefault(&attributes, &allSignals), "posix_spawnattr_setsigdefault")
+        try check(posix_spawnattr_setsigmask(&attributes, &noSignals), "posix_spawnattr_setsigmask")
+
+        var flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
+        switch request.detachment {
+        case .processGroup:
+            flags |= POSIX_SPAWN_SETPGROUP
+            try check(posix_spawnattr_setpgroup(&attributes, 0), "posix_spawnattr_setpgroup")
+        case .session:
+            flags |= POSIX_SPAWN_SETSID
+        }
+        #if canImport(Darwin)
+        // Close every descriptor that the file actions did not create.
+        flags |= POSIX_SPAWN_CLOEXEC_DEFAULT
+        #endif
+        try check(posix_spawnattr_setflags(&attributes, Int16(flags)), "posix_spawnattr_setflags")
+
+        let argv = makeCStringArray([request.executable] + request.arguments)
+        let envp = makeCStringArray(request.environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })
+        defer {
+            freeCStringArray(argv)
+            freeCStringArray(envp)
+        }
+
+        var pid: pid_t = 0
+        try check(
+            posix_spawn(&pid, request.executable, &actions, &attributes, argv, envp),
+            "posix_spawn(\(request.executable))"
+        )
+        return pid
+    }
+
+    private static func check(_ code: Int32, _ function: String) throws(SystemError) {
+        guard code == 0 else { throw SystemError(function: function, code: code) }
+    }
+
+    private static func makeCStringArray(_ strings: [String]) -> UnsafeMutablePointer<UnsafeMutablePointer<CChar>?> {
+        let array = UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>.allocate(capacity: strings.count + 1)
+        for (index, string) in strings.enumerated() {
+            array[index] = strdup(string)
+        }
+        array[strings.count] = nil
+        return array
+    }
+
+    private static func freeCStringArray(_ array: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>) {
+        var index = 0
+        while let entry = array[index] {
+            free(entry)
+            index += 1
+        }
+        array.deallocate()
+    }
+}

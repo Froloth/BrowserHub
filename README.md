@@ -4,11 +4,20 @@ A Swift-based, complete CLI/terminal agentic browser built for both autonomous A
 
 ## Status
 
-**Phase 0 — Project Bootstrap & Architecture Planning.**
+**Phase 1, milestone M1.0 — walking skeleton.**
 
-Before writing Swift package targets or implementation code, the initial architecture plan will lock down the browser engine strategy, agentic snapshot/action protocol, CLI + TUI surface, session/daemon lifecycle, and verification strategy.
+The CLI starts a daemon, the daemon launches headless Chrome over the DevTools pipe, and sessions can be
+opened, listed and closed. Page commands (`open`, `snapshot`, `click`, …) are not implemented yet.
+
+```bash
+eyebuild swift dev -- build
+eyebuild swift dev -- test
+"$(eyebuild swift dev -- build --show-bin-path | tail -1)/agent-browser" session open --json
+```
 
 ## Documents
 
-- [docs/VISION.md](docs/VISION.md) — Goals, requirements, and open architectural decisions
+- [docs/VISION.md](docs/VISION.md) — Goals and requirements
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Approved architecture, milestones and measurements
+- [docs/adr/](docs/adr/) — Decision records
 - [AGENTS.md](AGENTS.md) — Engineering and build/test working rules

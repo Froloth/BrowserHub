@@ -1,0 +1,223 @@
+public import ABCDP
+public import ABCore
+public import ABSystem
+internal import ABTransport
+internal import Foundation
+public import NIOPosix
+
+public struct ChromiumLaunchOptions: Sendable {
+    public var executable: BrowserExecutable
+    /// Profile directory. It must not be the user's everyday browser profile.
+    public var userDataDirectory: String
+    public var headless: Bool
+    /// File that receives the browser's stdout and stderr. Nil discards them.
+    public var logPath: String?
+    public var environment: [String: String]
+    public var startupTimeout: Duration
+
+    public init(
+        executable: BrowserExecutable,
+        userDataDirectory: String,
+        headless: Bool = true,
+        logPath: String? = nil,
+        environment: [String: String],
+        startupTimeout: Duration = .seconds(30)
+    ) {
+        self.executable = executable
+        self.userDataDirectory = userDataDirectory
+        self.headless = headless
+        self.logPath = logPath
+        self.environment = environment
+        self.startupTimeout = startupTimeout
+    }
+}
+
+public enum ChromiumArguments {
+    /// Descriptor numbers Chrome reads commands from and writes messages to in pipe mode.
+    static let pipeReadDescriptor: CInt = 3
+    static let pipeWriteDescriptor: CInt = 4
+
+    /// Command line for a launch. No flag here hides automation from web pages.
+    public static func make(_ options: ChromiumLaunchOptions) -> [String] {
+        var arguments = [
+            "--remote-debugging-pipe",
+            "--user-data-dir=\(options.userDataDirectory)",
+            "--no-first-run",
+            "--no-default-browser-check",
+            // Keep the profile self-contained: no Keychain prompts, no background traffic unrelated to pages.
+            "--password-store=basic",
+            "--use-mock-keychain",
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-sync",
+            "--window-size=1280,800",
+        ]
+        if options.headless {
+            arguments.append("--headless=new")
+        }
+        arguments.append("about:blank")
+        return arguments
+    }
+}
+
+public struct BrowserVersion: Sendable, Equatable {
+    /// For example `Chrome/159.0.8154.58`.
+    public var product: String
+    public var protocolVersion: String
+    public var userAgent: String
+}
+
+/// A running browser with its CDP connection.
+public final class ChromiumBrowser: Sendable {
+    public let connection: CDPConnection
+    public let process: ChildProcess
+    public let version: BrowserVersion
+    public let headless: Bool
+    public let userDataDirectory: String
+
+    init(
+        connection: CDPConnection,
+        process: ChildProcess,
+        version: BrowserVersion,
+        headless: Bool,
+        userDataDirectory: String
+    ) {
+        self.connection = connection
+        self.process = process
+        self.version = version
+        self.headless = headless
+        self.userDataDirectory = userDataDirectory
+    }
+
+    /// Asks the browser to quit, then kills its process group if it has not exited within `gracePeriod`.
+    public func close(gracePeriod: Duration = .seconds(5)) async {
+        // The browser may exit without answering, so the reply is not awaited: process exit is the signal.
+        let request = Task { [connection] in
+            _ = try? await connection.send("Browser.close")
+        }
+        let exited = try? await withDeadline(gracePeriod, clock: ContinuousClock(), what: "browser exit") { [process] in
+            try await process.waitForExit()
+        }
+        if exited == nil {
+            process.signal(Signals.kill, group: true)
+            _ = try? await process.waitForExit()
+        }
+        request.cancel()
+        await connection.close()
+    }
+}
+
+public enum ChromiumLauncher {
+    /// Starts the browser and returns once it has answered `Browser.getVersion`.
+    public static func launch(
+        _ options: ChromiumLaunchOptions,
+        group: MultiThreadedEventLoopGroup
+    ) async throws(ABError) -> ChromiumBrowser {
+        do {
+            try FileManager.default.createDirectory(
+                atPath: options.userDataDirectory, withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700])
+        } catch {
+            throw ABError(.engineError, "cannot create the profile directory: \(error.localizedDescription)")
+        }
+
+        let process: ChildProcess
+        let channel: FrameChannel
+        do {
+            // Chrome reads commands on descriptor 3 and writes messages on descriptor 4.
+            let toBrowser = try Descriptor.makePipe()
+            let fromBrowser: (readEnd: CInt, writeEnd: CInt)
+            do {
+                fromBrowser = try Descriptor.makePipe()
+            } catch {
+                Descriptor.closeQuietly(toBrowser.readEnd)
+                Descriptor.closeQuietly(toBrowser.writeEnd)
+                throw error
+            }
+            let pid: Int32
+            do {
+                pid = try ProcessSpawner.spawn(
+                    SpawnRequest(
+                        executable: options.executable.path,
+                        arguments: ChromiumArguments.make(options),
+                        environment: options.environment,
+                        descriptorMap: [
+                            DescriptorMapping(parent: toBrowser.readEnd, child: ChromiumArguments.pipeReadDescriptor),
+                            DescriptorMapping(parent: fromBrowser.writeEnd, child: ChromiumArguments.pipeWriteDescriptor),
+                        ],
+                        outputPath: options.logPath,
+                        detachment: .processGroup
+                    ))
+            } catch {
+                for descriptor in [toBrowser.readEnd, toBrowser.writeEnd, fromBrowser.readEnd, fromBrowser.writeEnd] {
+                    Descriptor.closeQuietly(descriptor)
+                }
+                throw error
+            }
+            // The child has its own copies. Ours must go, or the pipe never reports end-of-file.
+            Descriptor.closeQuietly(toBrowser.readEnd)
+            Descriptor.closeQuietly(fromBrowser.writeEnd)
+            process = ChildProcess(pid: pid)
+            do {
+                channel = try await FramedChannels.pipe(
+                    group: group, input: fromBrowser.readEnd, output: toBrowser.writeEnd, framing: .cdpPipe)
+            } catch {
+                // The browser is running but unreachable: do not leave it behind.
+                process.signal(Signals.kill, group: true)
+                throw ABError(.engineError, "cannot attach to the browser pipe: \(error)")
+            }
+        } catch let error as ABError {
+            throw error
+        } catch {
+            throw ABError(.engineError, "cannot start the browser: \(error)")
+        }
+
+        let connection = CDPConnection(transport: PipeTransport(channel: channel))
+        await connection.start()
+        do {
+            let result = try await withDeadline(options.startupTimeout, clock: ContinuousClock(), what: "browser startup") {
+                try await connection.send("Browser.getVersion")
+            }
+            guard let product = result["product"]?.stringValue,
+                let protocolVersion = result["protocolVersion"]?.stringValue
+            else {
+                throw ABError(.engineError, "Browser.getVersion returned an unexpected result")
+            }
+            return ChromiumBrowser(
+                connection: connection,
+                process: process,
+                version: BrowserVersion(
+                    product: product,
+                    protocolVersion: protocolVersion,
+                    userAgent: result["userAgent"]?.stringValue ?? ""
+                ),
+                headless: options.headless,
+                userDataDirectory: options.userDataDirectory
+            )
+        } catch {
+            // A closed pipe means the browser is exiting by itself. Wait briefly so its exit status is
+            // known before the kill below can replace it.
+            var exitStatus = process.exitStatus
+            if exitStatus == nil, error as? CDPError == .connectionClosed {
+                exitStatus = try? await withDeadline(.seconds(2), clock: ContinuousClock(), what: "browser exit") {
+                    try await process.waitForExit()
+                }
+            }
+            process.signal(Signals.kill, group: true)
+            await connection.close()
+            if let error = error as? ABError { throw error }
+            var hint = options.logPath.map { "see the browser log at \($0)" }
+            if exitStatus == .signaled(signal: Signals.abort) {
+                // Measured with Chrome 159 on macOS: without a logged-in desktop session the browser aborts
+                // while registering with the window server, in headless mode too.
+                hint = "the browser aborted at startup; on macOS it needs a logged-in desktop session"
+            }
+            throw ABError(
+                .engineError,
+                "the browser did not answer on the debugging pipe"
+                    + (exitStatus.map { " (browser exited: \($0))" } ?? ""),
+                hint: hint
+            )
+        }
+    }
+}
