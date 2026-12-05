@@ -135,18 +135,18 @@ page content) and `session resume` are planned for Phase 2.
 
 ## 3. Snapshot and action protocol
 
-Everything in this section is **planned** unless marked otherwise. The frame and shadow-root facts it
-depends on are measured.
+State: the normalizer, the ref table and both renderers are **implemented** as pure code in `ABCore` and
+tested with hand-written trees. Collecting trees from the browser, the `snapshot` command and actions are
+**planned** (M1.3). The frame and shadow-root facts the design depends on are measured.
 
 ### Snapshot pipeline
 
-1. **Collect** (`ABChromium`): attach to every frame with `Target.setAutoAttach {flatten: true}` and read
-   `Accessibility.getFullAXTree` per frame into `RawAXNode` values.
-2. **Normalize** (`ABCore`, pure): drop ignored, generic and presentational nodes, collapse single-child
-   wrappers, merge inline text, remove names duplicated by a child, splice child frames in at their owner
-   `iframe` node.
-3. **Assign refs** (`ABCore`, pure).
-4. **Render** (`ABCore`, pure): compact text or JSON.
+1. **Collect** (`ABChromium`, planned): attach to every frame with `Target.setAutoAttach {flatten: true}`
+   and read `Accessibility.getFullAXTree` per frame into a `RawSnapshot`: one `RawFrame` per frame, each
+   with its `RawAXNode` values and, for a child frame, the key of the `iframe` element that owns it.
+2. **Normalize** (`SnapshotNormalizer`, pure, implemented).
+3. **Assign refs** (`RefTable`, pure, implemented).
+4. **Render** (`SnapshotRenderer`, pure, implemented): compact text or JSON.
 
 ```
 # snapshot gen=7 tab=t1 url=https://example.test/login title="Sign in"
@@ -160,6 +160,38 @@ depends on are measured.
 ```
 
 The same DOM must give the same bytes: document order, no timestamps in the body, normalized whitespace.
+The order in which the engine reports nodes and frames does not change the output.
+
+### Normalization rules (implemented)
+
+The adapter passes roles in lower case and maps two of them: the root of a frame is `document` and a run
+of static text is `text`. All other roles keep the engine's or ARIA's name. `ABCore` knows no CDP type.
+
+| Rule | Content |
+| --- | --- |
+| Ignored nodes; `generic`, `none`, `presentation`, `labeltext` | Removed. Their content moves up to the parent. A focusable `generic` is kept, because a user acts on it. |
+| `inlinetextbox`, `listmarker` | Dropped with their content |
+| Text | `text` nodes that follow each other under one parent become one node; a `linebreak` between them is a space. Text from different parents is not merged, because nothing says whether a space belongs between. |
+| Repeated names | Text is removed when it only repeats the name of its parent or of the node next to it (a label and its field) |
+| Empty nodes | A node with no name, no value and no content is removed unless a user acts on it or it is an `iframe` |
+| Wrappers | An unnamed `paragraph`, `group` or `listitem` with no state and exactly one child is replaced by that child |
+| Frames | The content of a child frame replaces the content of the `iframe` node that owns it, at any depth. A frame whose owner is not in the tree is not emitted. |
+| Values | Emitted for any node that has one, except a protected (password) field, which shows only `password` and `filled` |
+| States | `password`, `filled`, `checked` or `mixed`, `pressed`, `selected`, `expanded` or `collapsed`, `disabled`, `readonly`, `required`, `invalid`, `focused`, in this order |
+| Names | Cut to 80 characters with `…` (configurable). Text nodes are not cut. |
+| Malformed input | Every node and every frame is emitted at most once, so trees and frames that contain themselves end |
+
+The interactive view is a filter over that tree. It keeps nodes a user acts on (an interactive role, or
+focusable), headings, messages (`alert`, `alertdialog`, `status`) with their text, landmarks and `dialog`
+when they contain something kept, and named `group`, `radiogroup`, `menu`, `menubar`, `tablist`,
+`tabpanel` and `toolbar` nodes when they contain something kept. Other text is dropped.
+
+Page text is untrusted. Whitespace of every kind becomes one space and control characters are removed, so
+page text cannot add a line to a snapshot or send an escape sequence to a terminal. Quotes and backslashes
+are escaped in the text form.
+
+The JSON form has `generation`, `tab`, `url`, `title` and `nodes`; a node has `role` and, when present,
+`name`, `ref`, `value`, `level`, `states` and `children`.
 
 Measured facts the collector relies on (Chrome 159, asserted by `ChromiumIntegrationTests`):
 
@@ -179,8 +211,9 @@ Measured facts the collector relies on (Chrome 159, asserted by `ChromiumIntegra
 | Main-frame navigation | Generation increases, the table is cleared, numbering restarts at 1. Same-document navigation (`pushState`) does not count. |
 | Child-frame navigation | Only refs inside that frame are invalidated |
 | DOM mutation | No eager invalidation. A ref is checked when used (`DOM.resolveNode` and connectedness); failure is `stale_ref` (exit code 4). |
-| Changed identity | The role and name seen at issue time are stored; a large change at use time adds a `ref_changed` warning |
-| Strict mode | `--gen <n>` rejects a generation mismatch, for several agents sharing one session |
+| Changed identity | The role and name of the latest delivery are stored. Planned: a large change at use time adds a `ref_changed` warning. |
+| Strict mode | A caller can pin the generation; a mismatch is `stale_ref`. For several agents sharing one session. Planned CLI flag: `--gen <n>`. |
+| Eligibility | A node gets `@eN` when a user acts on it and the engine reported its DOM node. An `iframe` node gets `@fN`. |
 
 After a navigation the table stays empty until a new snapshot is delivered, so an old `@e3` can never
 point at a different element on the new page.
@@ -248,9 +281,11 @@ JSON-RPC 2.0, one message per line, 16 MiB frame limit checked at the boundary. 
 `-32000` and carry the full `ABError` in `data`. **Implemented.** Methods today: `hello`, `daemon.status`,
 `daemon.stop`, `session.open`, `session.list`, `session.close`.
 
-Planned: a `CommandCatalog` value table in `ABProtocol` as the single source for CLI help, RPC validation,
-MCP tool schemas and documentation. Large payloads (screenshots, PDFs, response bodies) are returned as
-file paths unless `--inline` is given.
+`CommandCatalog` in `ABProtocol` describes every method: summary, parameters, and whether it changes
+state. **Implemented:** the daemon checks the shape of request params against it before a command runs
+(unknown, missing and wrongly typed parameters are `invalid_arguments`), and the CLI takes its help text
+from it. Planned: MCP tool schemas and generated documentation from the same table. Large payloads
+(screenshots, PDFs, response bodies) are returned as file paths unless `--inline` is given.
 
 ### MCP bridge (planned, Phase 3)
 
@@ -328,8 +363,8 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 
 | Target | Kind | Content |
 | --- | --- | --- |
-| `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `AppPaths`, `withDeadline`. Later: refs, snapshot normalizer and renderer, action planner, policy engine, control lease. |
-| `ABProtocol` | Pure | JSON-RPC messages and codec, method DTOs, `CLIEnvelope`, protocol version. Later: `CommandCatalog`. |
+| `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `AppPaths`, `withDeadline`, `Ref`, `RefTable`, raw accessibility input types, `SnapshotNormalizer`, `SnapshotRenderer`. Later: action planner, policy engine, control lease. |
+| `ABProtocol` | Pure | JSON-RPC messages and codec, method DTOs, `CLIEnvelope`, protocol version, `CommandCatalog`. |
 | `ABSystem` | Boundary | The only target that imports the platform libc: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity. |
 | `ABTransport` | Boundary | Adapts the pure framer to NIO: framed channels over pipes and Unix sockets. |
 | `ABCDP` | Pure codec and one actor | CDP codec, `CDPConnection`, `CDPTransport`, `PipeTransport`, `ScriptedTransport`. Hand-written domain types are added as they are needed. |
@@ -387,8 +422,8 @@ profiles and homes follow `TMPDIR`.
 | Milestone | Content | State |
 | --- | --- | --- |
 | M1.0 Walking skeleton | Package, CLI → daemon → Chrome over the pipe, `session open/list/close`, `daemon status/stop`, measurements | Done |
-| M1.1 Pure core | Refs, normalizer, renderers, `CommandCatalog` | Next |
-| M1.2 Daemon | Named profiles, per-session command queue, session idle timeout, janitor, peer uid check | |
+| M1.1 Pure core | Refs, normalizer, renderers, `CommandCatalog` | Done |
+| M1.2 Daemon | Named profiles, per-session command queue, session idle timeout, janitor, peer uid check | Next |
 | M1.3 Commands | `open` `snapshot` `click` `fill` `type` `press` `wait` `eval` `screenshot` `get` `back` `forward` `reload` | |
 | M1.4 Fixture E2E | Login flow against the fixture server | |
 
@@ -421,8 +456,8 @@ distribution, engine protocol extraction and evaluation of a second adapter.
 
 | Layer | Subject | Method | State |
 | --- | --- | --- | --- |
-| 1. Pure units | Framer, codecs, error and exit codes, paths, later the normalizer and planner | Parameterized `swift-testing`; the framer is cut at every byte boundary | Implemented |
-| 2. Scripted CDP | `CDPConnection` | `ScriptedTransport`, no browser | Implemented |
+| 1. Pure units | Framer, codecs, error and exit codes, paths, refs, normalizer, renderers, command catalog; later the planner | Parameterized `swift-testing`; the framer is cut at every byte boundary; snapshots are compared with exact text | Implemented |
+| 2. Scripted CDP | `CDPConnection`; the request router without a browser | `ScriptedTransport`, no browser | Implemented |
 | 3. Real Chrome | Launch, accessibility tree across shadow roots and frames | `ABFixtureServer` and headless Chrome | Implemented |
 | 4. CLI black box | Built binaries, daemon lifecycle, output contract | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` | Implemented |
 | 5. TUI | Screens | Render goldens and a pty smoke test | Phase 3 |
@@ -464,6 +499,11 @@ hint in the launcher, daemon fail-fast, the idle setting, three daemon lifecycle
 54 tests that need no browser, which pass. The five tests that launch a browser must be run again in a
 logged-in session.
 
+Verification state of M1.1: built and tested while the same machine still had no desktop session. Of 92
+tests, the 87 that need no browser pass; the same five browser tests fail at launch. The snapshot tests
+use hand-written trees, not trees recorded from Chrome, because no browser could start. The assumptions
+this leaves are listed under Open items.
+
 ## Open items
 
 - Running on macOS without a desktop session (SSH-only hosts, CI): Chrome 159 cannot start there. Evaluate
@@ -471,5 +511,12 @@ logged-in session.
 - Janitor for leftover browsers, and the lifeline question it raises: whether a small supervisor process
   per browser should kill it when the daemon dies, instead of relying on the pipe and the janitor.
 - Peer uid check on the daemon socket.
+- Snapshot input, to measure when the collector is built (M1.3): the role names Chrome 159 reports for
+  form controls such as `<select>`, date and colour inputs and `<summary>`, and whether an unnamed `<form>`
+  is a `form` or a `generic` node; how to tell that a field is a password field, since the accessibility
+  tree has no property for it; whether `DOM.getFrameOwner` on the parent session gives the owner of a
+  cross-site frame. Record real trees and add them as golden inputs.
+- The ref table grows with every new node delivered within one generation. A page that never navigates
+  and keeps adding nodes needs a limit.
 - Binary name: a public CLI with the same name and a similar command grammar exists on npm. Review before
   distribution.

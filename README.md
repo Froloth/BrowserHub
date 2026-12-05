@@ -4,10 +4,12 @@ A Swift-based, complete CLI/terminal agentic browser built for both autonomous A
 
 ## Status
 
-**Phase 1, milestone M1.0 — walking skeleton.**
+**Phase 1, milestone M1.1 — pure core.**
 
 The CLI starts a daemon, the daemon launches headless Chrome over the DevTools pipe, and sessions can be
-opened, listed and closed. Page commands (`open`, `snapshot`, `click`, …) are not implemented yet.
+opened, listed and closed. The snapshot core (accessibility-tree normalizer, element refs, text and JSON
+renderers) is implemented and tested without a browser. Page commands (`open`, `snapshot`, `click`, …)
+are not implemented yet.
 
 ```bash
 eyebuild swift dev -- build

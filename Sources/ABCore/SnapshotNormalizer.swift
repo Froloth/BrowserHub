@@ -1,0 +1,192 @@
+/// Turns the raw accessibility trees of a tab into one cleaned-up tree.
+///
+/// The result depends only on the input: the same trees give the same nodes in the same order.
+public enum SnapshotNormalizer {
+    public static func normalize(_ raw: RawSnapshot, options: SnapshotOptions = SnapshotOptions()) -> [SnapshotNode] {
+        var builder = Builder(raw: raw)
+        var nodes = builder.content(of: raw.main)
+        if options.mode == .interactive {
+            nodes = interactiveView(of: nodes)
+        }
+        // Names are cut last, so every comparison above sees whole names.
+        return withShortNames(nodes, limit: options.maxNameLength)
+    }
+
+    private static func withShortNames(_ nodes: [SnapshotNode], limit: Int) -> [SnapshotNode] {
+        nodes.map { node in
+            var node = node
+            if !node.isText {
+                node.name = SnapshotText.truncated(node.name, to: limit)
+            }
+            node.children = withShortNames(node.children, limit: limit)
+            return node
+        }
+    }
+
+    /// Keeps what a user acts on and the least context needed to tell those elements apart.
+    static func interactiveView(of nodes: [SnapshotNode]) -> [SnapshotNode] {
+        var result: [SnapshotNode] = []
+        for var node in nodes where !node.isText {
+            if AXRole.live.contains(node.role) {
+                result.append(node)
+                continue
+            }
+            node.children = interactiveView(of: node.children)
+            let isContainer =
+                AXRole.landmarks.contains(node.role) || node.role == AXRole.iframe
+                || (AXRole.namedGroups.contains(node.role) && !node.name.isEmpty)
+            if node.isInteractive || node.role == AXRole.heading || (isContainer && !node.children.isEmpty) {
+                result.append(node)
+            } else {
+                result += node.children
+            }
+        }
+        return result
+    }
+}
+
+private struct Builder {
+    private let framesByOwner: [NodeKey: RawFrame]
+    /// A frame is emitted once, which also stops frames that claim to contain each other.
+    private var emittedDocuments: Set<FrameDocument> = []
+
+    init(raw: RawSnapshot) {
+        var framesByOwner: [NodeKey: RawFrame] = [:]
+        for frame in raw.childFrames {
+            if let owner = frame.owner, framesByOwner[owner] == nil {
+                framesByOwner[owner] = frame
+            }
+        }
+        self.framesByOwner = framesByOwner
+    }
+
+    mutating func content(of frame: RawFrame) -> [SnapshotNode] {
+        guard emittedDocuments.insert(frame.document).inserted else { return [] }
+        var index: [String: RawAXNode] = [:]
+        for node in frame.nodes where index[node.id] == nil {
+            index[node.id] = node
+        }
+        guard let root = index[frame.rootID] else { return [] }
+        var scope = FrameScope(document: frame.document, index: index, visited: [root.id])
+        return Self.withoutEchoedText(childNodes(of: root, in: &scope))
+    }
+
+    /// Per-frame state. `visited` makes every node appear once, so a malformed tree with a cycle ends.
+    private struct FrameScope {
+        let document: FrameDocument
+        let index: [String: RawAXNode]
+        var visited: Set<String>
+    }
+
+    private mutating func childNodes(of parent: RawAXNode, in scope: inout FrameScope) -> [SnapshotNode] {
+        var result: [SnapshotNode] = []
+        // Text nodes that follow each other under one parent are one run of text.
+        var run = ""
+        func flush(_ run: inout String, into result: inout [SnapshotNode]) {
+            let text = SnapshotText.normalized(run)
+            run = ""
+            if !text.isEmpty {
+                result.append(SnapshotNode(role: AXRole.text, name: text))
+            }
+        }
+        for id in parent.childIDs {
+            guard let child = scope.index[id], scope.visited.insert(id).inserted else { continue }
+            if AXRole.dropped.contains(child.role) { continue }
+            if child.role == AXRole.lineBreak {
+                run += "\n"
+            } else if child.role == AXRole.text {
+                if !child.isIgnored { run += child.name }
+            } else {
+                flush(&run, into: &result)
+                result += normalize(child, in: &scope)
+            }
+        }
+        flush(&run, into: &result)
+        return result
+    }
+
+    private mutating func normalize(_ node: RawAXNode, in scope: inout FrameScope) -> [SnapshotNode] {
+        let key = node.backendNodeID.map { NodeKey(document: scope.document, backendNodeID: $0) }
+        var children: [SnapshotNode]
+        if node.role == AXRole.iframe, !node.isIgnored, let key, let frame = framesByOwner[key] {
+            children = content(of: frame)
+        } else {
+            children = childNodes(of: node, in: &scope)
+        }
+
+        let isFocusable = node.properties["focusable"] == "true"
+        if node.isIgnored || (AXRole.transparent.contains(node.role) && !isFocusable) {
+            return children
+        }
+
+        let name = SnapshotText.normalized(node.name)
+        children = Self.withoutEchoedText(children, parentName: name)
+
+        var result = SnapshotNode(role: node.role, name: name, key: key)
+        result.isInteractive = AXRole.interactive.contains(node.role) || isFocusable
+        result.level = node.properties["level"].flatMap { Int($0) }
+        result.states = Self.states(of: node)
+        if !node.isProtected, let value = node.value.map(SnapshotText.normalized), !value.isEmpty {
+            result.value = value
+        }
+        result.children = children
+
+        let isPlain = name.isEmpty && result.value == nil && !result.isInteractive && node.role != AXRole.iframe
+        if isPlain, children.isEmpty {
+            return []
+        }
+        if isPlain, children.count == 1, result.states.isEmpty, AXRole.collapsible.contains(node.role) {
+            return children
+        }
+        return [result]
+    }
+
+    /// State flags in the order they are rendered.
+    private static func states(of node: RawAXNode) -> [String] {
+        let properties = node.properties
+        var states: [String] = []
+        if node.isProtected {
+            states.append("password")
+            if !(node.value ?? "").isEmpty { states.append("filled") }
+        }
+        switch properties["checked"] {
+        case "true": states.append("checked")
+        case "mixed": states.append("mixed")
+        default: break
+        }
+        if properties["pressed"] == "true" { states.append("pressed") }
+        if properties["selected"] == "true" { states.append("selected") }
+        switch properties["expanded"] {
+        case "true": states.append("expanded")
+        case "false": states.append("collapsed")
+        default: break
+        }
+        if properties["disabled"] == "true" { states.append("disabled") }
+        if properties["readonly"] == "true" { states.append("readonly") }
+        if properties["required"] == "true" { states.append("required") }
+        if let invalid = properties["invalid"], invalid != "false" { states.append("invalid") }
+        if properties["focused"] == "true" { states.append("focused") }
+        return states
+    }
+
+    /// Removes text that only repeats a name the caller already sees: the name of the parent, or the
+    /// name of the node next to it (a label and its field).
+    private static func withoutEchoedText(_ nodes: [SnapshotNode], parentName: String = "") -> [SnapshotNode] {
+        if !parentName.isEmpty, !nodes.isEmpty, nodes.allSatisfy(\.isText),
+            SnapshotText.withoutSpaces(nodes.map(\.name).joined()) == SnapshotText.withoutSpaces(parentName)
+        {
+            return []
+        }
+        return nodes.indices.compactMap { index in
+            let node = nodes[index]
+            guard node.isText else { return node }
+            let previous = index > nodes.startIndex ? nodes[index - 1] : nil
+            let next = index + 1 < nodes.endIndex ? nodes[index + 1] : nil
+            let isEcho = [previous, next].contains { neighbour in
+                guard let neighbour, !neighbour.isText else { return false }
+                return neighbour.name == node.name
+            }
+            return isEcho ? nil : node
+        }
+    }
+}

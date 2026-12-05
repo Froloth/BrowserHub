@@ -34,6 +34,7 @@ struct Router: Sendable {
         guard greeted || method == .hello else {
             throw ABError(.protocolMismatch, "the first request on a connection must be hello")
         }
+        try CommandCatalog.validate(request.params, for: method)
         switch method {
         case .hello:
             let params = try decode(HelloParams.self, from: request)

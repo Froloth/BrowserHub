@@ -31,7 +31,7 @@ struct SessionCommand: AsyncParsableCommand {
     )
 
     struct Open: ABCommand {
-        static let configuration = CommandConfiguration(abstract: "Start the session's browser, or reuse it.")
+        static let configuration = CommandConfiguration(abstract: CommandCatalog.descriptor(for: .sessionOpen).summary)
         static let commandName = "session open"
         @OptionGroup var options: GlobalOptions
 
@@ -46,7 +46,7 @@ struct SessionCommand: AsyncParsableCommand {
     }
 
     struct List: ABCommand {
-        static let configuration = CommandConfiguration(abstract: "List live sessions.")
+        static let configuration = CommandConfiguration(abstract: CommandCatalog.descriptor(for: .sessionList).summary)
         static let commandName = "session list"
         @OptionGroup var options: GlobalOptions
 
@@ -61,7 +61,7 @@ struct SessionCommand: AsyncParsableCommand {
     }
 
     struct Close: ABCommand {
-        static let configuration = CommandConfiguration(abstract: "Close the session and its browser.")
+        static let configuration = CommandConfiguration(abstract: CommandCatalog.descriptor(for: .sessionClose).summary)
         static let commandName = "session close"
         @OptionGroup var options: GlobalOptions
 
@@ -97,7 +97,7 @@ struct DaemonCommand: AsyncParsableCommand {
     }
 
     struct Status: ABCommand {
-        static let configuration = CommandConfiguration(abstract: "Show whether the daemon is running.")
+        static let configuration = CommandConfiguration(abstract: CommandCatalog.descriptor(for: .daemonStatus).summary)
         static let commandName = "daemon status"
         @OptionGroup var options: GlobalOptions
 
@@ -113,7 +113,7 @@ struct DaemonCommand: AsyncParsableCommand {
     }
 
     struct Stop: ABCommand {
-        static let configuration = CommandConfiguration(abstract: "Close every session and stop the daemon.")
+        static let configuration = CommandConfiguration(abstract: CommandCatalog.descriptor(for: .daemonStop).summary)
         static let commandName = "daemon stop"
         @OptionGroup var options: GlobalOptions
 
