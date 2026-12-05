@@ -51,7 +51,12 @@ public enum CommandCatalog {
         case .sessionOpen:
             CommandDescriptor(
                 method: method, summary: "Start the session's browser, or reuse it.", isMutating: true,
-                parameters: [sessionParameter])
+                parameters: [
+                    sessionParameter,
+                    CommandParameter(
+                        "profile", .string, isRequired: false,
+                        summary: "Named profile that outlives the session. Without it the profile is deleted on close."),
+                ])
         case .sessionList:
             CommandDescriptor(method: method, summary: "List live sessions.", isMutating: false, parameters: [])
         case .sessionClose:

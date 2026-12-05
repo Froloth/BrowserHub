@@ -30,6 +30,8 @@ public struct AppPaths: Sendable, Equatable {
     public var runDirectory: String { home + "/run" }
     public var logsDirectory: String { home + "/logs" }
     public var sessionsDirectory: String { home + "/sessions" }
+    /// Browser profiles that outlive their sessions.
+    public var profilesDirectory: String { home + "/profiles" }
     public var daemonLogPath: String { logsDirectory + "/daemon.log" }
     /// Held by the daemon for its whole life: guarantees one daemon per home.
     public var instanceLockPath: String { runDirectory + "/daemon.instance.lock" }
@@ -38,6 +40,10 @@ public struct AppPaths: Sendable, Equatable {
 
     public func sessionDirectory(_ session: SessionID) -> String {
         sessionsDirectory + "/" + session.rawValue
+    }
+
+    public func profileDirectory(_ profile: ProfileName) -> String {
+        profilesDirectory + "/" + profile.rawValue
     }
 
     public static func resolve(

@@ -64,12 +64,14 @@ let package = Package(
 
         // Test support.
         .target(name: "ABFixtureServer", dependencies: [nioCore, nioPosix, nioHTTP1], swiftSettings: strict),
+        .executableTarget(name: "ab-fake-browser", dependencies: ["ABCore"], swiftSettings: strict),
 
         .testTarget(name: "ABCoreTests", dependencies: ["ABCore"], swiftSettings: strict),
         .testTarget(name: "ABProtocolTests", dependencies: ["ABCore", "ABProtocol"], swiftSettings: strict),
         .testTarget(name: "ABCDPTests", dependencies: ["ABCore", "ABCDP"], swiftSettings: strict),
         .testTarget(
-            name: "ABDaemonTests", dependencies: ["ABCore", "ABProtocol", "ABDaemon", nioPosix], swiftSettings: strict),
+            name: "ABDaemonTests", dependencies: ["ABCore", "ABProtocol", "ABDaemon", "ABSystem", nioPosix],
+            swiftSettings: strict),
         .testTarget(
             name: "ABChromiumTests",
             dependencies: ["ABCore", "ABCDP", "ABChromium", "ABSystem", "ABFixtureServer", nioPosix],
@@ -77,7 +79,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ABEndToEndTests",
-            dependencies: ["agent-browser", "agent-browserd", "ABCore", "ABProtocol"],
+            dependencies: ["agent-browser", "agent-browserd", "ab-fake-browser", "ABCore", "ABProtocol"],
             swiftSettings: strict
         ),
     ]

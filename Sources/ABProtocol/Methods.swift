@@ -58,12 +58,25 @@ public enum SessionState: String, Sendable, Codable {
 public struct SessionInfo: Sendable, Equatable, Codable {
     public var id: SessionID
     public var state: SessionState
+    /// The named profile the session uses. Nil for a session whose profile is deleted when it closes.
+    public var profile: ProfileName?
     public var browser: BrowserInfo
 
-    public init(id: SessionID, state: SessionState, browser: BrowserInfo) {
+    public init(id: SessionID, state: SessionState, profile: ProfileName? = nil, browser: BrowserInfo) {
         self.id = id
         self.state = state
+        self.profile = profile
         self.browser = browser
+    }
+}
+
+public struct SessionOpenParams: Sendable, Equatable, Codable {
+    public var session: SessionID
+    public var profile: ProfileName?
+
+    public init(session: SessionID, profile: ProfileName? = nil) {
+        self.session = session
+        self.profile = profile
     }
 }
 

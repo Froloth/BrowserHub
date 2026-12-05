@@ -65,8 +65,8 @@ struct Router: Sendable {
             result.shutdownAfterwards = true
             return result
         case .sessionOpen:
-            let params = try decode(SessionParams.self, from: request)
-            return try reply(request, try await sessions.open(params.session))
+            let params = try decode(SessionOpenParams.self, from: request)
+            return try reply(request, try await sessions.open(params.session, profile: params.profile))
         case .sessionList:
             return try reply(request, SessionListResult(sessions: await sessions.list()))
         case .sessionClose:

@@ -14,22 +14,30 @@ public struct DaemonConfiguration: Sendable {
     public var environment: [String: String]
     /// The daemon exits after this long with no session and no client.
     public var idleExitAfter: Duration
+    /// A session is closed after this long without a command.
+    public var sessionIdleAfter: Duration
 
     public static let idleEnvironmentKey = "AGENT_BROWSER_DAEMON_IDLE_SECONDS"
     public static let defaultIdleExit: Duration = .seconds(300)
+    public static let sessionIdleEnvironmentKey = "AGENT_BROWSER_SESSION_IDLE_SECONDS"
+    public static let defaultSessionIdle: Duration = .seconds(1800)
 
     public init(paths: AppPaths, buildID: String, environment: [String: String]) throws(ABError) {
         self.paths = paths
         self.buildID = buildID
         self.environment = environment
-        self.idleExitAfter = try Self.idleExit(from: environment)
+        self.idleExitAfter = try Self.seconds(Self.idleEnvironmentKey, in: environment, default: Self.defaultIdleExit)
+        self.sessionIdleAfter = try Self.seconds(
+            Self.sessionIdleEnvironmentKey, in: environment, default: Self.defaultSessionIdle)
     }
 
-    /// Reads the idle-exit time. The value must be a whole number of seconds from 1 to 86400.
-    static func idleExit(from environment: [String: String]) throws(ABError) -> Duration {
-        guard let raw = environment[idleEnvironmentKey], !raw.isEmpty else { return defaultIdleExit }
+    /// Reads a time setting. The value must be a whole number of seconds from 1 to 86400.
+    static func seconds(
+        _ key: String, in environment: [String: String], default fallback: Duration
+    ) throws(ABError) -> Duration {
+        guard let raw = environment[key], !raw.isEmpty else { return fallback }
         guard let seconds = Int(raw), (1...86_400).contains(seconds) else {
-            throw ABError(.invalidArguments, "\(idleEnvironmentKey) must be a whole number from 1 to 86400")
+            throw ABError(.invalidArguments, "\(key) must be a whole number from 1 to 86400")
         }
         return .seconds(seconds)
     }
@@ -60,6 +68,7 @@ public enum Daemon {
             try PrivateDirectory.ensure(paths.runDirectory)
             try PrivateDirectory.ensure(paths.logsDirectory)
             try PrivateDirectory.ensure(paths.sessionsDirectory)
+            try PrivateDirectory.ensure(paths.profilesDirectory)
             // A daemon that is shutting down still holds the lock for a moment, so wait for it briefly.
             let clock = ContinuousClock()
             let deadline = clock.now + .seconds(10)
@@ -79,6 +88,9 @@ public enum Daemon {
         }
         // The lock is held until this function returns.
         defer { withExtendedLifetime(instanceLock) {} }
+
+        // This daemon owns the home now and has no session yet: whatever is there is a leftover.
+        await Janitor.sweep(paths: paths, log: log)
 
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
         let sessions = SessionManager(paths: paths, environment: configuration.environment, group: group)
@@ -120,6 +132,9 @@ public enum Daemon {
             tasks.addTask {
                 await waitUntilIdle(sessions: sessions, activity: activity, after: configuration.idleExitAfter)
             }
+            tasks.addTask {
+                await closeIdleSessions(sessions, after: configuration.sessionIdleAfter)
+            }
             await tasks.next()
             tasks.cancelAll()
         }
@@ -156,6 +171,18 @@ public enum Daemon {
             guard await sessions.isEmpty, activity.isIdle(for: limit, now: clock.now) else { continue }
             log("idle for \(limit); exiting")
             return
+        }
+    }
+
+    /// Runs until cancelled.
+    private static func closeIdleSessions(_ sessions: SessionManager, after limit: Duration) async {
+        let clock = ContinuousClock()
+        let pollInterval = min(limit / 4, .seconds(5))
+        while !Task.isCancelled {
+            guard (try? await clock.sleep(for: pollInterval)) != nil else { return }
+            for id in await sessions.closeIdle(after: limit, now: clock.now) {
+                log("closed session \(id): not used for \(limit)")
+            }
         }
     }
 

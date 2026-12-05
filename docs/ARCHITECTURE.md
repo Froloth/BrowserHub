@@ -84,6 +84,9 @@ agent-browser mcp   ─┘                                                      
 - A client that starts a daemon watches it: if the daemon exits before its socket answers, the command
   fails at once with `daemon_unreachable` and points at `logs/daemon.log`.
 - A starting daemon waits up to ten seconds for the instance lock, so it can follow one that is shutting down.
+- A starting daemon runs the janitor before it listens (see Crash recovery).
+- A session is closed after 30 minutes without a command (`AGENT_BROWSER_SESSION_IDLE_SECONDS`, 1 to
+  86400). Today the only command that counts is `session open`; page commands will count when they exist.
 
 ### Sessions and profiles
 
@@ -91,19 +94,24 @@ agent-browser mcp   ─┘                                                      
 | --- | --- | --- |
 | Session | A live automation context, named by `--session` (default `default`, or `AGENT_BROWSER_SESSION`) | Implemented |
 | Ephemeral session | Uses `sessions/<id>/profile`; the directory is deleted when the session closes | Implemented |
-| Profile | A persistent identity in `profiles/<name>/`, selected with `--profile` | Planned (M1.2) |
+| Profile | A persistent identity in `profiles/<name>/`, selected with `session open --profile`. It stays when its session closes. | Implemented |
 
 - Session names are validated: 1 to 64 characters from `A-Z a-z 0-9 . _ -`, not starting with a dot.
 - Two concurrent opens of the same session start one browser.
 - Opening a session whose browser has exited (`crashed`) starts a new browser.
-- Two sessions must not open the same persistent profile; the second fails with `profile_in_use`. Planned.
+- Profile names follow the rules of session names.
+- Two sessions must not use the same named profile; the second fails with `profile_in_use` (exit code 8).
+- `session open` without `--profile` reuses a running session whatever its profile. With a profile that
+  differs from the running session's, it fails with `invalid_arguments` instead of reusing it silently.
+- A session that is closing still owns its name and its profile: an open of either waits for the close.
 - Browser contexts are not used for isolation: they cannot express persistent profiles and share one process.
 
 ### Directories and socket
 
 - Home: `AGENT_BROWSER_HOME`, else `~/Library/Application Support/agent-browser` on macOS and
   `$XDG_STATE_HOME/agent-browser` (or `~/.local/state/agent-browser`) on Linux.
-- Layout: `run/` (socket and locks), `logs/`, `sessions/<id>/` (profile, `browser.log`), later `profiles/`.
+- Layout: `run/` (socket and locks), `logs/`, `sessions/<id>/` (`browser.json`, `browser.log`, and the
+  profile of a session without a named one), `profiles/<name>/`.
 - Every directory is created with mode `0700`; the socket has mode `0600`. **Implemented.**
 - The socket path is checked against the platform limit (103 bytes on macOS, 107 on Linux) and can be
   overridden with `AGENT_BROWSER_SOCKET`. **Implemented, tested.**
@@ -116,14 +124,26 @@ agent-browser mcp   ─┘                                                      
 | --- | --- | --- | --- |
 | Chrome exits | `waitpid` on a dedicated thread | Session becomes `crashed`; the next `session open` starts a new browser. A failed action must never be replayed automatically. | Implemented (state only) |
 | Renderer crash | `Inspector.targetCrashed` | Only that tab is marked crashed; `reload` recovers it | Planned |
-| Daemon dies | Client connect fails | Chrome exits because its pipe closes (see below). The next command starts a new daemon over the stale socket. | Implemented, tested |
+| Daemon dies | Client connect fails | Chrome exits because its pipe closes (see below). The next command that needs a daemon starts one over the stale socket; its janitor kills a browser that is still there. | Implemented, tested |
 | Client dies | Socket end-of-file | A running action finishes; subscriptions are dropped | Implemented, not covered by a test |
 
 Chrome does exit when its debugging pipe closes, but not always quickly. Measured with Chrome 159: 0.1 to
 0.7 seconds when the browser had been up for three seconds, and 3 to 9 seconds when the pipe closed right
 after startup, with one trial that took more than 29 seconds. A daemon that restarts onto a persistent profile within that
-window would find the profile locked. The **janitor** (planned, M1.2) therefore records each browser's pid
-and start time in the session directory and kills leftovers when a daemon starts.
+window would find the profile in use.
+
+The **janitor** (implemented) closes that gap. When a browser has started, the daemon writes its pid and
+start time to `sessions/<id>/browser.json`. A starting daemon holds the instance lock and has no session
+yet, so every session directory it finds is a leftover: it kills the recorded browser's process group if
+a process with that pid and that start time still exists, waits up to five seconds for it to go, and
+removes the directory. The start time keeps it from killing an unrelated process that got the same pid.
+Sessions do not outlive their daemon until the session journal exists (Phase 2).
+
+Limits of the janitor: a browser left by a daemon that died between spawning it and writing the record is
+not found, and nothing kills a leftover until the next command starts a daemon. Both cases rely on the
+browser exiting when its pipe closes. A supervisor process per browser would close them; it is not built
+(decision: janitor only, see Open items). Whether a killed Chrome leaves a `SingletonLock` that blocks the
+next launch on the same profile is not measured; the janitor does not touch files inside a profile.
 
 On macOS the browser needs a logged-in desktop session, in headless mode too. Measured with Chrome 159:
 after the login session ended, every launch aborted in `HIServices _RegisterApplication` (`SIGABRT`). The
@@ -365,13 +385,14 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 | --- | --- | --- |
 | `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `AppPaths`, `withDeadline`, `Ref`, `RefTable`, raw accessibility input types, `SnapshotNormalizer`, `SnapshotRenderer`. Later: action planner, policy engine, control lease. |
 | `ABProtocol` | Pure | JSON-RPC messages and codec, method DTOs, `CLIEnvelope`, protocol version, `CommandCatalog`. |
-| `ABSystem` | Boundary | The only target that imports the platform libc: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity. |
+| `ABSystem` | Boundary | The only target that imports the platform libc: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity, process start times. |
 | `ABTransport` | Boundary | Adapts the pure framer to NIO: framed channels over pipes and Unix sockets. |
 | `ABCDP` | Pure codec and one actor | CDP codec, `CDPConnection`, `CDPTransport`, `PipeTransport`, `ScriptedTransport`. Hand-written domain types are added as they are needed. |
 | `ABChromium` | Boundary | Browser lookup, launch arguments, `ChromiumLauncher`, `ChromiumBrowser`. Later: sessions, snapshot collection, action execution. |
-| `ABDaemon` | Boundary | `SessionManager`, request router, daemon run loop, idle exit. |
+| `ABDaemon` | Boundary | `SessionManager` (profiles, idle sessions), janitor, request router, daemon run loop, idle exit. |
 | `ABClient` | Boundary | Daemon auto-start, handshake, request and response. |
 | `ABFixtureServer` | Test support | Local HTTP server (`NIOHTTP1`) and fixture pages. |
+| `ab-fake-browser` | Test support | An executable that answers on the DevTools pipe like a browser (`Browser.getVersion`, `Browser.close`, an empty result for anything else). Daemon and session tests run with it where no browser can start. |
 | `ABTUI`, `ABMCP` | — | Phase 3. |
 
 `ABTransport` was added during M1.0: three targets need the same NIO framing code.
@@ -423,8 +444,8 @@ profiles and homes follow `TMPDIR`.
 | --- | --- | --- |
 | M1.0 Walking skeleton | Package, CLI → daemon → Chrome over the pipe, `session open/list/close`, `daemon status/stop`, measurements | Done |
 | M1.1 Pure core | Refs, normalizer, renderers, `CommandCatalog` | Done |
-| M1.2 Daemon | Named profiles, per-session command queue, session idle timeout, janitor, peer uid check | Next |
-| M1.3 Commands | `open` `snapshot` `click` `fill` `type` `press` `wait` `eval` `screenshot` `get` `back` `forward` `reload` | |
+| M1.2 Daemon | Named profiles, session idle timeout, janitor. Moved out: the per-session command queue goes to M1.3, where the first command that needs it appears; the peer uid check stays an open item. | Done |
+| M1.3 Commands | Snapshot collector, per-session command queue, `open` `snapshot` `click` `fill` `type` `press` `wait` `eval` `screenshot` `get` `back` `forward` `reload` | Next |
 | M1.4 Fixture E2E | Login flow against the fixture server | |
 
 Phase 1 is complete when unit, integration and end-to-end tests pass 20 times in a row, there are no
@@ -459,7 +480,7 @@ distribution, engine protocol extraction and evaluation of a second adapter.
 | 1. Pure units | Framer, codecs, error and exit codes, paths, refs, normalizer, renderers, command catalog; later the planner | Parameterized `swift-testing`; the framer is cut at every byte boundary; snapshots are compared with exact text | Implemented |
 | 2. Scripted CDP | `CDPConnection`; the request router without a browser | `ScriptedTransport`, no browser | Implemented |
 | 3. Real Chrome | Launch, accessibility tree across shadow roots and frames | `ABFixtureServer` and headless Chrome | Implemented |
-| 4. CLI black box | Built binaries, daemon lifecycle, output contract | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` | Implemented |
+| 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL`. Session tests run with `ab-fake-browser`, and with a real browser too when one is installed. | Implemented |
 | 5. TUI | Screens | Render goldens and a pty smoke test | Phase 3 |
 
 The fixture server listens on `127.0.0.1` with a system-chosen port. The same server answers for
@@ -504,13 +525,25 @@ tests, the 87 that need no browser pass; the same five browser tests fail at lau
 use hand-written trees, not trees recorded from Chrome, because no browser could start. The assumptions
 this leaves are listed under Open items.
 
+Verification state of M1.2: same machine, still no desktop session. Of 102 tests, 97 pass and five fail.
+The five are the two Chrome integration tests and the real-browser case of the three session lifecycle
+tests; the `ab-fake-browser` case of those three passes. Profiles, idle sessions and the janitor are
+tested only with the stand-in and with `/bin/sleep` as a leftover process, never with Chrome. The daemon
+and end-to-end tests passed ten times in a row. Linux code in `ProcessTable` (reading `/proc`) is not
+compiled or run.
+
 ## Open items
 
 - Running on macOS without a desktop session (SSH-only hosts, CI): Chrome 159 cannot start there. Evaluate
   `chrome-headless-shell` when `agent-browser install` is built; this may change ADR 0005.
-- Janitor for leftover browsers, and the lifeline question it raises: whether a small supervisor process
-  per browser should kill it when the daemon dies, instead of relying on the pipe and the janitor.
-- Peer uid check on the daemon socket.
+- Lifeline: a supervisor process per browser that kills it when the daemon dies. Decision for now:
+  janitor only. The janitor runs before a new daemon opens any session, so a profile is never used by two
+  browsers, and a leftover Chrome exited by itself within about 40 seconds in every measurement. Review if
+  a browser is seen to survive its daemon for longer. The owner was told and has not objected.
+- Run the janitor against real Chrome: a leftover Chrome on a named profile, and whether the next launch
+  on that profile needs `SingletonLock` to be removed.
+- Peer uid check on the daemon socket. The socket directory is `0700` and the socket `0600`, so only the
+  same user and root can connect today.
 - Snapshot input, to measure when the collector is built (M1.3): the role names Chrome 159 reports for
   form controls such as `<select>`, date and colour inputs and `<summary>`, and whether an unnamed `<form>`
   is a `form` or a `generic` node; how to tell that a field is a password field, since the accessibility
