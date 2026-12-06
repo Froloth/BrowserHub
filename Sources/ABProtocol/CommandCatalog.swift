@@ -66,9 +66,10 @@ public enum CommandCatalog {
                 parameters: [sessionParameter])
         case .pageOpen:
             CommandDescriptor(
-                method: method, summary: "Navigate the active tab to a URL.", isMutating: true,
+                method: method, summary: "Navigate a tab to a URL.", isMutating: true,
                 parameters: [
                     sessionParameter,
+                    tabParameter,
                     CommandParameter("url", .string, summary: "URL to open (http, https, or about:blank)."),
                     timeoutParameter,
                 ])
@@ -77,6 +78,7 @@ public enum CommandCatalog {
                 method: method, summary: "Capture the semantic accessibility tree with element refs.", isMutating: false,
                 parameters: [
                     sessionParameter,
+                    tabParameter,
                     CommandParameter("mode", .string, isRequired: false, summary: "Snapshot mode: interactive or full."),
                 ])
         case .pageClick:
@@ -84,6 +86,7 @@ public enum CommandCatalog {
                 method: method, summary: "Click an element.", isMutating: true,
                 parameters: [
                     sessionParameter,
+                    tabParameter,
                     CommandParameter("target", .string, summary: "Target @eN ref or css=<selector>."),
                     CommandParameter("button", .string, isRequired: false, summary: "Mouse button: left, middle, or right."),
                     CommandParameter("doubleClick", .boolean, isRequired: false, summary: "Perform a double click."),
@@ -96,6 +99,7 @@ public enum CommandCatalog {
                 method: method, summary: "Clear and fill an editable element or select option.", isMutating: true,
                 parameters: [
                     sessionParameter,
+                    tabParameter,
                     CommandParameter("target", .string, summary: "Target @eN ref or css=<selector>."),
                     CommandParameter("value", .string, summary: "Text value or option to fill."),
                     expectedGenerationParameter,
@@ -107,6 +111,7 @@ public enum CommandCatalog {
                 method: method, summary: "Type text into an element one character at a time.", isMutating: true,
                 parameters: [
                     sessionParameter,
+                    tabParameter,
                     CommandParameter("target", .string, summary: "Target @eN ref or css=<selector>."),
                     CommandParameter("text", .string, summary: "Text to type."),
                     expectedGenerationParameter,
@@ -118,6 +123,7 @@ public enum CommandCatalog {
                 method: method, summary: "Press a key or key combination.", isMutating: true,
                 parameters: [
                     sessionParameter,
+                    tabParameter,
                     CommandParameter("key", .string, summary: "Key name or combination, such as Enter or Shift+Tab."),
                     CommandParameter("target", .string, isRequired: false, summary: "Optional target @eN ref or css=<selector> to focus first."),
                     expectedGenerationParameter,
@@ -129,6 +135,7 @@ public enum CommandCatalog {
                 method: method, summary: "Wait for an element state, text, URL, load, or predicate.", isMutating: false,
                 parameters: [
                     sessionParameter,
+                    tabParameter,
                     CommandParameter("target", .string, isRequired: false, summary: "Optional target @eN ref or css=<selector>."),
                     CommandParameter("state", .string, isRequired: false, summary: "Expected target state: visible, attached, hidden, or detached."),
                     CommandParameter("text", .string, isRequired: false, summary: "Text substring to wait for in the page."),
@@ -142,6 +149,7 @@ public enum CommandCatalog {
                 method: method, summary: "Evaluate a JavaScript expression in the page.", isMutating: true,
                 parameters: [
                     sessionParameter,
+                    tabParameter,
                     CommandParameter("expression", .string, summary: "JavaScript expression to evaluate."),
                     timeoutParameter,
                 ])
@@ -150,6 +158,7 @@ public enum CommandCatalog {
                 method: method, summary: "Capture a PNG screenshot of the page.", isMutating: false,
                 parameters: [
                     sessionParameter,
+                    tabParameter,
                     CommandParameter("outputPath", .string, isRequired: false, summary: "Destination PNG file path."),
                     CommandParameter("fullPage", .boolean, isRequired: false, summary: "Capture beyond the viewport."),
                     CommandParameter("inline", .boolean, isRequired: false, summary: "Return base64 image data inline instead of a file path."),
@@ -159,6 +168,7 @@ public enum CommandCatalog {
                 method: method, summary: "Read a property of the page or an element.", isMutating: false,
                 parameters: [
                     sessionParameter,
+                    tabParameter,
                     CommandParameter("property", .string, summary: "Property name: url, title, text, value, html, attr, or count."),
                     CommandParameter("target", .string, isRequired: false, summary: "Target @eN ref or css=<selector>."),
                     CommandParameter("attribute", .string, isRequired: false, summary: "Attribute name when property is attr."),
@@ -167,19 +177,44 @@ public enum CommandCatalog {
         case .pageBack:
             CommandDescriptor(
                 method: method, summary: "Navigate back in session history.", isMutating: true,
-                parameters: [sessionParameter, timeoutParameter])
+                parameters: [sessionParameter, tabParameter, timeoutParameter])
         case .pageForward:
             CommandDescriptor(
                 method: method, summary: "Navigate forward in session history.", isMutating: true,
-                parameters: [sessionParameter, timeoutParameter])
+                parameters: [sessionParameter, tabParameter, timeoutParameter])
         case .pageReload:
             CommandDescriptor(
                 method: method, summary: "Reload the current page.", isMutating: true,
-                parameters: [sessionParameter, timeoutParameter])
+                parameters: [sessionParameter, tabParameter, timeoutParameter])
+        case .tabList:
+            CommandDescriptor(
+                method: method, summary: "List open tabs in the session.", isMutating: false,
+                parameters: [sessionParameter])
+        case .tabNew:
+            CommandDescriptor(
+                method: method, summary: "Open a new tab and make it active.", isMutating: true,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("url", .string, isRequired: false, summary: "Optional URL to open (http, https, or about:blank)."),
+                    timeoutParameter,
+                ])
+        case .tabSwitch:
+            CommandDescriptor(
+                method: method, summary: "Switch the active tab in the session.", isMutating: true,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("tab", .string, isRequired: true, summary: "Tab identifier to make active, such as t2."),
+                ])
+        case .tabClose:
+            CommandDescriptor(
+                method: method, summary: "Close a tab in the session.", isMutating: true,
+                parameters: [sessionParameter, tabParameter])
         }
     }
 
     private static let sessionParameter = CommandParameter("session", .string, summary: "Session name.")
+    private static let tabParameter = CommandParameter(
+        "tab", .string, isRequired: false, summary: "Target tab identifier, such as t1. Defaults to the active tab.")
     private static let timeoutParameter = CommandParameter("timeoutMs", .integer, isRequired: false, summary: "Timeout in milliseconds.")
     private static let expectedGenerationParameter = CommandParameter(
         "expectedGeneration", .integer, isRequired: false, summary: "Expected snapshot generation.")

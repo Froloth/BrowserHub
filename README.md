@@ -4,16 +4,16 @@ A Swift-based, complete CLI/terminal agentic browser built for both autonomous A
 
 ## Status
 
-**Phase 1 complete (M1.0–M1.4) — headless agentic CLI.**
+**Phase 2 in progress (M2.0 complete; Phase 1 M1.0–M1.4 complete) — multi-tab headless agentic CLI.**
 
 The CLI auto-starts `agent-browserd`, launches headless Chrome over the DevTools pipe, and manages
 isolated ephemeral sessions or persistent named profiles (`session open --profile work`). A starting
 daemon runs its crash janitor against leftover browsers before listening, and each session serializes page
-commands through a per-session FIFO queue. Multi-frame accessibility snapshots (spanning open/closed shadow
-roots and cross-site frames) assign `@eN`/`@fN` refs, power all 13 Phase 1 page commands (`open`,
-`snapshot`, `click`, `fill`, `type`, `press`, `wait`, `eval`, `screenshot`, `get`, `back`, `forward`,
-`reload`), and redact or block password values in snapshots and `get` (`eval` runs unrestricted page
-JavaScript; CLI `fill` takes argv until Phase 2 `--secret-stdin`/`--secret-env`).
+and tab commands through a per-session FIFO queue. Multi-tab management (`tab list`, `tab new`,
+`tab switch`, `tab close`, `--tab <id>`, popup `openedTab` reporting) keeps per-tab `@eN`/`@fN` ref tables
+and snapshots isolated across shadow roots and cross-site frames while keeping password values redacted or
+blocked across snapshots and `get` (`eval` runs unrestricted page JavaScript; CLI `fill` takes argv until
+Phase 2 `--secret-stdin`/`--secret-env`).
 
 ```bash
 eyebuild swift dev -- build
@@ -24,7 +24,11 @@ AB="$(eyebuild swift dev -- build --show-bin-path | tail -1)/agent-browser"
 "$AB" snapshot
 "$AB" fill @e1 agent@example.test
 "$AB" click @e4 --snapshot
-"$AB" get url
+"$AB" tab new https://example.test/docs
+"$AB" tab list
+"$AB" snapshot --tab t1
+"$AB" tab switch t1
+"$AB" tab close t2
 "$AB" screenshot --output page.png
 "$AB" daemon stop
 ```

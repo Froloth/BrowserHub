@@ -84,7 +84,8 @@ struct Router: Sendable {
             let params = try decode(PageOpenParams.self, from: request)
             let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(30)
             let outcome = try await sessions.withPage(of: params.session, autoOpen: true, timeout: timeout) { browser, _ async throws(ABError) in
-                try await browser.page.open(params.url, timeout: timeout)
+                let page = try await browser.tabs.page(for: params.tab)
+                return try await page.open(params.url, timeout: timeout)
             }
             return try reply(request, Self.navigationResult(outcome))
 
@@ -92,7 +93,8 @@ struct Router: Sendable {
             let params = try decode(PageSnapshotParams.self, from: request)
             let mode = params.mode ?? .interactive
             let snapshot = try await sessions.withPage(of: params.session, timeout: .seconds(15)) { browser, _ async throws(ABError) in
-                try await browser.page.snapshot(mode: mode)
+                let page = try await browser.tabs.page(for: params.tab)
+                return try await page.snapshot(mode: mode)
             }
             return try reply(request, snapshot)
 
@@ -101,14 +103,16 @@ struct Router: Sendable {
             try Self.validateGeneration(params.expectedGeneration)
             let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(10)
             let outcome = try await sessions.withPage(of: params.session, timeout: timeout) { browser, _ async throws(ABError) in
-                try await browser.page.click(
-                    target: params.target,
-                    button: params.button ?? .left,
-                    doubleClick: params.doubleClick ?? false,
-                    expectedGeneration: params.expectedGeneration,
-                    includeSnapshot: params.includeSnapshot ?? false,
-                    timeout: timeout
-                )
+                try await browser.tabs.performAction(on: params.tab, timeout: timeout) { page async throws(ABError) in
+                    try await page.click(
+                        target: params.target,
+                        button: params.button ?? .left,
+                        doubleClick: params.doubleClick ?? false,
+                        expectedGeneration: params.expectedGeneration,
+                        includeSnapshot: params.includeSnapshot ?? false,
+                        timeout: timeout
+                    )
+                }
             }
             return try reply(request, Self.actionResult(outcome))
 
@@ -117,13 +121,15 @@ struct Router: Sendable {
             try Self.validateGeneration(params.expectedGeneration)
             let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(10)
             let outcome = try await sessions.withPage(of: params.session, timeout: timeout) { browser, _ async throws(ABError) in
-                try await browser.page.fill(
-                    target: params.target,
-                    value: params.value,
-                    expectedGeneration: params.expectedGeneration,
-                    includeSnapshot: params.includeSnapshot ?? false,
-                    timeout: timeout
-                )
+                try await browser.tabs.performAction(on: params.tab, timeout: timeout) { page async throws(ABError) in
+                    try await page.fill(
+                        target: params.target,
+                        value: params.value,
+                        expectedGeneration: params.expectedGeneration,
+                        includeSnapshot: params.includeSnapshot ?? false,
+                        timeout: timeout
+                    )
+                }
             }
             return try reply(request, Self.actionResult(outcome))
 
@@ -132,13 +138,15 @@ struct Router: Sendable {
             try Self.validateGeneration(params.expectedGeneration)
             let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(10)
             let outcome = try await sessions.withPage(of: params.session, timeout: timeout) { browser, _ async throws(ABError) in
-                try await browser.page.type(
-                    target: params.target,
-                    text: params.text,
-                    expectedGeneration: params.expectedGeneration,
-                    includeSnapshot: params.includeSnapshot ?? false,
-                    timeout: timeout
-                )
+                try await browser.tabs.performAction(on: params.tab, timeout: timeout) { page async throws(ABError) in
+                    try await page.type(
+                        target: params.target,
+                        text: params.text,
+                        expectedGeneration: params.expectedGeneration,
+                        includeSnapshot: params.includeSnapshot ?? false,
+                        timeout: timeout
+                    )
+                }
             }
             return try reply(request, Self.actionResult(outcome))
 
@@ -148,13 +156,15 @@ struct Router: Sendable {
             try Self.validateGeneration(params.expectedGeneration)
             let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(10)
             let outcome = try await sessions.withPage(of: params.session, timeout: timeout) { browser, _ async throws(ABError) in
-                try await browser.page.press(
-                    key: keyPress,
-                    target: params.target,
-                    expectedGeneration: params.expectedGeneration,
-                    includeSnapshot: params.includeSnapshot ?? false,
-                    timeout: timeout
-                )
+                try await browser.tabs.performAction(on: params.tab, timeout: timeout) { page async throws(ABError) in
+                    try await page.press(
+                        key: keyPress,
+                        target: params.target,
+                        expectedGeneration: params.expectedGeneration,
+                        includeSnapshot: params.includeSnapshot ?? false,
+                        timeout: timeout
+                    )
+                }
             }
             return try reply(request, Self.actionResult(outcome))
 
@@ -163,7 +173,8 @@ struct Router: Sendable {
             let spec = try params.waitSpec()
             let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(10)
             let outcome = try await sessions.withPage(of: params.session, timeout: timeout) { browser, _ async throws(ABError) in
-                try await browser.page.wait(spec: spec, timeout: timeout)
+                let page = try await browser.tabs.page(for: params.tab)
+                return try await page.wait(spec: spec, timeout: timeout)
             }
             return try reply(
                 request,
@@ -174,7 +185,8 @@ struct Router: Sendable {
             let params = try decode(PageEvalParams.self, from: request)
             let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(10)
             let outcome = try await sessions.withPage(of: params.session, timeout: timeout) { browser, _ async throws(ABError) in
-                try await browser.page.eval(expression: params.expression, timeout: timeout)
+                let page = try await browser.tabs.page(for: params.tab)
+                return try await page.eval(expression: params.expression, timeout: timeout)
             }
             return try reply(
                 request,
@@ -191,7 +203,8 @@ struct Router: Sendable {
             let timeout = Duration.seconds(15)
             let artifactsDir = configuration.paths.sessionArtifactsDirectory(params.session)
             let outcome = try await sessions.withPage(of: params.session, timeout: timeout) { browser, _ async throws(ABError) in
-                try await browser.page.screenshot(
+                let page = try await browser.tabs.page(for: params.tab)
+                return try await page.screenshot(
                     outputPath: params.outputPath,
                     fullPage: params.fullPage ?? false,
                     inline: params.inline ?? false,
@@ -210,7 +223,8 @@ struct Router: Sendable {
             try params.property.validate(target: params.target, attribute: params.attribute)
             try Self.validateGeneration(params.expectedGeneration)
             let outcome = try await sessions.withPage(of: params.session, timeout: .seconds(10)) { browser, _ async throws(ABError) in
-                try await browser.page.get(
+                let page = try await browser.tabs.page(for: params.tab)
+                return try await page.get(
                     property: params.property,
                     target: params.target,
                     attribute: params.attribute,
@@ -227,13 +241,44 @@ struct Router: Sendable {
             let params = try decode(PageHistoryParams.self, from: request)
             let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(30)
             let outcome = try await sessions.withPage(of: params.session, timeout: timeout) { browser, _ async throws(ABError) in
+                let page = try await browser.tabs.page(for: params.tab)
                 switch method {
-                case .pageBack: try await browser.page.back(timeout: timeout)
-                case .pageForward: try await browser.page.forward(timeout: timeout)
-                default: try await browser.page.reload(timeout: timeout)
+                case .pageBack: return try await page.back(timeout: timeout)
+                case .pageForward: return try await page.forward(timeout: timeout)
+                default: return try await page.reload(timeout: timeout)
                 }
             }
             return try reply(request, Self.navigationResult(outcome))
+
+        case .tabList:
+            let params = try decode(TabListParams.self, from: request)
+            let tabs = try await sessions.withPage(of: params.session, timeout: .seconds(10)) { browser, _ async throws(ABError) in
+                try await browser.tabs.list()
+            }
+            return try reply(request, TabListResult(tabs: tabs))
+
+        case .tabNew:
+            let params = try decode(TabNewParams.self, from: request)
+            let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(30)
+            let outcome = try await sessions.withPage(of: params.session, timeout: timeout) { browser, _ async throws(ABError) in
+                try await browser.tabs.newTab(url: params.url, timeout: timeout)
+            }
+            return try reply(
+                request, TabNewResult(tab: outcome.tab, navigated: outcome.navigated, generation: outcome.generation))
+
+        case .tabSwitch:
+            let params = try decode(TabSwitchParams.self, from: request)
+            let tab = try await sessions.withPage(of: params.session, timeout: .seconds(10)) { browser, _ async throws(ABError) in
+                try await browser.tabs.switchTab(params.tab)
+            }
+            return try reply(request, TabSwitchResult(tab: tab))
+
+        case .tabClose:
+            let params = try decode(TabCloseParams.self, from: request)
+            let outcome = try await sessions.withPage(of: params.session, timeout: .seconds(10)) { browser, _ async throws(ABError) in
+                try await browser.tabs.closeTab(params.tab)
+            }
+            return try reply(request, TabCloseResult(closedTab: outcome.closedTab, activeTab: outcome.activeTab))
         }
     }
 
@@ -261,7 +306,8 @@ struct Router: Sendable {
     private static func actionResult(_ outcome: ActionOutcome) -> ActionResult {
         ActionResult(
             tab: outcome.tab, url: outcome.url, generation: outcome.generation,
-            navigated: outcome.navigated, domChanged: outcome.domChanged, snapshot: outcome.snapshot)
+            navigated: outcome.navigated, domChanged: outcome.domChanged, snapshot: outcome.snapshot,
+            openedTab: outcome.openedTab)
     }
 
     private func decode<T: Decodable>(_ type: T.Type, from request: RPCRequest) throws(ABError) -> T {

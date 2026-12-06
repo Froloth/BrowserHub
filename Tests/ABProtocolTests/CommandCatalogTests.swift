@@ -27,7 +27,7 @@ import Testing
             try JSONValue(encoding: PageOpenParams(session: .default, url: try PageURL(parsing: "https://example.test"))),
             for: .pageOpen)
         try CommandCatalog.validate(
-            try JSONValue(encoding: PageSnapshotParams(session: .default, mode: .interactive)),
+            try JSONValue(encoding: PageSnapshotParams(session: .default, tab: .first, mode: .interactive)),
             for: .pageSnapshot)
         try CommandCatalog.validate(
             try JSONValue(encoding: PageClickParams(
@@ -60,11 +60,24 @@ import Testing
                 try JSONValue(encoding: PageHistoryParams(session: .default, timeoutMs: 2000)),
                 for: method)
         }
+        try CommandCatalog.validate(
+            try JSONValue(encoding: TabListParams(session: .default)),
+            for: .tabList)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: TabNewParams(
+                session: .default, url: try PageURL(parsing: "https://example.test"), timeoutMs: 5000)),
+            for: .tabNew)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: TabSwitchParams(session: .default, tab: .first)),
+            for: .tabSwitch)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: TabCloseParams(session: .default, tab: try TabID(number: 2))),
+            for: .tabClose)
     }
 
     @Test func mutatingFlagsMatchCommandSemantics() {
         let nonMutating: Set<RPCMethod> = [
-            .hello, .daemonStatus, .sessionList, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet,
+            .hello, .daemonStatus, .sessionList, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet, .tabList,
         ]
         for descriptor in CommandCatalog.all {
             #expect(descriptor.isMutating == !nonMutating.contains(descriptor.method))

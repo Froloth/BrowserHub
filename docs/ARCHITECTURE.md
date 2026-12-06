@@ -3,7 +3,7 @@
 This document is the approved architecture of `agent-browser`. It resolves the open decisions listed in
 [VISION.md](VISION.md). The decisions themselves are recorded in [adr/](adr/).
 
-Each section says what is **implemented** (Phase 1, milestones M1.0 to M1.4) and what is **planned**.
+Each section says what is **implemented** (Phase 1, milestones M1.0 to M1.4, and Phase 2 milestone M2.0) and what is **planned**.
 Statements about Chrome are either measured (see [Measurements](#measurements)) or marked as not measured.
 
 ## Summary
@@ -86,9 +86,9 @@ agent-browser mcp   ─┘                                                      
 - A starting daemon waits up to ten seconds for the instance lock, so it can follow one that is shutting down.
 - A starting daemon runs the janitor before it listens (see Crash recovery).
 - A session is closed after 30 minutes without a command (`AGENT_BROWSER_SESSION_IDLE_SECONDS`, 1 to
-  86400). `session open` and every `page.*` command reset the session idle timer; `open` auto-starts the
-  daemon and opens the session if needed, while other `page.*` commands require an open session
-  (`session_not_found`, exit code 8).
+  86400). `session open` and every `page.*` and `tab.*` command reset the session idle timer; `open`
+  auto-starts the daemon and opens the session if needed, while other `page.*` and `tab.*` commands require
+  an open session (`session_not_found`, exit code 8).
 
 ### Sessions and profiles
 
@@ -328,7 +328,15 @@ JSON-RPC 2.0, one message per line, 16 MiB frame limit checked at the boundary. 
 `-32000` and carry the full `ABError` in `data`. **Implemented.** Methods today: `hello`, `daemon.status`,
 `daemon.stop`, `session.open`, `session.list`, `session.close`, `page.open`, `page.snapshot`, `page.click`,
 `page.fill`, `page.type`, `page.press`, `page.wait`, `page.eval`, `page.screenshot`, `page.get`,
-`page.back`, `page.forward`, `page.reload`.
+`page.back`, `page.forward`, `page.reload`, `tab.list`, `tab.new`, `tab.switch`, `tab.close`.
+
+All 13 `page.*` commands accept an optional `tab` parameter (CLI `--tab <id>`, defaulting to the
+session's active tab). `ActionResult` includes an optional `openedTab` field when an action opens a popup
+target. Default screenshots use per-tab filenames (`artifacts/<session>/screenshot-<tab>-<n>.png`). When
+an active tab closes, active focus falls back in order: the opener tab if still open, the most recently
+active tab, or the highest `TabID`. If `tab new <url>` fails to navigate, the created tab is closed and
+the previous active tab stays selected; if page script closes every tab, the next command creates a fresh
+`about:blank` tab.
 
 `CommandCatalog` in `ABProtocol` describes every method: summary, parameters, and whether it changes
 state. **Implemented:** the daemon checks the shape of request params against it before a command runs
@@ -413,12 +421,12 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 
 | Target | Kind | Content |
 | --- | --- | --- |
-| `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `ProfileName`, `AppPaths`, `withDeadline`, `PageURL`, `ActionTarget`, `KeyPress`, `ActionPlanner`, `WaitSpec`, `PageProperty`, `Ref`, `RefTable`, raw accessibility input types, `SnapshotNormalizer`, `SnapshotRenderer`. Later: policy engine, control lease. |
+| `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `ProfileName`, `TabID`, `TabInfo`, `AppPaths`, `withDeadline`, `PageURL`, `ActionTarget`, `KeyPress`, `ActionPlanner`, `WaitSpec`, `PageProperty`, `Ref`, `RefTable`, raw accessibility input types, `SnapshotNormalizer`, `SnapshotRenderer`. Later: policy engine, control lease. |
 | `ABProtocol` | Pure | JSON-RPC messages and codec, method DTOs, `CLIEnvelope`, protocol version, `CommandCatalog`. |
 | `ABSystem` | Boundary | The only target that imports the platform libc: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity, process start times. |
 | `ABTransport` | Boundary | Adapts the pure framer to NIO: framed channels over pipes and Unix sockets. |
 | `ABCDP` | Pure codec and one actor | CDP codec, `CDPConnection`, `CDPTransport`, `PipeTransport`, `ScriptedTransport`. Hand-written domain types are added as they are needed. |
-| `ABChromium` | Boundary | Browser lookup, launch arguments, `ChromiumLauncher`, `ChromiumBrowser`, `BrowserPage`, `SnapshotCollector`, `ActionExecutor`. |
+| `ABChromium` | Boundary | Browser lookup, launch arguments, `ChromiumLauncher`, `ChromiumBrowser`, `BrowserTabs`, `BrowserPage`, `SnapshotCollector`, `ActionExecutor`. |
 | `ABDaemon` | Boundary | `SessionManager` (profiles, idle sessions), `SessionCommandQueue` (per-session FIFO serialization), janitor, request router, daemon run loop, idle exit. |
 | `ABClient` | Boundary | Daemon auto-start, handshake, request and response. |
 | `ABFixtureServer` | Test support | Local HTTP server (`NIOHTTP1`) and fixture pages. |
@@ -433,8 +441,8 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
   `Codable`, `Data`) and each other. `PurityTests` reads their sources and fails on any other import or
   on I/O symbols.
 - Only `ABSystem` may import `Darwin`, `Glibc` or `Musl`.
-- State that lives across suspension points is owned by an actor: `CDPConnection`, `SessionManager`. The
-  daemon has no `@MainActor` code; its main thread only waits for signals.
+- State that lives across suspension points is owned by an actor: `CDPConnection`, `SessionManager`,
+  `BrowserTabs`, `BrowserPage`. The daemon has no `@MainActor` code; its main thread only waits for signals.
 - All socket and pipe I/O runs on NIO event loops and reaches structured concurrency through
   `NIOAsyncChannel`. Channel handlers only adapt framing. `EventLoopFuture` does not appear in any public API.
 - Time is read through an injected `Clock` where a test needs to control it.
@@ -485,10 +493,18 @@ killed daemon once the janitor has run.
 
 ### Phase 2 — real-web completeness
 
-Tabs and popups, cross-site frame stitching, selector grammar, dialogs, downloads and uploads, cookies and
-storage, network recording and interception, console, PDF, emulation, event streaming, snapshot diff and
-budgets, reader mode, policy engine, journal and resume, headed launch and relaunch, secret input,
-`agent-browser install`.
+| Milestone | Content | State |
+| --- | --- | --- |
+| M2.0 Multi-tab and popups | `TabID`, `TabInfo`, `BrowserTabs`, per-tab `BrowserPage` event isolation, `--tab`, `openedTab`, `tab list/new/switch/close` | Done |
+| M2.1 Selector grammar and snapshot budgets | `text=…`, `role=…`, `--diff`, `--viewport`, `--scope`, `--depth`, `--max-tokens` | Next |
+| M2.2 Dialogs, secret input, and policy engine | JS dialogs, `fill --secret-stdin` / `--secret-env` with `Redacted<T>`, `PolicyEngine` allow/deny rules | |
+| M2.3 Cookies, storage, downloads, uploads, and PDF | `Storage.*` cookies and storage, sandboxed downloads and uploads, PDF export | |
+| M2.4 Network, console, emulation, and event streaming | Network and console inspection, interception, viewport emulation, NDJSON `events --watch` | |
+| M2.5 Session journal, resume, and headed relaunch | `state.json`, `session resume`, headed relaunch carrying cookies and tabs | |
+| M2.6 Managed browser install and Linux CI | `agent-browser install` (pinned Chrome for Testing), Linux CI (`ProcessTable`, unit and browser suites) | |
+
+Additional Phase 2 targets (covered in M2.1–M2.6): cross-site frame scoping (`snapshot --scope`),
+readable `--mode text` extraction, and Linux verification.
 
 Linux: CI builds and runs the browser-free test layers at the start of Phase 2, and runs the browser
 layers on a pinned Chrome for Testing by its end. Both platforms must share the same golden snapshots.
@@ -510,8 +526,8 @@ distribution, engine protocol extraction and evaluation of a second adapter.
 | --- | --- | --- | --- |
 | 1. Pure units | Framer, codecs, error and exit codes, paths, refs, normalizer, renderers, command catalog, target/key/URL parsers, action planner | Parameterized `swift-testing`; the framer is cut at every byte boundary; normalized login snapshots match recorded Chrome 159 goldens byte for byte | Implemented |
 | 2. Scripted CDP | `CDPConnection`; the request router without a browser | `ScriptedTransport`, no browser | Implemented |
-| 3. Real Chrome | Launch, multi-frame/shadow-root/OOPIF snapshot collection, action execution, navigation/history/wait | `ABFixtureServer` and headless Chrome | Implemented |
-| 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor, all 13 page commands, concurrent FIFO queue, login E2E | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` against both `ab-fake-browser` and real Chrome | Implemented |
+| 3. Real Chrome | Launch, multi-frame/shadow-root/OOPIF snapshot collection, action execution, navigation/history/wait, multi-tab and popup isolation | `ABFixtureServer` and headless Chrome | Implemented |
+| 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor, all 13 page commands, `tab list/new/switch/close`, `--tab`, concurrent FIFO queue, login E2E | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` against both `ab-fake-browser` and real Chrome | Implemented |
 | 5. TUI | Screens | Render goldens and a pty smoke test | Phase 3 |
 
 The fixture server listens on `127.0.0.1` with a system-chosen port. The same server answers for
@@ -570,10 +586,25 @@ compiled or run.
 Verification state of M1.3 and M1.4 (Phase 1 complete): tested in an active macOS desktop session against
 Chrome 159. All 121 tests across 6 targets (`ABCoreTests` 58, `ABProtocolTests` 11, `ABCDPTests` 9,
 `ABChromiumTests` 15, `ABDaemonTests` 10, `ABEndToEndTests` 18) build with zero compiler warnings and pass
-20 times in a row (3m43s total). Recorded Chrome 159 login snapshots match
-`Tests/Fixtures/login.interactive.snap` and `login.full.snap` byte for byte, wrong-password/protected-field
+20 times in a row (3m43s pre-review; 4m1s after independent review fixes). Recorded Chrome 159 login snapshots
+match `Tests/Fixtures/login.interactive.snap` and `login.full.snap` byte for byte, wrong-password/protected-field
 redaction and `policy_blocked` checks pass, and real-Chrome `SIGKILL` janitor recovery on a named profile
 succeeds without touching `SingletonLock`. Linux code remains uncompiled and unverified until Phase 2 CI.
+
+Measured Chrome 159 target behavior (M2.0): `Target.setDiscoverTargets({discover: true})` emits
+`Target.targetCreated` for initial `page` targets alongside `browser_ui` and `service_worker` targets, so
+`BrowserTabs` filters strictly on `type == "page"`. Trusted `<a target="_blank">` clicks emit
+`Target.targetCreated` with `openerId` and an initially empty URL followed by `Target.targetInfoChanged` with
+the committed URL and title. Calling `Target.closeTarget` on the sole remaining page target leaves headless
+Chrome running with zero page targets, so `tab close` rejects closing the last tab with `action_failed` (exit
+code 1).
+
+Verification state of M2.0 (Multi-tab and popups): tested in an active macOS desktop session against Chrome
+159. All 127 tests across 6 targets (`ABCoreTests` 62, `ABProtocolTests` 11, `ABCDPTests` 9,
+`ABChromiumTests` 16, `ABDaemonTests` 10, `ABEndToEndTests` 19) build with zero compiler warnings and pass
+10 times in a row. Popup auto-discovery (`openedTab`), per-tab ref/event isolation, `--tab` targeting, per-tab
+default screenshot filenames (`screenshot-t1-1.png` / `screenshot-t2-1.png`), opener active-tab promotion on
+close, and last-tab close guard are verified against real Chrome.
 
 ## Open items
 

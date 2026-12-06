@@ -21,6 +21,10 @@ public enum RPCMethod: String, Sendable, CaseIterable {
     case pageBack = "page.back"
     case pageForward = "page.forward"
     case pageReload = "page.reload"
+    case tabList = "tab.list"
+    case tabNew = "tab.new"
+    case tabSwitch = "tab.switch"
+    case tabClose = "tab.close"
 }
 
 public struct HelloParams: Sendable, Equatable, Codable {
@@ -144,11 +148,13 @@ public struct Acknowledgement: Sendable, Equatable, Codable {
 
 public struct PageOpenParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var url: PageURL
     public var timeoutMs: Int?
 
-    public init(session: SessionID, url: PageURL, timeoutMs: Int? = nil) {
+    public init(session: SessionID, tab: TabID? = nil, url: PageURL, timeoutMs: Int? = nil) {
         self.session = session
+        self.tab = tab
         self.url = url
         self.timeoutMs = timeoutMs
     }
@@ -172,16 +178,19 @@ public struct PageNavigationResult: Sendable, Equatable, Codable {
 
 public struct PageSnapshotParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var mode: SnapshotMode?
 
-    public init(session: SessionID, mode: SnapshotMode? = nil) {
+    public init(session: SessionID, tab: TabID? = nil, mode: SnapshotMode? = nil) {
         self.session = session
+        self.tab = tab
         self.mode = mode
     }
 }
 
 public struct PageClickParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var target: ActionTarget
     public var button: MouseButton?
     public var doubleClick: Bool?
@@ -191,6 +200,7 @@ public struct PageClickParams: Sendable, Equatable, Codable {
 
     public init(
         session: SessionID,
+        tab: TabID? = nil,
         target: ActionTarget,
         button: MouseButton? = nil,
         doubleClick: Bool? = nil,
@@ -199,6 +209,7 @@ public struct PageClickParams: Sendable, Equatable, Codable {
         timeoutMs: Int? = nil
     ) {
         self.session = session
+        self.tab = tab
         self.target = target
         self.button = button
         self.doubleClick = doubleClick
@@ -210,6 +221,7 @@ public struct PageClickParams: Sendable, Equatable, Codable {
 
 public struct PageFillParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var target: ActionTarget
     public var value: String
     public var expectedGeneration: Int?
@@ -218,6 +230,7 @@ public struct PageFillParams: Sendable, Equatable, Codable {
 
     public init(
         session: SessionID,
+        tab: TabID? = nil,
         target: ActionTarget,
         value: String,
         expectedGeneration: Int? = nil,
@@ -225,6 +238,7 @@ public struct PageFillParams: Sendable, Equatable, Codable {
         timeoutMs: Int? = nil
     ) {
         self.session = session
+        self.tab = tab
         self.target = target
         self.value = value
         self.expectedGeneration = expectedGeneration
@@ -235,6 +249,7 @@ public struct PageFillParams: Sendable, Equatable, Codable {
 
 public struct PageTypeParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var target: ActionTarget
     public var text: String
     public var expectedGeneration: Int?
@@ -243,6 +258,7 @@ public struct PageTypeParams: Sendable, Equatable, Codable {
 
     public init(
         session: SessionID,
+        tab: TabID? = nil,
         target: ActionTarget,
         text: String,
         expectedGeneration: Int? = nil,
@@ -250,6 +266,7 @@ public struct PageTypeParams: Sendable, Equatable, Codable {
         timeoutMs: Int? = nil
     ) {
         self.session = session
+        self.tab = tab
         self.target = target
         self.text = text
         self.expectedGeneration = expectedGeneration
@@ -260,6 +277,7 @@ public struct PageTypeParams: Sendable, Equatable, Codable {
 
 public struct PagePressParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var key: String
     public var target: ActionTarget?
     public var expectedGeneration: Int?
@@ -268,6 +286,7 @@ public struct PagePressParams: Sendable, Equatable, Codable {
 
     public init(
         session: SessionID,
+        tab: TabID? = nil,
         key: String,
         target: ActionTarget? = nil,
         expectedGeneration: Int? = nil,
@@ -275,6 +294,7 @@ public struct PagePressParams: Sendable, Equatable, Codable {
         timeoutMs: Int? = nil
     ) {
         self.session = session
+        self.tab = tab
         self.key = key
         self.target = target
         self.expectedGeneration = expectedGeneration
@@ -290,6 +310,7 @@ public struct ActionResult: Sendable, Equatable, Codable {
     public var navigated: Bool
     public var domChanged: Bool
     public var snapshot: Snapshot?
+    public var openedTab: TabID?
 
     public init(
         tab: String,
@@ -297,7 +318,8 @@ public struct ActionResult: Sendable, Equatable, Codable {
         generation: Int,
         navigated: Bool,
         domChanged: Bool,
-        snapshot: Snapshot? = nil
+        snapshot: Snapshot? = nil,
+        openedTab: TabID? = nil
     ) {
         self.tab = tab
         self.url = url
@@ -305,11 +327,13 @@ public struct ActionResult: Sendable, Equatable, Codable {
         self.navigated = navigated
         self.domChanged = domChanged
         self.snapshot = snapshot
+        self.openedTab = openedTab
     }
 }
 
 public struct PageWaitParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var target: ActionTarget?
     public var state: TargetWaitState?
     public var text: String?
@@ -320,6 +344,7 @@ public struct PageWaitParams: Sendable, Equatable, Codable {
 
     public init(
         session: SessionID,
+        tab: TabID? = nil,
         target: ActionTarget? = nil,
         state: TargetWaitState? = nil,
         text: String? = nil,
@@ -329,6 +354,7 @@ public struct PageWaitParams: Sendable, Equatable, Codable {
         timeoutMs: Int? = nil
     ) {
         self.session = session
+        self.tab = tab
         self.target = target
         self.state = state
         self.text = text
@@ -366,11 +392,13 @@ public struct PageWaitResult: Sendable, Equatable, Codable {
 
 public struct PageEvalParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var expression: String
     public var timeoutMs: Int?
 
-    public init(session: SessionID, expression: String, timeoutMs: Int? = nil) {
+    public init(session: SessionID, tab: TabID? = nil, expression: String, timeoutMs: Int? = nil) {
         self.session = session
+        self.tab = tab
         self.expression = expression
         self.timeoutMs = timeoutMs
     }
@@ -392,12 +420,14 @@ public struct PageEvalResult: Sendable, Equatable, Codable {
 
 public struct PageScreenshotParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var outputPath: String?
     public var fullPage: Bool?
     public var inline: Bool?
 
-    public init(session: SessionID, outputPath: String? = nil, fullPage: Bool? = nil, inline: Bool? = nil) {
+    public init(session: SessionID, tab: TabID? = nil, outputPath: String? = nil, fullPage: Bool? = nil, inline: Bool? = nil) {
         self.session = session
+        self.tab = tab
         self.outputPath = outputPath
         self.fullPage = fullPage
         self.inline = inline
@@ -424,6 +454,7 @@ public struct PageScreenshotResult: Sendable, Equatable, Codable {
 
 public struct PageGetParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var property: PageProperty
     public var target: ActionTarget?
     public var attribute: String?
@@ -431,12 +462,14 @@ public struct PageGetParams: Sendable, Equatable, Codable {
 
     public init(
         session: SessionID,
+        tab: TabID? = nil,
         property: PageProperty,
         target: ActionTarget? = nil,
         attribute: String? = nil,
         expectedGeneration: Int? = nil
     ) {
         self.session = session
+        self.tab = tab
         self.property = property
         self.target = target
         self.attribute = attribute
@@ -462,10 +495,90 @@ public struct PageGetResult: Sendable, Equatable, Codable {
 
 public struct PageHistoryParams: Sendable, Equatable, Codable {
     public var session: SessionID
+    public var tab: TabID?
     public var timeoutMs: Int?
 
-    public init(session: SessionID, timeoutMs: Int? = nil) {
+    public init(session: SessionID, tab: TabID? = nil, timeoutMs: Int? = nil) {
         self.session = session
+        self.tab = tab
         self.timeoutMs = timeoutMs
+    }
+}
+
+public struct TabListParams: Sendable, Equatable, Codable {
+    public var session: SessionID
+
+    public init(session: SessionID) {
+        self.session = session
+    }
+}
+
+public struct TabListResult: Sendable, Equatable, Codable {
+    public var tabs: [TabInfo]
+
+    public init(tabs: [TabInfo]) {
+        self.tabs = tabs
+    }
+}
+
+public struct TabNewParams: Sendable, Equatable, Codable {
+    public var session: SessionID
+    public var url: PageURL?
+    public var timeoutMs: Int?
+
+    public init(session: SessionID, url: PageURL? = nil, timeoutMs: Int? = nil) {
+        self.session = session
+        self.url = url
+        self.timeoutMs = timeoutMs
+    }
+}
+
+public struct TabNewResult: Sendable, Equatable, Codable {
+    public var tab: TabInfo
+    public var navigated: Bool
+    public var generation: Int
+
+    public init(tab: TabInfo, navigated: Bool, generation: Int) {
+        self.tab = tab
+        self.navigated = navigated
+        self.generation = generation
+    }
+}
+
+public struct TabSwitchParams: Sendable, Equatable, Codable {
+    public var session: SessionID
+    public var tab: TabID
+
+    public init(session: SessionID, tab: TabID) {
+        self.session = session
+        self.tab = tab
+    }
+}
+
+public struct TabSwitchResult: Sendable, Equatable, Codable {
+    public var tab: TabInfo
+
+    public init(tab: TabInfo) {
+        self.tab = tab
+    }
+}
+
+public struct TabCloseParams: Sendable, Equatable, Codable {
+    public var session: SessionID
+    public var tab: TabID?
+
+    public init(session: SessionID, tab: TabID? = nil) {
+        self.session = session
+        self.tab = tab
+    }
+}
+
+public struct TabCloseResult: Sendable, Equatable, Codable {
+    public var closedTab: TabID
+    public var activeTab: TabID
+
+    public init(closedTab: TabID, activeTab: TabID) {
+        self.closedTab = closedTab
+        self.activeTab = activeTab
     }
 }

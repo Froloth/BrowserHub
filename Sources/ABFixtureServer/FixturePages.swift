@@ -41,6 +41,10 @@ public enum FixturePages {
             return FixtureResponse(body: controls)
         case ("GET", "/spa.html"):
             return FixtureResponse(body: spa)
+        case ("GET", "/tabs.html"):
+            return FixtureResponse(body: tabs)
+        case ("GET", "/popup.html"):
+            return FixtureResponse(body: popup)
         default:
             return nil
         }
@@ -214,6 +218,30 @@ public enum FixturePages {
           <button id="push-btn" onclick="history.pushState({step: 2}, '', '/spa.html?step=2'); document.getElementById('status').textContent='Step 2';">Push step</button>
           <div id="status">Step 1</div>
           <a id="next-link" href="/inner.html">Next page</a>
+        </body>
+        </html>
+        """
+
+    static let tabs = """
+        <!doctype html>
+        <html lang="en">
+        <head><meta charset="utf-8"><title>Tabs Home</title></head>
+        <body>
+          <h1>Tabs Home</h1>
+          <label>Home note <input type="text" aria-label="Home note"></label>
+          <a id="popup-link" href="/popup.html" target="_blank">Open popup</a>
+        </body>
+        </html>
+        """
+
+    static let popup = """
+        <!doctype html>
+        <html lang="en">
+        <head><meta charset="utf-8"><title>Popup Window</title></head>
+        <body>
+          <h1>Popup Window</h1>
+          <button id="popup-btn" onclick="this.textContent='Popup clicked'">Popup action</button>
+          <button id="self-close" onclick="window.close()">Close popup</button>
         </body>
         </html>
         """

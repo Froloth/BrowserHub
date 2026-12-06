@@ -115,7 +115,7 @@ enum ActionExecutor {
 
         let postSnapshot: Snapshot? = includeSnapshot ? try await page.snapshot(mode: .interactive) : nil
         return ActionOutcome(
-            tab: BrowserPage.tabID,
+            tab: page.tabID.rawValue,
             url: summary.url,
             generation: page.refs.generation,
             navigated: navigated,
@@ -138,7 +138,7 @@ enum ActionExecutor {
             if try await isWaitSatisfied(spec, deadline: deadline, on: page) {
                 let summary = try await page.readPageSummary()
                 return WaitOutcome(
-                    tab: BrowserPage.tabID, url: summary.url, generation: page.refs.generation, matched: true)
+                    tab: page.tabID.rawValue, url: summary.url, generation: page.refs.generation, matched: true)
             }
             guard page.clock.now < deadline else {
                 throw ABError(.timeout, "wait condition was not met within \(timeout)", retryable: true)
@@ -240,7 +240,7 @@ enum ActionExecutor {
             }
         }
         return PropertyOutcome(
-            tab: BrowserPage.tabID, url: summary.url, generation: page.refs.generation, property: property, value: value)
+            tab: page.tabID.rawValue, url: summary.url, generation: page.refs.generation, property: property, value: value)
     }
 
     // MARK: - Target resolution & actionability

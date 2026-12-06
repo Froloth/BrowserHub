@@ -18,6 +18,7 @@ public struct ActionOutcome: Sendable, Equatable {
     public var navigated: Bool
     public var domChanged: Bool
     public var snapshot: Snapshot?
+    public var openedTab: TabID?
 }
 
 public struct WaitOutcome: Sendable, Equatable {
@@ -51,9 +52,10 @@ public struct PropertyOutcome: Sendable, Equatable {
     public var value: JSONValue
 }
 
-/// Owns the CDP page session, target/frame registry, and element ref table for one browser.
+/// Owns the CDP page session, target/frame registry, and element ref table for one tab.
 public actor BrowserPage {
-    static let tabID = "t1"
+    public nonisolated let tabID: TabID
+    nonisolated let targetID: String
 
     struct OOPIFInfo {
         var parentSessionID: String
@@ -89,6 +91,7 @@ public actor BrowserPage {
     var mainFrameID = ""
     var mainLoaderID = ""
     var currentURL = "about:blank"
+    private var hintedURL = ""
 
     var frameDocuments: [String: FrameDocument] = [:]
     var frameSessions: [String: String] = [:]
@@ -105,9 +108,40 @@ public actor BrowserPage {
     private var eventWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
     private var nextScreenshotIndex = 0
 
-    public init(connection: CDPConnection, process: ChildProcess) {
+    public init(tabID: TabID, targetID: String, connection: CDPConnection, process: ChildProcess) {
+        self.tabID = tabID
+        self.targetID = targetID
         self.connection = connection
         self.process = process
+    }
+
+    func noteTargetURL(_ url: String) {
+        if !url.isEmpty {
+            hintedURL = url
+        }
+    }
+
+    func currentGeneration() -> Int {
+        refs.generation
+    }
+
+    func liveSummaryIfAttached(timeout: Duration = .milliseconds(300)) async -> (url: String, title: String)? {
+        guard attached else { return nil }
+        let deadline = clock.now + timeout
+        let response = try? await sendWithDeadline(deadline, what: "tab summary") { [self] in
+            try await self.send(
+                "Runtime.evaluate",
+                params: ["expression": "({url: location.href, title: document.title})", "returnByValue": true],
+                sessionID: self.mainSessionID
+            )
+        }
+        guard let response, let dict = response["result"]?["value"] else { return nil }
+        let url = dict["url"]?.stringValue ?? currentURL
+        let title = dict["title"]?.stringValue ?? ""
+        if !url.isEmpty {
+            currentURL = url
+        }
+        return (url, title)
     }
 
     public func stopListening() {
@@ -130,7 +164,7 @@ public actor BrowserPage {
         let collected = try await SnapshotCollector.collect(on: self)
         var nodes = SnapshotNormalizer.normalize(collected.raw, options: SnapshotOptions(mode: mode))
         refs.assign(to: &nodes)
-        return Snapshot(tab: Self.tabID, url: collected.url, title: collected.title, generation: refs.generation, nodes: nodes)
+        return Snapshot(tab: tabID.rawValue, url: collected.url, title: collected.title, generation: refs.generation, nodes: nodes)
     }
 
     public func open(_ url: PageURL, timeout: Duration = .seconds(30)) async throws(ABError) -> NavigationOutcome {
@@ -162,7 +196,7 @@ public actor BrowserPage {
         await waitForPendingOOPIFs(until: deadline)
         let summary = try await readPageSummary()
         return NavigationOutcome(
-            tab: Self.tabID,
+            tab: tabID.rawValue,
             url: summary.url,
             title: summary.title,
             generation: refs.generation,
@@ -191,7 +225,7 @@ public actor BrowserPage {
         await waitForPendingOOPIFs(until: deadline)
         let summary = try await readPageSummary()
         return NavigationOutcome(
-            tab: Self.tabID, url: summary.url, title: summary.title, generation: refs.generation, navigated: true)
+            tab: tabID.rawValue, url: summary.url, title: summary.title, generation: refs.generation, navigated: true)
     }
 
     public func click(
@@ -280,7 +314,7 @@ public actor BrowserPage {
         }
         let value = Self.extractEvalValue(from: response["result"])
         let summary = try await readPageSummary()
-        return EvalOutcome(tab: Self.tabID, url: summary.url, generation: refs.generation, value: value)
+        return EvalOutcome(tab: tabID.rawValue, url: summary.url, generation: refs.generation, value: value)
     }
 
     public func screenshot(
@@ -316,7 +350,7 @@ public actor BrowserPage {
                 nextScreenshotIndex += 1
                 try? FileManager.default.createDirectory(
                     atPath: defaultDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-                destination = defaultDirectory + "/screenshot-\(nextScreenshotIndex).png"
+                destination = defaultDirectory + "/screenshot-\(tabID.rawValue)-\(nextScreenshotIndex).png"
             }
             let parent = URL(fileURLWithPath: destination).deletingLastPathComponent().path
             do {
@@ -330,7 +364,7 @@ public actor BrowserPage {
         }
 
         return ScreenshotOutcome(
-            tab: Self.tabID,
+            tab: tabID.rawValue,
             url: summary.url,
             generation: refs.generation,
             path: resolvedPath,
@@ -377,19 +411,6 @@ public actor BrowserPage {
         eventTask = listener
 
         do throws(ABError) {
-            let targetsResult = try await send("Target.getTargets")
-            let targetInfos = targetsResult["targetInfos"]?.arrayValue ?? []
-            let targetID: String
-            if let existing = targetInfos.first(where: { $0["type"]?.stringValue == "page" })?["targetId"]?.stringValue {
-                targetID = existing
-            } else {
-                let created = try await send("Target.createTarget", params: ["url": "about:blank"])
-                guard let id = created["targetId"]?.stringValue else {
-                    throw ABError(.engineError, "Target.createTarget did not return targetId")
-                }
-                targetID = id
-            }
-
             let attachedResult = try await send(
                 "Target.attachToTarget",
                 params: ["targetId": .string(targetID), "flatten": true]
@@ -420,6 +441,48 @@ public actor BrowserPage {
             currentURL = frame["url"]?.stringValue ?? "about:blank"
             frameDocuments[fid] = FrameDocument(frameID: fid, loaderID: loaderID)
             frameSessions[fid] = mainSessionID
+
+            if frameLoading.contains(fid) || currentURL.isEmpty
+                || (currentURL == "about:blank" && !hintedURL.isEmpty && hintedURL != "about:blank")
+            {
+                let attachDeadline = clock.now + .seconds(3)
+                while clock.now < attachDeadline {
+                    let refreshedTree = try? await sendWithDeadline(attachDeadline, what: "initial frame tree") { [self] in
+                        try await self.send("Page.getFrameTree", sessionID: self.mainSessionID)
+                    }
+                    if let refreshedTree,
+                        let refreshedFrame = refreshedTree["frameTree"]?["frame"],
+                        let refreshedFID = refreshedFrame["id"]?.stringValue,
+                        let refreshedLoader = refreshedFrame["loaderId"]?.stringValue,
+                        refreshedFID == mainFrameID
+                    {
+                        let refreshedURL = refreshedFrame["url"]?.stringValue ?? currentURL
+                        if refreshedLoader != mainLoaderID || (!refreshedURL.isEmpty && currentURL.isEmpty)
+                            || currentURL == "about:blank"
+                        {
+                            mainLoaderID = refreshedLoader
+                            currentURL = refreshedURL
+                            frameDocuments[refreshedFID] = FrameDocument(frameID: refreshedFID, loaderID: refreshedLoader)
+                            frameSessions[refreshedFID] = mainSessionID
+                        }
+                    }
+                    let waitingForHinted =
+                        currentURL == "about:blank" && !hintedURL.isEmpty && hintedURL != "about:blank"
+                    if !frameLoading.contains(mainFrameID), !currentURL.isEmpty, !waitingForHinted {
+                        let ready = try? await sendWithDeadline(attachDeadline, what: "initial readyState") { [self] in
+                            try await self.send(
+                                "Runtime.evaluate",
+                                params: ["expression": "document.readyState", "returnByValue": true],
+                                sessionID: self.mainSessionID
+                            )
+                        }
+                        if ready?["result"]?["value"]?.stringValue == "complete" {
+                            break
+                        }
+                    }
+                    await waitNextEvent(until: min(clock.now + .milliseconds(50), attachDeadline))
+                }
+            }
             attached = true
         } catch {
             listener.cancel()
@@ -625,7 +688,7 @@ public actor BrowserPage {
         guard entries.indices.contains(targetIndex), let entryID = entries[targetIndex]["id"]?.intValue else {
             let summary = try await readPageSummary()
             return NavigationOutcome(
-                tab: Self.tabID, url: summary.url, title: summary.title, generation: refs.generation, navigated: false)
+                tab: tabID.rawValue, url: summary.url, title: summary.title, generation: refs.generation, navigated: false)
         }
 
         let preLoad = loadCounter
@@ -645,7 +708,7 @@ public actor BrowserPage {
         await waitForPendingOOPIFs(until: deadline)
         let summary = try await readPageSummary()
         return NavigationOutcome(
-            tab: Self.tabID, url: summary.url, title: summary.title, generation: refs.generation, navigated: true)
+            tab: tabID.rawValue, url: summary.url, title: summary.title, generation: refs.generation, navigated: true)
     }
 
     private func evalIsolatedOrMainString(_ expression: String, sessionID: String) async throws(ABError) -> String? {
@@ -698,6 +761,11 @@ public actor BrowserPage {
     }
 
     private func handleEvent(_ event: CDPEvent) {
+        guard let eventSID = event.sessionId,
+            eventSID == mainSessionID || oopifTargets[eventSID] != nil
+        else {
+            return
+        }
         switch event.method {
         case "Page.frameStartedLoading":
             if let fid = event.params["frameId"]?.stringValue {
@@ -757,7 +825,7 @@ public actor BrowserPage {
                 info["type"]?.stringValue == "iframe",
                 let childSID = event.params["sessionId"]?.stringValue
             else { break }
-            let parentSID = event.sessionId ?? mainSessionID
+            let parentSID = eventSID
             let parentFID = info["parentFrameId"]?.stringValue ?? mainFrameID
             oopifTargets[childSID] = OOPIFInfo(parentSessionID: parentSID, parentFrameID: parentFID, rootFrameID: nil)
             pendingOOPIFs[childSID]?.task.cancel()

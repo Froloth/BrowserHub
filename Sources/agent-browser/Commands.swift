@@ -33,6 +33,7 @@ struct Root: AsyncParsableCommand {
             BackCommand.self,
             ForwardCommand.self,
             ReloadCommand.self,
+            TabCommand.self,
             SessionCommand.self,
             DaemonCommand.self,
         ]

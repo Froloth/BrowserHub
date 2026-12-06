@@ -113,6 +113,26 @@ import Testing
             greeted: &greeted)
         #expect(Self.failure(of: badScreenshotPath)?.code == .invalidArguments)
 
+        let badPageTab = try await Self.ask(
+            router, "page.snapshot", ["session": "default", "tab": "t0"],
+            greeted: &greeted)
+        #expect(Self.failure(of: badPageTab)?.code == .invalidArguments)
+
+        let badSwitchTab = try await Self.ask(
+            router, "tab.switch", ["session": "default", "tab": "t0"],
+            greeted: &greeted)
+        #expect(Self.failure(of: badSwitchTab)?.code == .invalidArguments)
+
+        let missingTabSession = try await Self.ask(
+            router, "tab.list", ["session": "default"],
+            greeted: &greeted)
+        #expect(Self.failure(of: missingTabSession)?.code == .sessionNotFound)
+
+        let missingNewTabSession = try await Self.ask(
+            router, "tab.new", ["session": "default"],
+            greeted: &greeted)
+        #expect(Self.failure(of: missingNewTabSession)?.code == .sessionNotFound)
+
         let missingSession = try await Self.ask(
             router, "page.snapshot", ["session": "default"],
             greeted: &greeted)

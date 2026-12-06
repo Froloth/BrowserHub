@@ -4,7 +4,11 @@ import ABProtocol
 import ArgumentParser
 import Foundation
 
-private enum CLIValidation {
+enum CLIValidation {
+    static func tabID(_ raw: String?) throws(ABError) -> TabID? {
+        guard let raw else { return nil }
+        return try TabID(parsing: raw)
+    }
     static func timeoutMs(_ value: Int?) throws(ABError) -> Int? {
         guard let value else { return nil }
         guard (1...600_000).contains(value) else {
@@ -76,6 +80,7 @@ private enum CLIValidation {
         var line = "\(verb) gen=\(result.generation)"
         if result.navigated { line += " navigated" }
         if result.domChanged { line += " changed" }
+        if let openedTab = result.openedTab { line += " opened=\(openedTab)" }
         line += " \(result.url)"
         if let snapshot = result.snapshot {
             return line + "\n" + SnapshotRenderer.text(snapshot)
@@ -100,17 +105,21 @@ struct OpenCommand: ABCommand {
     @Argument(help: "URL to open (http, https, or about:blank).")
     var url: String
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Timeout in milliseconds.")
     var timeoutMs: Int?
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let parsedURL = try PageURL(parsing: url)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
         let result = try await context.daemon(autoStart: true) { connection throws(ABError) in
             try await connection.call(
                 .pageOpen,
-                params: PageOpenParams(session: session, url: parsedURL, timeoutMs: validatedTimeout),
+                params: PageOpenParams(session: session, tab: parsedTab, url: parsedURL, timeoutMs: validatedTimeout),
                 as: PageNavigationResult.self
             )
         }
@@ -126,16 +135,20 @@ struct SnapshotCommand: ABCommand {
     static let commandName = "snapshot"
     @OptionGroup var options: GlobalOptions
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Snapshot mode: interactive or full.")
     var mode: String?
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let parsedMode = try CLIValidation.snapshotMode(mode)
         let snapshot = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
             try await connection.call(
                 .pageSnapshot,
-                params: PageSnapshotParams(session: session, mode: parsedMode),
+                params: PageSnapshotParams(session: session, tab: parsedTab, mode: parsedMode),
                 as: Snapshot.self
             )
         }
@@ -154,6 +167,9 @@ struct ClickCommand: ABCommand {
     @Argument(help: "Target @eN ref or css=<selector>.")
     var target: String
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Mouse button: left, middle, or right.")
     var button: String?
 
@@ -171,6 +187,7 @@ struct ClickCommand: ABCommand {
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let parsedTarget = try ActionTarget(parsing: target)
         let parsedButton = try CLIValidation.mouseButton(button)
         let validatedGen = try CLIValidation.generation(gen)
@@ -179,7 +196,7 @@ struct ClickCommand: ABCommand {
             try await connection.call(
                 .pageClick,
                 params: PageClickParams(
-                    session: session, target: parsedTarget, button: parsedButton,
+                    session: session, tab: parsedTab, target: parsedTarget, button: parsedButton,
                     doubleClick: double ? true : nil, expectedGeneration: validatedGen,
                     includeSnapshot: snapshot ? true : nil, timeoutMs: validatedTimeout),
                 as: ActionResult.self
@@ -203,6 +220,9 @@ struct FillCommand: ABCommand {
     @Argument(help: "Value or option to fill.")
     var value: String
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Expected snapshot generation.")
     var gen: Int?
 
@@ -214,6 +234,7 @@ struct FillCommand: ABCommand {
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let parsedTarget = try ActionTarget(parsing: target)
         let validatedGen = try CLIValidation.generation(gen)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
@@ -221,7 +242,7 @@ struct FillCommand: ABCommand {
             try await connection.call(
                 .pageFill,
                 params: PageFillParams(
-                    session: session, target: parsedTarget, value: value,
+                    session: session, tab: parsedTab, target: parsedTarget, value: value,
                     expectedGeneration: validatedGen, includeSnapshot: snapshot ? true : nil,
                     timeoutMs: validatedTimeout),
                 as: ActionResult.self
@@ -245,6 +266,9 @@ struct TypeCommand: ABCommand {
     @Argument(help: "Text to type.")
     var text: String
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Expected snapshot generation.")
     var gen: Int?
 
@@ -256,6 +280,7 @@ struct TypeCommand: ABCommand {
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let parsedTarget = try ActionTarget(parsing: target)
         let validatedGen = try CLIValidation.generation(gen)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
@@ -263,7 +288,7 @@ struct TypeCommand: ABCommand {
             try await connection.call(
                 .pageType,
                 params: PageTypeParams(
-                    session: session, target: parsedTarget, text: text,
+                    session: session, tab: parsedTab, target: parsedTarget, text: text,
                     expectedGeneration: validatedGen, includeSnapshot: snapshot ? true : nil,
                     timeoutMs: validatedTimeout),
                 as: ActionResult.self
@@ -284,6 +309,9 @@ struct PressCommand: ABCommand {
     @Argument(help: "Key name or combination, such as Enter or Shift+Tab.")
     var key: String
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Optional target @eN ref or css=<selector> to focus first.")
     var target: String?
 
@@ -298,6 +326,7 @@ struct PressCommand: ABCommand {
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         _ = try KeyPress(parsing: key)
         let parsedTarget = try target.map { raw throws(ABError) in try ActionTarget(parsing: raw) }
         let validatedGen = try CLIValidation.generation(gen)
@@ -306,7 +335,7 @@ struct PressCommand: ABCommand {
             try await connection.call(
                 .pagePress,
                 params: PagePressParams(
-                    session: session, key: key, target: parsedTarget,
+                    session: session, tab: parsedTab, key: key, target: parsedTarget,
                     expectedGeneration: validatedGen, includeSnapshot: snapshot ? true : nil,
                     timeoutMs: validatedTimeout),
                 as: ActionResult.self
@@ -326,6 +355,9 @@ struct WaitCommand: ABCommand {
 
     @Argument(help: "Optional target @eN ref or css=<selector>.")
     var target: String?
+
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
 
     @Option(name: .long, help: "Expected target state: visible, attached, hidden, or detached.")
     var state: String?
@@ -347,11 +379,12 @@ struct WaitCommand: ABCommand {
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let parsedTarget = try target.map { raw throws(ABError) in try ActionTarget(parsing: raw) }
         let parsedState = try CLIValidation.waitState(state)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
         let params = PageWaitParams(
-            session: session, target: parsedTarget, state: parsedState,
+            session: session, tab: parsedTab, target: parsedTarget, state: parsedState,
             text: text, url: url, load: load ? true : nil, fn: fn, timeoutMs: validatedTimeout)
         _ = try params.waitSpec()
         let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
@@ -372,16 +405,20 @@ struct EvalCommand: ABCommand {
     @Argument(help: "JavaScript expression to evaluate.")
     var expression: String
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Timeout in milliseconds.")
     var timeoutMs: Int?
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
         let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
             try await connection.call(
                 .pageEval,
-                params: PageEvalParams(session: session, expression: expression, timeoutMs: validatedTimeout),
+                params: PageEvalParams(session: session, tab: parsedTab, expression: expression, timeoutMs: validatedTimeout),
                 as: PageEvalResult.self
             )
         }
@@ -411,6 +448,9 @@ struct ScreenshotCommand: ABCommand {
     static let commandName = "screenshot"
     @OptionGroup var options: GlobalOptions
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Destination PNG file path.")
     var output: String?
 
@@ -422,6 +462,7 @@ struct ScreenshotCommand: ABCommand {
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let resolvedOutput = output.map { raw in
             URL(
                 fileURLWithPath: raw,
@@ -432,7 +473,7 @@ struct ScreenshotCommand: ABCommand {
             try await connection.call(
                 .pageScreenshot,
                 params: PageScreenshotParams(
-                    session: session, outputPath: resolvedOutput,
+                    session: session, tab: parsedTab, outputPath: resolvedOutput,
                     fullPage: full ? true : nil, inline: inline ? true : nil),
                 as: PageScreenshotResult.self
             )
@@ -459,6 +500,9 @@ struct GetCommand: ABCommand {
     @Argument(help: "Optional attribute name when property is attr.")
     var attributeArg: String?
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Attribute name when property is attr.")
     var attr: String?
 
@@ -467,6 +511,7 @@ struct GetCommand: ABCommand {
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let parsedProperty = try CLIValidation.property(property)
         let parsedTarget = try target.map { raw throws(ABError) in try ActionTarget(parsing: raw) }
         if attr != nil, attributeArg != nil {
@@ -479,7 +524,7 @@ struct GetCommand: ABCommand {
             try await connection.call(
                 .pageGet,
                 params: PageGetParams(
-                    session: session, property: parsedProperty, target: parsedTarget,
+                    session: session, tab: parsedTab, property: parsedProperty, target: parsedTarget,
                     attribute: effectiveAttribute, expectedGeneration: validatedGen),
                 as: PageGetResult.self
             )
@@ -507,15 +552,19 @@ struct BackCommand: ABCommand {
     static let commandName = "back"
     @OptionGroup var options: GlobalOptions
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Timeout in milliseconds.")
     var timeoutMs: Int?
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
         let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
             try await connection.call(
-                .pageBack, params: PageHistoryParams(session: session, timeoutMs: validatedTimeout),
+                .pageBack, params: PageHistoryParams(session: session, tab: parsedTab, timeoutMs: validatedTimeout),
                 as: PageNavigationResult.self)
         }
         return try CommandOutput(result, text: CLIValidation.navigationText(result))
@@ -530,15 +579,19 @@ struct ForwardCommand: ABCommand {
     static let commandName = "forward"
     @OptionGroup var options: GlobalOptions
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Timeout in milliseconds.")
     var timeoutMs: Int?
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
         let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
             try await connection.call(
-                .pageForward, params: PageHistoryParams(session: session, timeoutMs: validatedTimeout),
+                .pageForward, params: PageHistoryParams(session: session, tab: parsedTab, timeoutMs: validatedTimeout),
                 as: PageNavigationResult.self)
         }
         return try CommandOutput(result, text: CLIValidation.navigationText(result))
@@ -553,15 +606,19 @@ struct ReloadCommand: ABCommand {
     static let commandName = "reload"
     @OptionGroup var options: GlobalOptions
 
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
     @Option(name: .long, help: "Timeout in milliseconds.")
     var timeoutMs: Int?
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(tab)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
         let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
             try await connection.call(
-                .pageReload, params: PageHistoryParams(session: session, timeoutMs: validatedTimeout),
+                .pageReload, params: PageHistoryParams(session: session, tab: parsedTab, timeoutMs: validatedTimeout),
                 as: PageNavigationResult.self)
         }
         return try CommandOutput(result, text: CLIValidation.navigationText(result))

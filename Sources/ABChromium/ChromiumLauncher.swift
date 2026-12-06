@@ -76,7 +76,7 @@ public final class ChromiumBrowser: Sendable {
     public let version: BrowserVersion
     public let headless: Bool
     public let userDataDirectory: String
-    public let page: BrowserPage
+    public let tabs: BrowserTabs
 
     init(
         connection: CDPConnection,
@@ -90,12 +90,16 @@ public final class ChromiumBrowser: Sendable {
         self.version = version
         self.headless = headless
         self.userDataDirectory = userDataDirectory
-        self.page = BrowserPage(connection: connection, process: process)
+        self.tabs = BrowserTabs(connection: connection, process: process)
+    }
+
+    public func activePage() async throws(ABError) -> BrowserPage {
+        try await tabs.activePage()
     }
 
     /// Asks the browser to quit, then kills its process group if it has not exited within `gracePeriod`.
     public func close(gracePeriod: Duration = .seconds(5)) async {
-        await page.stopListening()
+        await tabs.stopAll()
         // The browser may exit without answering, so the reply is not awaited: process exit is the signal.
         let request = Task { [connection] in
             _ = try? await connection.send("Browser.close")
