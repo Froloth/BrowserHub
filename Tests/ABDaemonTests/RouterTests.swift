@@ -108,6 +108,11 @@ import Testing
             greeted: &greeted)
         #expect(Self.failure(of: emptyWait)?.code == .invalidArguments)
 
+        let badScreenshotPath = try await Self.ask(
+            router, "page.screenshot", ["session": "default", "outputPath": "relative.png"],
+            greeted: &greeted)
+        #expect(Self.failure(of: badScreenshotPath)?.code == .invalidArguments)
+
         let missingSession = try await Self.ask(
             router, "page.snapshot", ["session": "default"],
             greeted: &greeted)

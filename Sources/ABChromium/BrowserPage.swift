@@ -68,6 +68,17 @@ public actor BrowserPage {
         var frameID: String
     }
 
+    struct PendingOOPIF {
+        var id: Int
+        var task: Task<Void, Never>
+    }
+
+    enum PasswordElementState: Sendable {
+        case password
+        case notPassword
+        case unknown
+    }
+
     let connection: CDPConnection
     let process: ChildProcess
     let clock = ContinuousClock()
@@ -82,7 +93,8 @@ public actor BrowserPage {
     var frameDocuments: [String: FrameDocument] = [:]
     var frameSessions: [String: String] = [:]
     var oopifTargets: [String: OOPIFInfo] = [:]
-    var pendingOOPIFs: [String: Task<Void, Never>] = [:]
+    var pendingOOPIFs: [String: PendingOOPIF] = [:]
+    private var nextOOPIFTaskID = 0
     var isolatedWorlds: [String: Int] = [:]
 
     var loadCounter = 0
@@ -101,8 +113,8 @@ public actor BrowserPage {
     public func stopListening() {
         eventTask?.cancel()
         eventTask = nil
-        for (_, task) in pendingOOPIFs {
-            task.cancel()
+        for (_, entry) in pendingOOPIFs {
+            entry.task.cancel()
         }
         pendingOOPIFs.removeAll()
         wakeEventWaiters()
@@ -275,17 +287,21 @@ public actor BrowserPage {
         outputPath: String?,
         fullPage: Bool = false,
         inline: Bool = false,
-        defaultDirectory: String
+        defaultDirectory: String,
+        timeout: Duration = .seconds(15)
     ) async throws(ABError) -> ScreenshotOutcome {
         try await ensureAttached()
-        let result = try await send(
-            "Page.captureScreenshot",
-            params: [
-                "format": "png",
-                "captureBeyondViewport": .bool(fullPage),
-            ],
-            sessionID: mainSessionID
-        )
+        let deadline = clock.now + timeout
+        let result = try await sendWithDeadline(deadline, what: "screenshot") { [self] in
+            try await self.send(
+                "Page.captureScreenshot",
+                params: [
+                    "format": "png",
+                    "captureBeyondViewport": .bool(fullPage),
+                ],
+                sessionID: self.mainSessionID
+            )
+        }
         guard let encoded = result["data"]?.stringValue, let data = Data(base64Encoded: encoded) else {
             throw ABError(.engineError, "Page.captureScreenshot did not return image data")
         }
@@ -349,58 +365,69 @@ public actor BrowserPage {
             return
         }
 
+        eventTask?.cancel()
+        eventTask = nil
         let stream = await connection.events()
-        eventTask = Task { [weak self] in
+        let listener = Task { [weak self] in
             for await event in stream {
                 await self?.handleEvent(event)
             }
             await self?.wakeEventWaiters()
         }
+        eventTask = listener
 
-        let targetsResult = try await send("Target.getTargets")
-        let targetInfos = targetsResult["targetInfos"]?.arrayValue ?? []
-        let targetID: String
-        if let existing = targetInfos.first(where: { $0["type"]?.stringValue == "page" })?["targetId"]?.stringValue {
-            targetID = existing
-        } else {
-            let created = try await send("Target.createTarget", params: ["url": "about:blank"])
-            guard let id = created["targetId"]?.stringValue else {
-                throw ABError(.engineError, "Target.createTarget did not return targetId")
+        do throws(ABError) {
+            let targetsResult = try await send("Target.getTargets")
+            let targetInfos = targetsResult["targetInfos"]?.arrayValue ?? []
+            let targetID: String
+            if let existing = targetInfos.first(where: { $0["type"]?.stringValue == "page" })?["targetId"]?.stringValue {
+                targetID = existing
+            } else {
+                let created = try await send("Target.createTarget", params: ["url": "about:blank"])
+                guard let id = created["targetId"]?.stringValue else {
+                    throw ABError(.engineError, "Target.createTarget did not return targetId")
+                }
+                targetID = id
             }
-            targetID = id
-        }
 
-        let attachedResult = try await send(
-            "Target.attachToTarget",
-            params: ["targetId": .string(targetID), "flatten": true]
-        )
-        guard let sessionID = attachedResult["sessionId"]?.stringValue else {
-            throw ABError(.engineError, "Target.attachToTarget did not return sessionId")
-        }
-        mainSessionID = sessionID
+            let attachedResult = try await send(
+                "Target.attachToTarget",
+                params: ["targetId": .string(targetID), "flatten": true]
+            )
+            guard let sessionID = attachedResult["sessionId"]?.stringValue else {
+                throw ABError(.engineError, "Target.attachToTarget did not return sessionId")
+            }
+            mainSessionID = sessionID
 
-        _ = try await send("Page.enable", sessionID: mainSessionID)
-        _ = try await send("DOM.enable", sessionID: mainSessionID)
-        _ = try await send("Runtime.enable", sessionID: mainSessionID)
-        _ = try await send(
-            "Target.setAutoAttach",
-            params: ["autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true],
-            sessionID: mainSessionID
-        )
+            _ = try await send("Page.enable", sessionID: mainSessionID)
+            _ = try await send("DOM.enable", sessionID: mainSessionID)
+            _ = try await send("Runtime.enable", sessionID: mainSessionID)
+            _ = try await send(
+                "Target.setAutoAttach",
+                params: ["autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true],
+                sessionID: mainSessionID
+            )
 
-        let frameTree = try await send("Page.getFrameTree", sessionID: mainSessionID)
-        guard let frame = frameTree["frameTree"]?["frame"],
-            let fid = frame["id"]?.stringValue,
-            let loaderID = frame["loaderId"]?.stringValue
-        else {
-            throw ABError(.engineError, "Page.getFrameTree returned an unexpected shape")
+            let frameTree = try await send("Page.getFrameTree", sessionID: mainSessionID)
+            guard let frame = frameTree["frameTree"]?["frame"],
+                let fid = frame["id"]?.stringValue,
+                let loaderID = frame["loaderId"]?.stringValue
+            else {
+                throw ABError(.engineError, "Page.getFrameTree returned an unexpected shape")
+            }
+            mainFrameID = fid
+            mainLoaderID = loaderID
+            currentURL = frame["url"]?.stringValue ?? "about:blank"
+            frameDocuments[fid] = FrameDocument(frameID: fid, loaderID: loaderID)
+            frameSessions[fid] = mainSessionID
+            attached = true
+        } catch {
+            listener.cancel()
+            if eventTask != nil {
+                eventTask = nil
+            }
+            throw error
         }
-        mainFrameID = fid
-        mainLoaderID = loaderID
-        currentURL = frame["url"]?.stringValue ?? "about:blank"
-        frameDocuments[fid] = FrameDocument(frameID: fid, loaderID: loaderID)
-        frameSessions[fid] = mainSessionID
-        attached = true
     }
 
     func send(_ method: String, params: JSONValue? = nil, sessionID: String? = nil) async throws(ABError) -> JSONValue {
@@ -481,10 +508,14 @@ public actor BrowserPage {
     }
 
     func waitForPendingOOPIFs(until deadline: ContinuousClock.Instant) async {
-        while !pendingOOPIFs.isEmpty, clock.now < deadline {
-            let tasks = Array(pendingOOPIFs.values)
-            for task in tasks {
-                await task.value
+        while !pendingOOPIFs.isEmpty {
+            let remaining = clock.now.duration(to: deadline)
+            guard remaining > .zero else { return }
+            let entries = Array(pendingOOPIFs.values)
+            _ = try? await withDeadline(remaining, clock: clock, what: "OOPIF attach") {
+                for entry in entries {
+                    await entry.task.value
+                }
             }
         }
     }
@@ -525,25 +556,27 @@ public actor BrowserPage {
         try? await clock.sleep(for: .milliseconds(20))
     }
 
-    func isPasswordElement(backendNodeID: Int, sessionID: String) async throws(ABError) -> Bool {
+    func passwordElementState(backendNodeID: Int, sessionID: String) async throws(ABError) -> PasswordElementState {
         guard let described = try await sendAllowingRemoteFailure(
             "DOM.describeNode",
             params: ["backendNodeId": .number(Double(backendNodeID))],
             sessionID: sessionID
         ),
             let node = described["node"],
-            node["nodeName"]?.stringValue?.uppercased() == "INPUT"
-        else { return false }
+            let nodeName = node["nodeName"]?.stringValue
+        else { return .unknown }
+
+        guard nodeName.uppercased() == "INPUT" else { return .notPassword }
 
         let attrs = (node["attributes"]?.arrayValue ?? []).map { $0.stringValue ?? "" }
         var index = 0
         while index + 1 < attrs.count {
             if attrs[index].lowercased() == "type", attrs[index + 1].lowercased() == "password" {
-                return true
+                return .password
             }
             index += 2
         }
-        return false
+        return .notPassword
     }
 
     func isMainFrameLoading() -> Bool {
@@ -616,11 +649,14 @@ public actor BrowserPage {
     }
 
     private func evalIsolatedOrMainString(_ expression: String, sessionID: String) async throws(ABError) -> String? {
-        let response = try await send(
-            "Runtime.evaluate",
-            params: ["expression": .string(expression), "returnByValue": true],
-            sessionID: sessionID
-        )
+        let deadline = clock.now + .seconds(5)
+        let response = try await sendWithDeadline(deadline, what: "page summary") { [self] in
+            try await self.send(
+                "Runtime.evaluate",
+                params: ["expression": .string(expression), "returnByValue": true],
+                sessionID: sessionID
+            )
+        }
         return response["result"]?["value"]?.stringValue
     }
 
@@ -724,14 +760,16 @@ public actor BrowserPage {
             let parentSID = event.sessionId ?? mainSessionID
             let parentFID = info["parentFrameId"]?.stringValue ?? mainFrameID
             oopifTargets[childSID] = OOPIFInfo(parentSessionID: parentSID, parentFrameID: parentFID, rootFrameID: nil)
-            pendingOOPIFs[childSID]?.cancel()
-            pendingOOPIFs[childSID] = Task { [weak self] in
-                await self?.initializeOOPIFSession(childSID)
+            pendingOOPIFs[childSID]?.task.cancel()
+            nextOOPIFTaskID += 1
+            let taskID = nextOOPIFTaskID
+            let task = Task<Void, Never> { [weak self] in
+                await self?.initializeOOPIFSession(childSID, taskID: taskID)
             }
+            pendingOOPIFs[childSID] = PendingOOPIF(id: taskID, task: task)
         case "Target.detachedFromTarget":
             if let childSID = event.params["sessionId"]?.stringValue {
-                pendingOOPIFs[childSID]?.cancel()
-                pendingOOPIFs[childSID] = nil
+                pendingOOPIFs.removeValue(forKey: childSID)?.task.cancel()
                 if let info = oopifTargets.removeValue(forKey: childSID), let rootFID = info.rootFrameID {
                     isolatedWorlds[rootFID] = nil
                     refs.frameInvalidated(frameID: rootFID)
@@ -745,16 +783,29 @@ public actor BrowserPage {
         wakeEventWaiters()
     }
 
-    private func initializeOOPIFSession(_ sessionID: String) async {
-        defer { pendingOOPIFs[sessionID] = nil }
-        _ = try? await connection.send("Page.enable", sessionID: sessionID)
-        _ = try? await connection.send("DOM.enable", sessionID: sessionID)
-        _ = try? await connection.send("Runtime.enable", sessionID: sessionID)
-        _ = try? await connection.send(
-            "Target.setAutoAttach",
-            params: ["autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true],
-            sessionID: sessionID
-        )
+    private func initializeOOPIFSession(_ sessionID: String, taskID: Int) async {
+        defer {
+            if pendingOOPIFs[sessionID]?.id == taskID {
+                pendingOOPIFs[sessionID] = nil
+            }
+        }
+        let initDeadline = clock.now + .seconds(5)
+        _ = try? await sendWithDeadline(initDeadline, what: "OOPIF Page.enable") { [connection] in
+            try await connection.send("Page.enable", sessionID: sessionID)
+        }
+        _ = try? await sendWithDeadline(initDeadline, what: "OOPIF DOM.enable") { [connection] in
+            try await connection.send("DOM.enable", sessionID: sessionID)
+        }
+        _ = try? await sendWithDeadline(initDeadline, what: "OOPIF Runtime.enable") { [connection] in
+            try await connection.send("Runtime.enable", sessionID: sessionID)
+        }
+        _ = try? await sendWithDeadline(initDeadline, what: "OOPIF Target.setAutoAttach") { [connection] in
+            try await connection.send(
+                "Target.setAutoAttach",
+                params: ["autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true],
+                sessionID: sessionID
+            )
+        }
     }
 
     private static func mapCDPError(_ error: CDPError, method: String) -> ABError {

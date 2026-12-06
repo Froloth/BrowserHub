@@ -4,19 +4,60 @@ public import ABProtocol
 internal import ABSystem
 internal import Foundation
 public import NIOPosix
+internal import Synchronization
 
 /// Serializes page commands per session on one consumer task so actor re-entrancy never interleaves
-/// concurrent actions. An already-dequeued command keeps running even if the client disconnects.
+/// concurrent actions. An already-dequeued command keeps running until it completes or the session closes.
 final class SessionCommandQueue: Sendable {
-    private let continuation: AsyncStream<@Sendable () async -> Void>.Continuation
-    private let consumer: Task<Void, Never>
+    private struct PendingJob: Sendable {
+        var run: @Sendable () async -> Void
+        var cancel: @Sendable () -> Void
+    }
+
+    private struct State: Sendable {
+        var accepting = true
+        var cancelled = false
+        var pending: [PendingJob] = []
+        var waiter: CheckedContinuation<Void, Never>?
+        var consumer: Task<Void, Never>?
+    }
+
+    private let state = Mutex(State())
 
     init() {
-        let (stream, continuation) = AsyncStream<@Sendable () async -> Void>.makeStream()
-        self.continuation = continuation
-        self.consumer = Task {
-            for await job in stream {
-                await job()
+        let consumer = Task { [weak self] in
+            while let job = await self?.nextJob() {
+                await job.run()
+            }
+        }
+        state.withLock { $0.consumer = consumer }
+    }
+
+    private func nextJob() async -> PendingJob? {
+        while true {
+            let next: PendingJob? = state.withLock { state in
+                if state.cancelled { return nil }
+                if !state.pending.isEmpty {
+                    return state.pending.removeFirst()
+                }
+                return nil
+            }
+            if let next {
+                return next
+            }
+            let shouldExit = state.withLock { $0.cancelled || (!$0.accepting && $0.pending.isEmpty) }
+            if shouldExit { return nil }
+            await withCheckedContinuation { continuation in
+                let wakeNow = state.withLock { state -> Bool in
+                    if state.cancelled || !state.pending.isEmpty || (!state.accepting && state.pending.isEmpty) {
+                        return true
+                    }
+                    state.waiter = continuation
+                    return false
+                }
+                if wakeNow {
+                    continuation.resume()
+                }
             }
         }
     }
@@ -25,21 +66,33 @@ final class SessionCommandQueue: Sendable {
         _ work: @escaping @Sendable () async throws(ABError) -> T
     ) async throws(ABError) -> T {
         let outcome: Result<T, ABError> = await withCheckedContinuation { resume in
-            let status = continuation.yield {
-                let result: Result<T, ABError>
-                do {
-                    result = .success(try await work())
-                } catch let error as ABError {
-                    result = .failure(error)
-                } catch {
-                    result = .failure(ABError(.internalError, "\(error)"))
+            let job = PendingJob(
+                run: {
+                    let result: Result<T, ABError>
+                    do {
+                        result = .success(try await work())
+                    } catch let error as ABError {
+                        result = .failure(error)
+                    } catch {
+                        result = .failure(ABError(.internalError, "\(error)"))
+                    }
+                    resume.resume(returning: result)
+                },
+                cancel: {
+                    resume.resume(
+                        returning: .failure(
+                            ABError(.sessionNotFound, "the session is closing", hint: "open the session again")))
                 }
-                resume.resume(returning: result)
+            )
+            let queued = state.withLock { state -> Bool in
+                guard state.accepting, !state.cancelled else { return false }
+                state.pending.append(job)
+                state.waiter?.resume()
+                state.waiter = nil
+                return true
             }
-            if case .terminated = status {
-                resume.resume(
-                    returning: .failure(
-                        ABError(.sessionNotFound, "the session is closing", hint: "open the session again")))
+            if !queued {
+                job.cancel()
             }
         }
         switch outcome {
@@ -49,8 +102,29 @@ final class SessionCommandQueue: Sendable {
     }
 
     func finish() async {
-        continuation.finish()
-        await consumer.value
+        let consumer = state.withLock { state -> Task<Void, Never>? in
+            state.accepting = false
+            state.waiter?.resume()
+            state.waiter = nil
+            return state.consumer
+        }
+        await consumer?.value
+    }
+
+    func cancel() {
+        let (dropped, consumer) = state.withLock { state -> ([PendingJob], Task<Void, Never>?) in
+            state.accepting = false
+            state.cancelled = true
+            let dropped = state.pending
+            state.pending.removeAll()
+            state.waiter?.resume()
+            state.waiter = nil
+            return (dropped, state.consumer)
+        }
+        consumer?.cancel()
+        for job in dropped {
+            job.cancel()
+        }
     }
 }
 
@@ -140,6 +214,7 @@ public actor SessionManager {
     func withPage<T: Sendable>(
         of id: SessionID,
         autoOpen: Bool = false,
+        timeout: Duration = .seconds(30),
         _ body: @escaping @Sendable (ChromiumBrowser, String) async throws(ABError) -> T
     ) async throws(ABError) -> T {
         while let pending = closing[id] {
@@ -181,8 +256,17 @@ public actor SessionManager {
                 sessions[id]?.lastUsed = clock.now
             }
         }
+        let clock = self.clock
         return try await entry.queue.enqueue { () async throws(ABError) -> T in
-            try await body(entry.browser, directory)
+            do {
+                return try await withDeadline(timeout + .seconds(2), clock: clock, what: "page command") {
+                    try await body(entry.browser, directory)
+                }
+            } catch let error as ABError {
+                throw error
+            } catch {
+                throw ABError(.internalError, "page command failed: \(error)")
+            }
         }
     }
 
@@ -291,9 +375,17 @@ public actor SessionManager {
     private func retire(_ entry: Entry) async {
         let id = entry.info.id
         let directory = paths.sessionDirectory(id)
+        let clock = self.clock
         let task = Task {
-            await entry.queue.finish()
+            do {
+                try await withDeadline(.seconds(2), clock: clock, what: "session queue drain") {
+                    await entry.queue.finish()
+                }
+            } catch {
+                entry.queue.cancel()
+            }
             await entry.browser.close()
+            await entry.queue.finish()
             try? FileManager.default.removeItem(atPath: directory)
         }
         closing[id] = Closing(task: task, profile: entry.info.profile)

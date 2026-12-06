@@ -25,7 +25,8 @@ import Testing
         for file in files {
             let source = try String(contentsOf: file, encoding: .utf8)
             for line in source.split(separator: "\n") {
-                let code = line.prefix { $0 != "/" }.trimmingCharacters(in: .whitespaces)
+                let commentStart = line.range(of: "//")?.lowerBound ?? line.endIndex
+                let code = line[..<commentStart].trimmingCharacters(in: .whitespaces)
                 let words = code.split(separator: " ")
                 if let importIndex = words.firstIndex(of: "import"), importIndex + 1 < words.count {
                     let module = String(words[importIndex + 1])

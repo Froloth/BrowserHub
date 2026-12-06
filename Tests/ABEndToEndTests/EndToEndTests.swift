@@ -1,12 +1,16 @@
 import ABCore
 import ABProtocol
+import Dispatch
 import Foundation
 import Testing
 
 private final class BundleToken {}
+private final class DataBox: @unchecked Sendable {
+    var data = Data()
+}
 
 /// Runs the built `agent-browser` binary against a private home directory.
-struct CLI {
+struct CLI: Sendable {
     struct Result {
         var status: Int32
         var stdout: String
@@ -47,28 +51,65 @@ struct CLI {
     }
 
     func run(_ arguments: String...) throws -> Result {
+        try run(arguments)
+    }
+
+    func run(_ arguments: [String]) throws -> Result {
         let process = Process()
         process.executableURL = Self.productsDirectory.appendingPathComponent("agent-browser")
         process.arguments = arguments
+        process.environment = buildEnvironment()
+        let stdout = Pipe()
+        let stderr = Pipe()
+        process.standardOutput = stdout
+        process.standardError = stderr
+        let exited = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in
+            exited.signal()
+        }
+        try process.run()
+        let outputBox = DataBox()
+        let errorBox = DataBox()
+        let ioGroup = DispatchGroup()
+        ioGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            outputBox.data = stdout.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
+        ioGroup.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            errorBox.data = stderr.fileHandleForReading.readDataToEndOfFile()
+            ioGroup.leave()
+        }
+        if exited.wait(timeout: .now() + .seconds(60)) == .timedOut {
+            process.terminate()
+            _ = exited.wait(timeout: .now() + .seconds(5))
+            ioGroup.wait()
+            throw ABError(.timeout, "agent-browser \(arguments.joined(separator: " ")) timed out")
+        }
+        ioGroup.wait()
+        return Result(
+            status: process.terminationStatus,
+            stdout: String(decoding: outputBox.data, as: UTF8.self),
+            stderr: String(decoding: errorBox.data, as: UTF8.self))
+    }
+
+    func runAsync(_ arguments: [String]) async throws -> Result {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Swift.Result { try self.run(arguments) })
+            }
+        }
+    }
+
+    private func buildEnvironment() -> [String: String] {
         var environment = ProcessInfo.processInfo.environment
         environment["AGENT_BROWSER_HOME"] = home
         environment["AGENT_BROWSER_SOCKET"] = nil
         environment["AGENT_BROWSER_SESSION"] = nil
         environment["AGENT_BROWSER_DAEMON_IDLE_SECONDS"] = nil
         environment.merge(extraEnvironment) { _, extra in extra }
-        process.environment = environment
-        let stdout = Pipe()
-        let stderr = Pipe()
-        process.standardOutput = stdout
-        process.standardError = stderr
-        try process.run()
-        let output = stdout.fileHandleForReading.readDataToEndOfFile()
-        let errors = stderr.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return Result(
-            status: process.terminationStatus,
-            stdout: String(decoding: output, as: UTF8.self),
-            stderr: String(decoding: errors, as: UTF8.self))
+        return environment
     }
 
     /// Stops the daemon and removes the home directory.

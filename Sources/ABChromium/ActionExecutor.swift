@@ -32,13 +32,14 @@ enum ActionExecutor {
         var clickPoint: Point?
         var isSelectOptionClick = false
         var targetDOMSeqBefore: Int?
+        var shouldScrollIntoView = false
 
         for step in steps {
             switch step {
             case .resolve(let target, let expectedGeneration):
                 targetStep = (target, expectedGeneration)
             case .scrollIntoView:
-                break
+                shouldScrollIntoView = true
             case .requireActionable(let req):
                 guard let targetSpec = targetStep else {
                     throw ABError(.internalError, "action plan missing target before actionability check")
@@ -47,9 +48,11 @@ enum ActionExecutor {
                     target: targetSpec.target,
                     expectedGeneration: targetSpec.expectedGeneration,
                     requirement: req,
+                    scrollIntoView: shouldScrollIntoView,
                     deadline: deadline,
                     on: page
                 )
+                shouldScrollIntoView = false
                 resolvedElement = prepared.element
                 clickPoint = prepared.point
                 isSelectOptionClick = prepared.isSelectOption
@@ -132,7 +135,7 @@ enum ActionExecutor {
         }
 
         while true {
-            if try await isWaitSatisfied(spec, on: page) {
+            if try await isWaitSatisfied(spec, deadline: deadline, on: page) {
                 let summary = try await page.readPageSummary()
                 return WaitOutcome(
                     tab: BrowserPage.tabID, url: summary.url, generation: page.refs.generation, matched: true)
@@ -192,16 +195,28 @@ enum ActionExecutor {
                 value = try await callElementFunction(
                     element.objectID, "function() { return this.textContent ?? ''; }", sessionID: element.sessionID, on: page)
             case .html:
+                try await assertNotPassword(element, target: target, on: page)
                 value = try await callElementFunction(
-                    element.objectID, "function() { return this.outerHTML ?? ''; }", sessionID: element.sessionID, on: page)
+                    element.objectID,
+                    """
+                    function() {
+                      const clone = this.cloneNode(true);
+                      const redact = (el) => {
+                        if (el && (el.tagName || '').toUpperCase() === 'INPUT'
+                            && (el.getAttribute('type') || '').toLowerCase() === 'password') {
+                          el.removeAttribute('value');
+                        }
+                      };
+                      redact(clone);
+                      clone.querySelectorAll?.('input').forEach(redact);
+                      return clone.outerHTML ?? '';
+                    }
+                    """,
+                    sessionID: element.sessionID,
+                    on: page
+                )
             case .value:
-                if try await page.isPasswordElement(backendNodeID: element.backendNodeID, sessionID: element.sessionID) {
-                    throw ABError(
-                        .policyBlocked,
-                        "password values are never emitted",
-                        details: ["target": .string(target.description)]
-                    )
-                }
+                try await assertNotPassword(element, target: target, on: page)
                 value = try await callElementFunction(
                     element.objectID,
                     "function() { return this.value !== undefined && this.value !== null ? String(this.value) : null; }",
@@ -210,6 +225,9 @@ enum ActionExecutor {
                 )
             case .attr:
                 let attrName = attribute ?? ""
+                if attrName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "value" {
+                    try await assertNotPassword(element, target: target, on: page)
+                }
                 value = try await callElementFunction(
                     element.objectID,
                     "function(name) { return this.getAttribute ? this.getAttribute(name) : null; }",
@@ -227,6 +245,32 @@ enum ActionExecutor {
 
     // MARK: - Target resolution & actionability
 
+    private static func assertNotPassword(
+        _ element: BrowserPage.ResolvedElement,
+        target: ActionTarget,
+        on page: isolated BrowserPage
+    ) async throws(ABError) {
+        switch try await page.passwordElementState(backendNodeID: element.backendNodeID, sessionID: element.sessionID) {
+        case .password:
+            throw ABError(
+                .policyBlocked,
+                "password values are never emitted",
+                details: ["target": .string(target.description)]
+            )
+        case .unknown:
+            if case .elementRef(let number) = target {
+                throw Self.staleRefError(.element(number), generation: page.refs.generation)
+            }
+            throw ABError(
+                .targetNotFound,
+                "no element matches \(target)",
+                details: ["target": .string(target.description)]
+            )
+        case .notPassword:
+            return
+        }
+    }
+
     private struct PreparedTarget {
         var element: BrowserPage.ResolvedElement
         var point: Point?
@@ -237,6 +281,7 @@ enum ActionExecutor {
         target: ActionTarget,
         expectedGeneration: Int?,
         requirement: ActionabilityRequirement,
+        scrollIntoView: Bool,
         deadline: ContinuousClock.Instant,
         on page: isolated BrowserPage
     ) async throws(ABError) -> PreparedTarget {
@@ -252,7 +297,8 @@ enum ActionExecutor {
             if let element = resolved {
                 lastWasMissing = false
                 do {
-                    return try await checkAndPrepareElement(element, requirement: requirement, on: page)
+                    return try await checkAndPrepareElement(
+                        element, requirement: requirement, scrollIntoView: scrollIntoView, on: page)
                 } catch ActionabilityFailure.permanent(let error) {
                     throw error
                 } catch ActionabilityFailure.retry(let reason) {
@@ -355,6 +401,7 @@ enum ActionExecutor {
     private static func checkAndPrepareElement(
         _ element: BrowserPage.ResolvedElement,
         requirement: ActionabilityRequirement,
+        scrollIntoView: Bool,
         on page: isolated BrowserPage
     ) async throws -> PreparedTarget {
         let info = try await callElementFunction(
@@ -406,13 +453,15 @@ enum ActionExecutor {
             throw ActionabilityFailure.retry("element is hidden")
         }
 
-        // Scroll ancestor OOPIF owners first, then the target inside its own frame.
-        try await scrollAncestorFrames(forSession: element.sessionID, on: page)
-        _ = try await page.sendAllowingRemoteFailure(
-            "DOM.scrollIntoViewIfNeeded",
-            params: ["backendNodeId": .number(Double(element.backendNodeID))],
-            sessionID: element.sessionID
-        )
+        if scrollIntoView {
+            // Scroll ancestor OOPIF owners first, then the target inside its own frame.
+            try await scrollAncestorFrames(forSession: element.sessionID, on: page)
+            _ = try await page.sendAllowingRemoteFailure(
+                "DOM.scrollIntoViewIfNeeded",
+                params: ["backendNodeId": .number(Double(element.backendNodeID))],
+                sessionID: element.sessionID
+            )
+        }
 
         if requirement != .clickable {
             // Editable and focusable targets do not require a full hit-test unless checking layout presence;
@@ -823,14 +872,21 @@ enum ActionExecutor {
 
     // MARK: - Wait & DOM helpers
 
-    private static func isWaitSatisfied(_ spec: WaitSpec, on page: isolated BrowserPage) async throws(ABError) -> Bool {
+    private static func isWaitSatisfied(
+        _ spec: WaitSpec,
+        deadline: ContinuousClock.Instant,
+        on page: isolated BrowserPage
+    ) async throws(ABError) -> Bool {
         if spec.loadComplete {
             if page.isMainFrameLoading() { return false }
-            let stateRes = try await page.send(
-                "Runtime.evaluate",
-                params: ["expression": "document.readyState", "returnByValue": true],
-                sessionID: page.mainSessionID
-            )
+            let mainSID = page.mainSessionID
+            let stateRes = try await page.sendWithDeadline(deadline, what: "wait") { [page, mainSID] in
+                try await page.send(
+                    "Runtime.evaluate",
+                    params: ["expression": "document.readyState", "returnByValue": true],
+                    sessionID: mainSID
+                )
+            }
             if stateRes["result"]?["value"]?.stringValue != "complete" {
                 return false
             }
@@ -845,15 +901,18 @@ enum ActionExecutor {
 
         if let expectedText = spec.text {
             let contextID = try await page.isolatedContextID(frameID: page.mainFrameID, sessionID: page.mainSessionID)
-            let res = try await page.send(
-                "Runtime.evaluate",
-                params: [
-                    "expression": .string("((document.body && document.body.innerText) || '').includes(\(jsString(expectedText)))"),
-                    "contextId": .number(Double(contextID)),
-                    "returnByValue": true,
-                ],
-                sessionID: page.mainSessionID
-            )
+            let mainSID = page.mainSessionID
+            let res = try await page.sendWithDeadline(deadline, what: "wait") { [page, mainSID] in
+                try await page.send(
+                    "Runtime.evaluate",
+                    params: [
+                        "expression": .string("((document.body && document.body.innerText) || '').includes(\(jsString(expectedText)))"),
+                        "contextId": .number(Double(contextID)),
+                        "returnByValue": true,
+                    ],
+                    sessionID: mainSID
+                )
+            }
             if res["result"]?["value"]?.boolValue != true {
                 return false
             }
@@ -887,16 +946,31 @@ enum ActionExecutor {
         }
 
         if let predicateJS = spec.predicateJS {
-            let res = try await page.send(
-                "Runtime.evaluate",
-                params: [
-                    "expression": .string("Boolean(\(predicateJS))"),
-                    "returnByValue": true,
-                    "awaitPromise": true,
-                ],
-                sessionID: page.mainSessionID
-            )
-            if res["exceptionDetails"] != nil || res["result"]?["value"]?.boolValue != true {
+            let mainSID = page.mainSessionID
+            let res = try await page.sendWithDeadline(deadline, what: "wait") { [page, mainSID] in
+                try await page.send(
+                    "Runtime.evaluate",
+                    params: [
+                        "expression": .string("Promise.resolve().then(() => (\(predicateJS))).then(Boolean)"),
+                        "returnByValue": true,
+                        "awaitPromise": true,
+                    ],
+                    sessionID: mainSID
+                )
+            }
+            if let exception = res["exceptionDetails"] {
+                let desc =
+                    exception["exception"]?["description"]?.stringValue
+                    ?? exception["text"]?.stringValue
+                    ?? "predicate threw an exception"
+                if exception["exception"]?["className"]?.stringValue == "SyntaxError"
+                    || desc.hasPrefix("SyntaxError:")
+                {
+                    throw ABError(.invalidArguments, "invalid --fn predicate: \(desc)")
+                }
+                return false
+            }
+            if res["result"]?["value"]?.boolValue != true {
                 return false
             }
         }

@@ -79,7 +79,10 @@ let package = Package(
         ),
         .testTarget(
             name: "ABEndToEndTests",
-            dependencies: ["agent-browser", "agent-browserd", "ab-fake-browser", "ABCore", "ABProtocol"],
+            dependencies: [
+                "agent-browser", "agent-browserd", "ab-fake-browser", "ABCore", "ABProtocol",
+                "ABFixtureServer", nioPosix,
+            ],
             swiftSettings: strict
         ),
     ]

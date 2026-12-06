@@ -152,9 +152,9 @@ enum SnapshotCollector {
             }
         }
 
-        // Accessibility.getFullAXTree does not indicate password inputs; inspect DOM attributes at the boundary.
+        // Accessibility.getFullAXTree does not indicate password inputs; inspect DOM attributes fail-closed.
         for (slot, backendNodeID) in passwordCandidates {
-            if try await page.isPasswordElement(backendNodeID: backendNodeID, sessionID: descriptor.sessionID) {
+            if try await page.passwordElementState(backendNodeID: backendNodeID, sessionID: descriptor.sessionID) != .notPassword {
                 nodes[slot].isProtected = true
             }
         }

@@ -3,7 +3,7 @@
 This document is the approved architecture of `agent-browser`. It resolves the open decisions listed in
 [VISION.md](VISION.md). The decisions themselves are recorded in [adr/](adr/).
 
-Each section says what is **implemented** (Phase 1, milestone M1.0) and what is **planned**.
+Each section says what is **implemented** (Phase 1, milestones M1.0 to M1.4) and what is **planned**.
 Statements about Chrome are either measured (see [Measurements](#measurements)) or marked as not measured.
 
 ## Summary
@@ -86,7 +86,9 @@ agent-browser mcp   ─┘                                                      
 - A starting daemon waits up to ten seconds for the instance lock, so it can follow one that is shutting down.
 - A starting daemon runs the janitor before it listens (see Crash recovery).
 - A session is closed after 30 minutes without a command (`AGENT_BROWSER_SESSION_IDLE_SECONDS`, 1 to
-  86400). Today the only command that counts is `session open`; page commands will count when they exist.
+  86400). `session open` and every `page.*` command reset the session idle timer; `open` auto-starts the
+  daemon and opens the session if needed, while other `page.*` commands require an open session
+  (`session_not_found`, exit code 8).
 
 ### Sessions and profiles
 
@@ -110,8 +112,9 @@ agent-browser mcp   ─┘                                                      
 
 - Home: `AGENT_BROWSER_HOME`, else `~/Library/Application Support/agent-browser` on macOS and
   `$XDG_STATE_HOME/agent-browser` (or `~/.local/state/agent-browser`) on Linux.
-- Layout: `run/` (socket and locks), `logs/`, `sessions/<id>/` (`browser.json`, `browser.log`, and the
-  profile of a session without a named one), `profiles/<name>/`.
+- Layout: `run/` (socket and locks), `logs/`, `artifacts/<id>/` (default screenshots that survive session
+  close), `sessions/<id>/` (`browser.json`, `browser.log`, and the profile of a session without a named
+  one), `profiles/<name>/`.
 - Every directory is created with mode `0700`; the socket has mode `0600`. **Implemented.**
 - The socket path is checked against the platform limit (103 bytes on macOS, 107 on Linux) and can be
   overridden with `AGENT_BROWSER_SOCKET`. **Implemented, tested.**
@@ -122,7 +125,7 @@ agent-browser mcp   ─┘                                                      
 
 | Event | Detection | Behaviour | State |
 | --- | --- | --- | --- |
-| Chrome exits | `waitpid` on a dedicated thread | Session becomes `crashed`; the next `session open` starts a new browser. A failed action must never be replayed automatically. | Implemented (state only) |
+| Chrome exits | `waitpid` on a dedicated thread | Session becomes `crashed`; the next `session open` starts a new browser. A failed action must never be replayed automatically. | Implemented, tested |
 | Renderer crash | `Inspector.targetCrashed` | Only that tab is marked crashed; `reload` recovers it | Planned |
 | Daemon dies | Client connect fails | Chrome exits because its pipe closes (see below). The next command that needs a daemon starts one over the stale socket; its janitor kills a browser that is still there. | Implemented, tested |
 | Client dies | Socket end-of-file | A running action finishes; subscriptions are dropped | Implemented, not covered by a test |
@@ -142,8 +145,10 @@ Sessions do not outlive their daemon until the session journal exists (Phase 2).
 Limits of the janitor: a browser left by a daemon that died between spawning it and writing the record is
 not found, and nothing kills a leftover until the next command starts a daemon. Both cases rely on the
 browser exiting when its pipe closes. A supervisor process per browser would close them; it is not built
-(decision: janitor only, see Open items). Whether a killed Chrome leaves a `SingletonLock` that blocks the
-next launch on the same profile is not measured; the janitor does not touch files inside a profile.
+(decision: janitor only, see Open items). Measured with Chrome 159 (verified in
+`LoginAndCommandsEndToEndTests`): leftover `SingletonLock`, `SingletonCookie`, and `SingletonSocket`
+symlinks after `SIGKILL` do not block the next Chrome launch on the same named profile, so the janitor
+does not touch files inside a profile.
 
 On macOS the browser needs a logged-in desktop session, in headless mode too. Measured with Chrome 159:
 after the login session ended, every launch aborted in `HIServices _RegisterApplication` (`SIGABRT`). The
@@ -155,15 +160,18 @@ page content) and `session resume` are planned for Phase 2.
 
 ## 3. Snapshot and action protocol
 
-State: the normalizer, the ref table and both renderers are **implemented** as pure code in `ABCore` and
-tested with hand-written trees. Collecting trees from the browser, the `snapshot` command and actions are
-**planned** (M1.3). The frame and shadow-root facts the design depends on are measured.
+State: `SnapshotCollector`, `ActionPlanner`, `ActionExecutor`, `snapshot`, and all 13 Phase 1 page commands
+are **implemented** and verified against Chrome 159 (launched with `--lang=en-US` and `--accept-lang=en-US`
+for locale-independent control labels), alongside the pure normalizer, ref table, and renderers in `ABCore`.
+Recorded Chrome 159 login snapshots are checked against golden fixtures byte for byte.
 
 ### Snapshot pipeline
 
-1. **Collect** (`ABChromium`, planned): attach to every frame with `Target.setAutoAttach {flatten: true}`
-   and read `Accessibility.getFullAXTree` per frame into a `RawSnapshot`: one `RawFrame` per frame, each
-   with its `RawAXNode` values and, for a child frame, the key of the `iframe` element that owns it.
+1. **Collect** (`SnapshotCollector` in `ABChromium`, implemented): attach to every frame with
+   `Target.setAutoAttach {flatten: true}`, read `Accessibility.getFullAXTree` per frame and resolve child
+   frame owners via `DOM.getFrameOwner`, mark protected password fields via `DOM.describeNode(backendNodeId:)`
+   on candidate `textbox`/`searchbox` nodes, and emit a `RawSnapshot`: one `RawFrame` per frame, each with
+   its `RawAXNode` values and, for a child frame, the key of the `iframe` element that owns it.
 2. **Normalize** (`SnapshotNormalizer`, pure, implemented).
 3. **Assign refs** (`RefTable`, pure, implemented).
 4. **Render** (`SnapshotRenderer`, pure, implemented): compact text or JSON.
@@ -189,22 +197,23 @@ of static text is `text`. All other roles keep the engine's or ARIA's name. `ABC
 
 | Rule | Content |
 | --- | --- |
-| Ignored nodes; `generic`, `none`, `presentation`, `labeltext` | Removed. Their content moves up to the parent. A focusable `generic` is kept, because a user acts on it. |
+| Ignored nodes; `generic`, `none`, `presentation`, `labeltext`, `iframepresentational`, `menulistpopup` | Removed. Their content moves up to the parent. A focusable `generic` is kept, because a user acts on it. |
 | `inlinetextbox`, `listmarker` | Dropped with their content |
 | Text | `text` nodes that follow each other under one parent become one node; a `linebreak` between them is a space. Text from different parents is not merged, because nothing says whether a space belongs between. |
 | Repeated names | Text is removed when it only repeats the name of its parent or of the node next to it (a label and its field) |
 | Empty nodes | A node with no name, no value and no content is removed unless a user acts on it or it is an `iframe` |
 | Wrappers | An unnamed `paragraph`, `group` or `listitem` with no state and exactly one child is replaced by that child |
 | Frames | The content of a child frame replaces the content of the `iframe` node that owns it, at any depth. A frame whose owner is not in the tree is not emitted. |
-| Values | Emitted for any node that has one, except a protected (password) field, which shows only `password` and `filled` |
+| Values | Emitted for any node that has one (with duplicate UA shadow-text value children stripped on non-protected `textbox`/`searchbox` nodes), except a protected (password) field, which drops its children and shows only `password` and `filled` |
 | States | `password`, `filled`, `checked` or `mixed`, `pressed`, `selected`, `expanded` or `collapsed`, `disabled`, `readonly`, `required`, `invalid`, `focused`, in this order |
 | Names | Cut to 80 characters with `…` (configurable). Text nodes are not cut. |
 | Malformed input | Every node and every frame is emitted at most once, so trees and frames that contain themselves end |
 
 The interactive view is a filter over that tree. It keeps nodes a user acts on (an interactive role, or
 focusable), headings, messages (`alert`, `alertdialog`, `status`) with their text, landmarks and `dialog`
-when they contain something kept, and named `group`, `radiogroup`, `menu`, `menubar`, `tablist`,
-`tabpanel` and `toolbar` nodes when they contain something kept. Other text is dropped.
+when they contain something kept, and named `form`, `group`, `radiogroup`, `menu`, `menubar`, `tablist`,
+`tabpanel` and `toolbar` nodes when they contain something kept. Unnamed `form` wrappers are unwrapped in
+interactive mode. Other text is dropped.
 
 Page text is untrusted. Whitespace of every kind becomes one space and control characters are removed, so
 page text cannot add a line to a snapshot or send an escape sequence to a terminal. Quotes and backslashes
@@ -213,13 +222,24 @@ are escaped in the text form.
 The JSON form has `generation`, `tab`, `url`, `title` and `nodes`; a node has `role` and, when present,
 `name`, `ref`, `value`, `level`, `states` and `children`.
 
-Measured facts the collector relies on (Chrome 159, asserted by `ChromiumIntegrationTests`):
+Measured facts the collector and executor rely on (Chrome 159, asserted by `ChromiumIntegrationTests` and
+`PageIntegrationTests`):
 
+- Frame roots arrive as `RootWebArea`/`WebArea` (mapped to `document`) and static text runs arrive as
+  `StaticText` (mapped to `text`); `<select>` menus emit a `MenuListPopup` container (`menulistpopup`,
+  transparent), unnamed `<form>` emits `form`, and `<input type="date">`, `<input type="color">`, and
+  `<summary>` emit `date`, `colorwell`, and `disclosuretriangle` (all interactive).
+- `Accessibility.getFullAXTree` carries no password property, so `SnapshotCollector` checks
+  `DOM.describeNode(backendNodeId:)` on non-ignored `textbox`/`searchbox` candidates (which works inside
+  closed shadow roots); `SnapshotNormalizer` strips UA shadow children and redacts values on protected
+  nodes, and `get value` rejects protected nodes with `policy_blocked` (exit code 6).
 - Nodes inside open and closed shadow roots appear in the tree with a `backendDOMNodeId`.
 - The tree of a frame stops at frame boundaries. A same-site child frame is read with the `frameId`
   parameter on the page session.
 - A cross-site frame is not in the page's `Page.getFrameTree`. It is a separate `iframe` target, reported
   by `Target.attachedToTarget` on the page session, and is read through its own session.
+  `DOM.getFrameOwner(frameId:)` on the parent session returns `{backendNodeId}` for both same-site and
+  cross-site OOPIFs.
 
 ### Refs
 
@@ -232,7 +252,7 @@ Measured facts the collector relies on (Chrome 159, asserted by `ChromiumIntegra
 | Child-frame navigation | Only refs inside that frame are invalidated |
 | DOM mutation | No eager invalidation. A ref is checked when used (`DOM.resolveNode` and connectedness); failure is `stale_ref` (exit code 4). |
 | Changed identity | The role and name of the latest delivery are stored. Planned: a large change at use time adds a `ref_changed` warning. |
-| Strict mode | A caller can pin the generation; a mismatch is `stale_ref`. For several agents sharing one session. Planned CLI flag: `--gen <n>`. |
+| Strict mode | A caller can pin the generation; a mismatch is `stale_ref`. Implemented on `click`, `fill`, `type`, `press`, and `get` via `--gen <n>`. |
 | Eligibility | A node gets `@eN` when a user acts on it and the engine reported its DOM node. An `iframe` node gets `@fN`. |
 
 After a navigation the table stays empty until a new snapshot is delivered, so an old `@e3` can never
@@ -242,28 +262,35 @@ Element refs are unique across all frames of a tab. The daemon maps a ref to a C
 agents never switch frames. `@fN` refs name frames for `snapshot --scope`. Target grammar: `@eN` and
 `css=…` in Phase 1; `text=…` and `role=button[name="…"]` in Phase 2.
 
-### Actions
+### Actions (implemented)
 
-`ActionPlanner` (pure) produces steps and `ActionExecutor` (boundary) runs them: resolve the ref, scroll
-into view, check actionability (attached, visible, enabled, stable for two frames, hit-test reaches the
-target), retry until the deadline, send trusted input, wait for the page to settle, report.
+`ActionPlanner` (pure) produces steps and `ActionExecutor` (boundary) runs them: resolve the ref or
+`css=…` target, scroll ancestor frames and the element into view, check actionability (attached, visible,
+enabled, stable across two animation frames capped against headless idle `BeginFrame` throttling, and
+hit-test via `DOM.getNodeForLocation` plus a main-frame top-owner check for cross-site iframes to catch
+overlays), retry until the deadline, dispatch trusted input (`Input.dispatchMouseEvent` sent directly to
+the target frame's `sessionID` in frame-local viewport coordinates with `isTrusted == true`,
+`Input.insertText` / `Input.dispatchKeyEvent`), wait for navigation/load settle, and report.
 
-Every action result carries `{navigated, generation, domChanged}`. With `--snapshot` the result also
+Every action result carries `{url, navigated, generation, domChanged}`. With `--snapshot` the result also
 carries the post-action snapshot, which saves a round trip.
+
+A missing target times out as `target_not_found` (exit 4), whereas an existing target that stays
+non-actionable until the deadline (such as disabled or obscured) fails with `action_failed` (exit 1).
 
 ### Token budget
 
 | Control | Effect |
 | --- | --- |
-| `--mode interactive` | Interactive elements with minimal landmarks and headings. Default. |
-| `--mode full` | The whole accessibility tree |
+| `--mode interactive` | Interactive elements with minimal landmarks and headings. Default. **Implemented.** |
+| `--mode full` | The whole accessibility tree. **Implemented.** |
 | `--mode text` | Readable Markdown (Phase 2) |
-| `--diff` | Changes since the last snapshot delivered for this tab |
-| `--viewport` | Only nodes that intersect the viewport |
-| `--scope @eN`, `--depth N` | Subtree and depth limits |
-| `--max-tokens N` | Deterministic estimate (bytes / 4). Every cut is marked, for example `… 42 more (use --scope @e17)`. |
+| `--diff` | Changes since the last snapshot delivered for this tab (Phase 2) |
+| `--viewport` | Only nodes that intersect the viewport (Phase 2) |
+| `--scope @eN`, `--depth N` | Subtree and depth limits (Phase 2) |
+| `--max-tokens N` | Deterministic estimate (bytes / 4). Every cut is marked, for example `… 42 more (use --scope @e17)`. (Phase 2) |
 
-Password values are never emitted.
+Password values are never emitted by snapshots or `get`.
 
 ### CLI contract (implemented)
 
@@ -299,7 +326,9 @@ Password values are never emitted.
 
 JSON-RPC 2.0, one message per line, 16 MiB frame limit checked at the boundary. Errors use JSON-RPC code
 `-32000` and carry the full `ABError` in `data`. **Implemented.** Methods today: `hello`, `daemon.status`,
-`daemon.stop`, `session.open`, `session.list`, `session.close`.
+`daemon.stop`, `session.open`, `session.list`, `session.close`, `page.open`, `page.snapshot`, `page.click`,
+`page.fill`, `page.type`, `page.press`, `page.wait`, `page.eval`, `page.screenshot`, `page.get`,
+`page.back`, `page.forward`, `page.reload`.
 
 `CommandCatalog` in `ABProtocol` describes every method: summary, parameters, and whether it changes
 state. **Implemented:** the daemon checks the shape of request params against it before a command runs
@@ -315,12 +344,13 @@ Swift SDK and the protocol revision to pin are evaluated when Phase 3 starts (no
 
 ### Security and isolation
 
-- A pure `PolicyEngine` judges document navigations against allow and deny lists.
-- Downloads go only to the session's sandbox directory. Uploads come only from allowed roots, checked
-  after resolving symlinks.
-- Secrets enter through `fill --secret-stdin` or `--secret-env` and are carried in a `Redacted<T>` wrapper
-  so they cannot reach logs, the action log, or events. Cookie values and `Authorization` headers are
-  masked by default.
+- Password fields are marked protected (fail-closed if DOM inspection fails): snapshots redact their
+  values and masked child text, `get value`, `get attr … value`, and `get html` reject or strip password
+  values (`policy_blocked`, exit code 6), and filled inputs are not written to daemon or browser logs.
+  `eval` remains an unrestricted page-script escape hatch and CLI `fill` accepts values on argv until
+  Phase 2 adds `PolicyEngine` navigation/script gates and `fill --secret-stdin` / `--secret-env` with
+  `Redacted<T>`. Planned (Phase 2): sandboxed download and upload paths, and masked cookie values and
+  `Authorization` headers.
 - CAPTCHA and authentication gates are detected and the agent is paused (exit code 7). No feature solves them.
 
 ## 4. Terminal UI and human takeover (planned, Phase 3)
@@ -383,13 +413,13 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 
 | Target | Kind | Content |
 | --- | --- | --- |
-| `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `AppPaths`, `withDeadline`, `Ref`, `RefTable`, raw accessibility input types, `SnapshotNormalizer`, `SnapshotRenderer`. Later: action planner, policy engine, control lease. |
+| `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `ProfileName`, `AppPaths`, `withDeadline`, `PageURL`, `ActionTarget`, `KeyPress`, `ActionPlanner`, `WaitSpec`, `PageProperty`, `Ref`, `RefTable`, raw accessibility input types, `SnapshotNormalizer`, `SnapshotRenderer`. Later: policy engine, control lease. |
 | `ABProtocol` | Pure | JSON-RPC messages and codec, method DTOs, `CLIEnvelope`, protocol version, `CommandCatalog`. |
 | `ABSystem` | Boundary | The only target that imports the platform libc: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity, process start times. |
 | `ABTransport` | Boundary | Adapts the pure framer to NIO: framed channels over pipes and Unix sockets. |
 | `ABCDP` | Pure codec and one actor | CDP codec, `CDPConnection`, `CDPTransport`, `PipeTransport`, `ScriptedTransport`. Hand-written domain types are added as they are needed. |
-| `ABChromium` | Boundary | Browser lookup, launch arguments, `ChromiumLauncher`, `ChromiumBrowser`. Later: sessions, snapshot collection, action execution. |
-| `ABDaemon` | Boundary | `SessionManager` (profiles, idle sessions), janitor, request router, daemon run loop, idle exit. |
+| `ABChromium` | Boundary | Browser lookup, launch arguments, `ChromiumLauncher`, `ChromiumBrowser`, `BrowserPage`, `SnapshotCollector`, `ActionExecutor`. |
+| `ABDaemon` | Boundary | `SessionManager` (profiles, idle sessions), `SessionCommandQueue` (per-session FIFO serialization), janitor, request router, daemon run loop, idle exit. |
 | `ABClient` | Boundary | Daemon auto-start, handshake, request and response. |
 | `ABFixtureServer` | Test support | Local HTTP server (`NIOHTTP1`) and fixture pages. |
 | `ab-fake-browser` | Test support | An executable that answers on the DevTools pipe like a browser (`Browser.getVersion`, `Browser.close`, an empty result for anything else). Daemon and session tests run with it where no browser can start. |
@@ -408,10 +438,11 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 - All socket and pipe I/O runs on NIO event loops and reaches structured concurrency through
   `NIOAsyncChannel`. Channel handlers only adapt framing. `EventLoopFuture` does not appear in any public API.
 - Time is read through an injected `Clock` where a test needs to control it.
-- A cancelled or timed-out caller must not leave a continuation pending: `CDPConnection.send` and
-  `ChildProcess.waitForExit` resume on cancellation.
-- Planned: a per-session command queue with a single consumer, so actor re-entrancy cannot interleave two
-  actions; bounded event fan-out with drop counters (the counter exists in `CDPConnection`).
+- A cancelled or timed-out caller must not leave a continuation pending: `CDPConnection.send`,
+  `BrowserPage.waitNextEvent`, and `ChildProcess.waitForExit` resume cleanly on cancellation.
+- A per-session `SessionCommandQueue` with one consumer task serializes page commands so actor re-entrancy
+  cannot interleave two actions (implemented). Planned: bounded event fan-out with drop counters (the
+  counter exists in `CDPConnection`).
 
 ### Package settings
 
@@ -445,8 +476,8 @@ profiles and homes follow `TMPDIR`.
 | M1.0 Walking skeleton | Package, CLI → daemon → Chrome over the pipe, `session open/list/close`, `daemon status/stop`, measurements | Done |
 | M1.1 Pure core | Refs, normalizer, renderers, `CommandCatalog` | Done |
 | M1.2 Daemon | Named profiles, session idle timeout, janitor. Moved out: the per-session command queue goes to M1.3, where the first command that needs it appears; the peer uid check stays an open item. | Done |
-| M1.3 Commands | Snapshot collector, per-session command queue, `open` `snapshot` `click` `fill` `type` `press` `wait` `eval` `screenshot` `get` `back` `forward` `reload` | Next |
-| M1.4 Fixture E2E | Login flow against the fixture server | |
+| M1.3 Commands | Snapshot collector, per-session command queue, `open` `snapshot` `click` `fill` `type` `press` `wait` `eval` `screenshot` `get` `back` `forward` `reload` | Done |
+| M1.4 Fixture E2E | Login flow, secret protection, named-profile cookies, error contracts, concurrent queue serialization, and real-Chrome janitor recovery against `ABFixtureServer` | Done |
 
 Phase 1 is complete when unit, integration and end-to-end tests pass 20 times in a row, there are no
 warnings, the login fixture snapshot matches its golden file byte for byte, and no browser survives a
@@ -477,10 +508,10 @@ distribution, engine protocol extraction and evaluation of a second adapter.
 
 | Layer | Subject | Method | State |
 | --- | --- | --- | --- |
-| 1. Pure units | Framer, codecs, error and exit codes, paths, refs, normalizer, renderers, command catalog; later the planner | Parameterized `swift-testing`; the framer is cut at every byte boundary; snapshots are compared with exact text | Implemented |
+| 1. Pure units | Framer, codecs, error and exit codes, paths, refs, normalizer, renderers, command catalog, target/key/URL parsers, action planner | Parameterized `swift-testing`; the framer is cut at every byte boundary; normalized login snapshots match recorded Chrome 159 goldens byte for byte | Implemented |
 | 2. Scripted CDP | `CDPConnection`; the request router without a browser | `ScriptedTransport`, no browser | Implemented |
-| 3. Real Chrome | Launch, accessibility tree across shadow roots and frames | `ABFixtureServer` and headless Chrome | Implemented |
-| 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL`. Session tests run with `ab-fake-browser`, and with a real browser too when one is installed. | Implemented |
+| 3. Real Chrome | Launch, multi-frame/shadow-root/OOPIF snapshot collection, action execution, navigation/history/wait | `ABFixtureServer` and headless Chrome | Implemented |
+| 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor, all 13 page commands, concurrent FIFO queue, login E2E | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` against both `ab-fake-browser` and real Chrome | Implemented |
 | 5. TUI | Screens | Render goldens and a pty smoke test | Phase 3 |
 
 The fixture server listens on `127.0.0.1` with a system-chosen port. The same server answers for
@@ -502,6 +533,10 @@ CLI process, release build.
 | `session open`, existing session, n=50 | p50 10.7 ms |
 | `session open`, daemon not running (daemon start and browser launch), n=5 | p50 365 ms, max 863 ms |
 | `session open`, daemon running (browser launch), n=5 | p50 342 ms |
+| `open` (warm daemon/browser, static fixture page), n=10 | p50 18.1 ms, max 20.1 ms |
+| `snapshot` (interactive, static login form), n=10 | p50 13.4 ms, max 14.4 ms |
+| `fill @e1 ...` (email field, static login form), n=10 | p50 117.5 ms, max 142.9 ms |
+| `click @e3` (button click without navigation, static login form), n=10 | p50 148.6 ms, max 165.5 ms |
 | `session close` after 3 s idle, n=5 | p50 125 ms |
 | Browser process group, headless `about:blank`, idle | 11 processes, 818 MiB RSS sum (shared pages counted more than once) |
 | Daemon with one session | 10.3 MiB RSS |
@@ -532,6 +567,14 @@ tested only with the stand-in and with `/bin/sleep` as a leftover process, never
 and end-to-end tests passed ten times in a row. Linux code in `ProcessTable` (reading `/proc`) is not
 compiled or run.
 
+Verification state of M1.3 and M1.4 (Phase 1 complete): tested in an active macOS desktop session against
+Chrome 159. All 121 tests across 6 targets (`ABCoreTests` 58, `ABProtocolTests` 11, `ABCDPTests` 9,
+`ABChromiumTests` 15, `ABDaemonTests` 10, `ABEndToEndTests` 18) build with zero compiler warnings and pass
+20 times in a row (3m43s total). Recorded Chrome 159 login snapshots match
+`Tests/Fixtures/login.interactive.snap` and `login.full.snap` byte for byte, wrong-password/protected-field
+redaction and `policy_blocked` checks pass, and real-Chrome `SIGKILL` janitor recovery on a named profile
+succeeds without touching `SingletonLock`. Linux code remains uncompiled and unverified until Phase 2 CI.
+
 ## Open items
 
 - Running on macOS without a desktop session (SSH-only hosts, CI): Chrome 159 cannot start there. Evaluate
@@ -540,15 +583,8 @@ compiled or run.
   janitor only. The janitor runs before a new daemon opens any session, so a profile is never used by two
   browsers, and a leftover Chrome exited by itself within about 40 seconds in every measurement. Review if
   a browser is seen to survive its daemon for longer. The owner was told and has not objected.
-- Run the janitor against real Chrome: a leftover Chrome on a named profile, and whether the next launch
-  on that profile needs `SingletonLock` to be removed.
 - Peer uid check on the daemon socket. The socket directory is `0700` and the socket `0600`, so only the
   same user and root can connect today.
-- Snapshot input, to measure when the collector is built (M1.3): the role names Chrome 159 reports for
-  form controls such as `<select>`, date and colour inputs and `<summary>`, and whether an unnamed `<form>`
-  is a `form` or a `generic` node; how to tell that a field is a password field, since the accessibility
-  tree has no property for it; whether `DOM.getFrameOwner` on the parent session gives the owner of a
-  cross-site frame. Record real trees and add them as golden inputs.
 - The ref table grows with every new node delivered within one generation. A page that never navigates
   and keeps adding nodes needs a limit.
 - Binary name: a public CLI with the same name and a similar command grammar exists on npm. Review before
