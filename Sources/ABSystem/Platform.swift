@@ -20,8 +20,8 @@ public struct SystemError: Error, Sendable, Equatable, CustomStringConvertible {
         self.code = code
     }
 
-    static func last(_ function: String) -> SystemError {
-        SystemError(function: function, code: errno)
+    static func last(_ function: String) -> Self {
+        Self(function: function, code: errno)
     }
 
     public var description: String {

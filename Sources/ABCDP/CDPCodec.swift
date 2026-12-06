@@ -44,17 +44,17 @@ public enum CDPInbound: Sendable, Equatable {
 }
 
 public enum CDPCodec {
-    private struct InboundWire: Decodable {
-        struct ErrorWire: Decodable {
-            var code: Int
-            var message: String
-        }
+    private struct InboundErrorWire: Decodable {
+        var code: Int
+        var message: String
+    }
 
+    private struct InboundWire: Decodable {
         var id: Int?
         var method: String?
         var params: JSONValue?
         var result: JSONValue?
-        var error: ErrorWire?
+        var error: InboundErrorWire?
         var sessionId: String?
     }
 

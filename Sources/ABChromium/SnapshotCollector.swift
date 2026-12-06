@@ -11,22 +11,73 @@ enum SnapshotCollector {
         var isSessionRoot: Bool
     }
 
-    static func collect(on page: isolated BrowserPage) async throws(ABError) -> (raw: RawSnapshot, url: String, title: String) {
-        let deadline = page.clock.now + .seconds(5)
-        await page.waitForPendingOOPIFs(until: deadline)
-
+    /// Accumulates frame descriptors and registry updates while walking `Page.getFrameTree` responses.
+    private struct TreeWalkState {
         var descriptors: [FrameDescriptor] = []
-        var framesByID: [String: (sessionID: String, document: FrameDocument)] = [:]
+        var documentsByFrameID: [String: FrameDocument] = [:]
         var updatedDocs: [String: FrameDocument] = [:]
         var updatedSessions: [String: String] = [:]
         var oopifRootFrames: [String: String] = [:]
 
+        mutating func walk(
+            _ node: JSONValue,
+            sessionID: String,
+            parentSessionID: String?,
+            parentFrameID: String?,
+            isSessionRoot: Bool
+        ) {
+            guard let frame = node["frame"],
+                let fid = frame["id"]?.stringValue,
+                let loaderID = frame["loaderId"]?.stringValue
+            else { return }
+            let doc = FrameDocument(frameID: fid, loaderID: loaderID)
+            descriptors.append(
+                FrameDescriptor(
+                    document: doc,
+                    sessionID: sessionID,
+                    parentSessionID: parentSessionID,
+                    parentFrameID: parentFrameID,
+                    isSessionRoot: isSessionRoot
+                )
+            )
+            documentsByFrameID[fid] = doc
+            updatedDocs[fid] = doc
+            updatedSessions[fid] = sessionID
+
+            for child in node["childFrames"]?.arrayValue ?? [] {
+                walk(child, sessionID: sessionID, parentSessionID: sessionID, parentFrameID: fid, isSessionRoot: false)
+            }
+        }
+    }
+
+    static func collect(on page: isolated BrowserPage) async throws(ABError) -> CollectedRawSnapshot {
+        let deadline = page.clock.now + .seconds(5)
+        await page.waitForPendingOOPIFs(until: deadline)
+
+        let state = try await walkFrameTrees(on: page)
+        page.updateFrameRegistry(
+            documents: state.updatedDocs, sessions: state.updatedSessions, oopifRootFrames: state.oopifRootFrames)
+
+        let summary = await page.readPageSummary()
+        guard let mainDescriptor = state.descriptors.first else {
+            throw ABError(.engineError, "no main frame found for snapshot")
+        }
+
+        let mainFrame = try await collectFrame(mainDescriptor, owner: nil, on: page)
+        let childFrames = try await collectChildFrames(state, on: page)
+        return CollectedRawSnapshot(
+            raw: RawSnapshot(main: mainFrame, childFrames: childFrames),
+            url: summary.url,
+            title: summary.title
+        )
+    }
+
+    private static func walkFrameTrees(on page: isolated BrowserPage) async throws(ABError) -> TreeWalkState {
+        var state = TreeWalkState()
         let mainTree = try await page.send("Page.getFrameTree", sessionID: page.mainSessionID)
         if let rootTree = mainTree["frameTree"] {
-            collectTree(
-                rootTree, sessionID: page.mainSessionID, parentSessionID: nil, parentFrameID: nil,
-                isSessionRoot: true, into: &descriptors, framesByID: &framesByID,
-                updatedDocs: &updatedDocs, updatedSessions: &updatedSessions)
+            state.walk(
+                rootTree, sessionID: page.mainSessionID, parentSessionID: nil, parentFrameID: nil, isSessionRoot: true)
         }
 
         for (oopifSID, info) in page.oopifTargets {
@@ -35,28 +86,28 @@ enum SnapshotCollector {
                 let rootTree = childTreeResponse["frameTree"]
             else { continue }
             if let rootID = rootTree["frame"]?["id"]?.stringValue {
-                oopifRootFrames[oopifSID] = rootID
+                state.oopifRootFrames[oopifSID] = rootID
             }
-            collectTree(
-                rootTree, sessionID: oopifSID, parentSessionID: info.parentSessionID,
-                parentFrameID: info.parentFrameID, isSessionRoot: true, into: &descriptors,
-                framesByID: &framesByID, updatedDocs: &updatedDocs, updatedSessions: &updatedSessions)
+            state.walk(
+                rootTree,
+                sessionID: oopifSID,
+                parentSessionID: info.parentSessionID,
+                parentFrameID: info.parentFrameID,
+                isSessionRoot: true
+            )
         }
+        return state
+    }
 
-        page.updateFrameRegistry(
-            documents: updatedDocs, sessions: updatedSessions, oopifRootFrames: oopifRootFrames)
-
-        let summary = try await page.readPageSummary()
-        guard let mainDescriptor = descriptors.first else {
-            throw ABError(.engineError, "no main frame found for snapshot")
-        }
-
-        let mainFrame = try await collectFrame(mainDescriptor, owner: nil, on: page)
+    private static func collectChildFrames(
+        _ state: TreeWalkState,
+        on page: isolated BrowserPage
+    ) async throws(ABError) -> [RawFrame] {
         var childFrames: [RawFrame] = []
-        for descriptor in descriptors.dropFirst() {
+        for descriptor in state.descriptors.dropFirst() {
             guard let parentSessionID = descriptor.parentSessionID,
                 let parentFrameID = descriptor.parentFrameID,
-                let parentDoc = framesByID[parentFrameID]?.document
+                let parentDoc = state.documentsByFrameID[parentFrameID]
             else { continue }
             guard let ownerResult = try await page.sendAllowingRemoteFailure(
                 "DOM.getFrameOwner",
@@ -68,40 +119,7 @@ enum SnapshotCollector {
             let owner = NodeKey(document: parentDoc, backendNodeID: ownerBackendID)
             childFrames.append(try await collectFrame(descriptor, owner: owner, on: page))
         }
-
-        return (RawSnapshot(main: mainFrame, childFrames: childFrames), summary.url, summary.title)
-    }
-
-    private static func collectTree(
-        _ node: JSONValue,
-        sessionID: String,
-        parentSessionID: String?,
-        parentFrameID: String?,
-        isSessionRoot: Bool,
-        into descriptors: inout [FrameDescriptor],
-        framesByID: inout [String: (sessionID: String, document: FrameDocument)],
-        updatedDocs: inout [String: FrameDocument],
-        updatedSessions: inout [String: String]
-    ) {
-        guard let frame = node["frame"],
-            let fid = frame["id"]?.stringValue,
-            let loaderID = frame["loaderId"]?.stringValue
-        else { return }
-        let doc = FrameDocument(frameID: fid, loaderID: loaderID)
-        descriptors.append(
-            FrameDescriptor(
-                document: doc, sessionID: sessionID, parentSessionID: parentSessionID,
-                parentFrameID: parentFrameID, isSessionRoot: isSessionRoot))
-        framesByID[fid] = (sessionID: sessionID, document: doc)
-        updatedDocs[fid] = doc
-        updatedSessions[fid] = sessionID
-
-        for child in node["childFrames"]?.arrayValue ?? [] {
-            collectTree(
-                child, sessionID: sessionID, parentSessionID: sessionID, parentFrameID: fid,
-                isSessionRoot: false, into: &descriptors, framesByID: &framesByID,
-                updatedDocs: &updatedDocs, updatedSessions: &updatedSessions)
-        }
+        return childFrames
     }
 
     private static func collectFrame(
@@ -118,49 +136,46 @@ enum SnapshotCollector {
         var passwordCandidates: [(index: Int, backendNodeID: Int)] = []
 
         for raw in rawNodes {
-            guard let id = raw["nodeId"]?.stringValue else { continue }
-            let role = mappedRole(raw["role"]?["value"]?.stringValue ?? "")
-            let isIgnored = raw["ignored"]?.boolValue ?? false
-            let name = raw["name"]?["value"]?.stringValue ?? ""
-            let value = scalarText(raw["value"]?["value"])
-            let backendNodeID = raw["backendDOMNodeId"]?.intValue
-            let childIDs = (raw["childIds"]?.arrayValue ?? []).compactMap(\.stringValue)
-            var properties: [String: String] = [:]
-            for prop in raw["properties"]?.arrayValue ?? [] {
-                guard let propName = prop["name"]?.stringValue,
-                    let propValue = scalarText(prop["value"]?["value"])
-                else { continue }
-                properties[propName] = propValue
-            }
-
+            guard let node = parseNode(raw) else { continue }
             let slot = nodes.count
-            nodes.append(
-                RawAXNode(
-                    id: id,
-                    role: role,
-                    name: name,
-                    value: value,
-                    backendNodeID: backendNodeID,
-                    isIgnored: isIgnored,
-                    isProtected: false,
-                    properties: properties,
-                    childIDs: childIDs
-                )
-            )
-            if !isIgnored, role == "textbox" || role == "searchbox", let backendNodeID {
+            nodes.append(node)
+            let isTextField = node.role == "textbox" || node.role == "searchbox"
+            if !node.isIgnored, isTextField, let backendNodeID = node.backendNodeID {
                 passwordCandidates.append((slot, backendNodeID))
             }
         }
 
         // Accessibility.getFullAXTree does not indicate password inputs; inspect DOM attributes fail-closed.
         for (slot, backendNodeID) in passwordCandidates {
-            if try await page.passwordElementState(backendNodeID: backendNodeID, sessionID: descriptor.sessionID) != .notPassword {
-                nodes[slot].isProtected = true
-            }
+            let state = try await page.passwordElementState(
+                backendNodeID: backendNodeID, sessionID: descriptor.sessionID)
+            nodes[slot].isProtected = state != .notPassword
         }
 
         let rootID = nodes.first?.id ?? ""
         return RawFrame(document: descriptor.document, owner: owner, rootID: rootID, nodes: nodes)
+    }
+
+    private static func parseNode(_ raw: JSONValue) -> RawAXNode? {
+        guard let id = raw["nodeId"]?.stringValue else { return nil }
+        var properties: [String: String] = [:]
+        for prop in raw["properties"]?.arrayValue ?? [] {
+            guard let propName = prop["name"]?.stringValue,
+                let propValue = scalarText(prop["value"]?["value"])
+            else { continue }
+            properties[propName] = propValue
+        }
+        return RawAXNode(
+            id: id,
+            role: mappedRole(raw["role"]?["value"]?.stringValue ?? ""),
+            name: raw["name"]?["value"]?.stringValue ?? "",
+            value: scalarText(raw["value"]?["value"]),
+            backendNodeID: raw["backendDOMNodeId"]?.intValue,
+            isIgnored: raw["ignored"]?.boolValue ?? false,
+            isProtected: false,
+            properties: properties,
+            childIDs: (raw["childIds"]?.arrayValue ?? []).compactMap(\.stringValue)
+        )
     }
 
     private static func mappedRole(_ raw: String) -> String {

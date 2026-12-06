@@ -1,5 +1,6 @@
 import ABCDP
 import ABCore
+import Foundation
 import Testing
 
 @Suite struct CDPCodecTests {
@@ -7,7 +8,7 @@ import Testing
         let bytes = try CDPCodec.encode(
             CDPCommand(id: 3, method: "Page.navigate", params: ["url": "about:blank"], sessionId: "S1"))
         #expect(
-            String(decoding: bytes, as: UTF8.self)
+            String(bytes: bytes, encoding: .utf8)
                 == #"{"id":3,"method":"Page.navigate","params":{"url":"about:blank"},"sessionId":"S1"}"#)
     }
 

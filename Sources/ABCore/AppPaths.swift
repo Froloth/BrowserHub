@@ -4,7 +4,7 @@ public struct AppPaths: Sendable, Equatable {
         case macOS
         case linux
 
-        public static var current: Platform {
+        public static var current: Self {
             #if os(macOS)
             .macOS
             #else
@@ -56,42 +56,46 @@ public struct AppPaths: Sendable, Equatable {
         environment: [String: String],
         userHome: String,
         platform: Platform = .current
-    ) throws(ABError) -> AppPaths {
-        let home: String
-        if let override = environment[homeEnvironmentKey], !override.isEmpty {
-            guard override.hasPrefix("/") else {
-                throw ABError(.invalidArguments, "\(homeEnvironmentKey) must be an absolute path")
-            }
-            home = override
-        } else {
-            switch platform {
-            case .macOS:
-                home = userHome + "/Library/Application Support/agent-browser"
-            case .linux:
-                if let state = environment["XDG_STATE_HOME"], state.hasPrefix("/") {
-                    home = state + "/agent-browser"
-                } else {
-                    home = userHome + "/.local/state/agent-browser"
-                }
-            }
-        }
-
-        let socketPath: String
+    ) throws(ABError) -> Self {
+        let resolvedHome = try resolveHome(environment: environment, userHome: userHome, platform: platform)
+        let resolvedSocket: String
         if let override = environment[socketEnvironmentKey], !override.isEmpty {
             guard override.hasPrefix("/") else {
                 throw ABError(.invalidArguments, "\(socketEnvironmentKey) must be an absolute path")
             }
-            socketPath = override
+            resolvedSocket = override
         } else {
-            socketPath = home + "/run/daemon.sock"
+            resolvedSocket = resolvedHome + "/run/daemon.sock"
         }
-        guard socketPath.utf8.count <= platform.maxSocketPathLength else {
+        guard resolvedSocket.utf8.count <= platform.maxSocketPathLength else {
             throw ABError(
                 .invalidArguments,
-                "socket path is \(socketPath.utf8.count) bytes; the limit is \(platform.maxSocketPathLength)",
+                "socket path is \(resolvedSocket.utf8.count) bytes; the limit is \(platform.maxSocketPathLength)",
                 hint: "set \(socketEnvironmentKey) to a shorter absolute path"
             )
         }
-        return AppPaths(home: home, socketPath: socketPath)
+        return Self(home: resolvedHome, socketPath: resolvedSocket)
+    }
+
+    private static func resolveHome(
+        environment: [String: String],
+        userHome: String,
+        platform: Platform
+    ) throws(ABError) -> String {
+        if let override = environment[homeEnvironmentKey], !override.isEmpty {
+            guard override.hasPrefix("/") else {
+                throw ABError(.invalidArguments, "\(homeEnvironmentKey) must be an absolute path")
+            }
+            return override
+        }
+        switch platform {
+        case .macOS:
+            return userHome + "/Library/Application Support/agent-browser"
+        case .linux:
+            if let state = environment["XDG_STATE_HOME"], state.hasPrefix("/") {
+                return state + "/agent-browser"
+            }
+            return userHome + "/.local/state/agent-browser"
+        }
     }
 }

@@ -1,7 +1,7 @@
 /// A validated session name. It is used as a directory name, so the allowed
 /// alphabet is deliberately small.
 public struct SessionID: Sendable, Hashable, Codable, CustomStringConvertible {
-    public static let `default` = SessionID(unchecked: "default")
+    public static let `default` = Self(unchecked: "default")
     public static let maxLength = 64
 
     public let rawValue: String

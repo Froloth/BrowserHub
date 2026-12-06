@@ -74,7 +74,7 @@ public final class ScriptedTransport: CDPTransport {
     public func run(
         outbound: AsyncStream<[UInt8]>,
         onFrame: @escaping @Sendable ([UInt8]) async -> Void
-    ) async throws {
+    ) async {
         await withTaskGroup(of: Void.self) { group in
             group.addTask { [self] in
                 for await frame in outbound {

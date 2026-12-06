@@ -4,129 +4,6 @@ public import ABProtocol
 internal import ABSystem
 internal import Foundation
 public import NIOPosix
-internal import Synchronization
-
-/// Serializes page commands per session on one consumer task so actor re-entrancy never interleaves
-/// concurrent actions. An already-dequeued command keeps running until it completes or the session closes.
-final class SessionCommandQueue: Sendable {
-    private struct PendingJob: Sendable {
-        var run: @Sendable () async -> Void
-        var cancel: @Sendable () -> Void
-    }
-
-    private struct State: Sendable {
-        var accepting = true
-        var cancelled = false
-        var pending: [PendingJob] = []
-        var waiter: CheckedContinuation<Void, Never>?
-        var consumer: Task<Void, Never>?
-    }
-
-    private let state = Mutex(State())
-
-    init() {
-        let consumer = Task { [weak self] in
-            while let job = await self?.nextJob() {
-                await job.run()
-            }
-        }
-        state.withLock { $0.consumer = consumer }
-    }
-
-    private func nextJob() async -> PendingJob? {
-        while true {
-            let next: PendingJob? = state.withLock { state in
-                if state.cancelled { return nil }
-                if !state.pending.isEmpty {
-                    return state.pending.removeFirst()
-                }
-                return nil
-            }
-            if let next {
-                return next
-            }
-            let shouldExit = state.withLock { $0.cancelled || (!$0.accepting && $0.pending.isEmpty) }
-            if shouldExit { return nil }
-            await withCheckedContinuation { continuation in
-                let wakeNow = state.withLock { state -> Bool in
-                    if state.cancelled || !state.pending.isEmpty || (!state.accepting && state.pending.isEmpty) {
-                        return true
-                    }
-                    state.waiter = continuation
-                    return false
-                }
-                if wakeNow {
-                    continuation.resume()
-                }
-            }
-        }
-    }
-
-    func enqueue<T: Sendable>(
-        _ work: @escaping @Sendable () async throws(ABError) -> T
-    ) async throws(ABError) -> T {
-        let outcome: Result<T, ABError> = await withCheckedContinuation { resume in
-            let job = PendingJob(
-                run: {
-                    let result: Result<T, ABError>
-                    do {
-                        result = .success(try await work())
-                    } catch let error as ABError {
-                        result = .failure(error)
-                    } catch {
-                        result = .failure(ABError(.internalError, "\(error)"))
-                    }
-                    resume.resume(returning: result)
-                },
-                cancel: {
-                    resume.resume(
-                        returning: .failure(
-                            ABError(.sessionNotFound, "the session is closing", hint: "open the session again")))
-                }
-            )
-            let queued = state.withLock { state -> Bool in
-                guard state.accepting, !state.cancelled else { return false }
-                state.pending.append(job)
-                state.waiter?.resume()
-                state.waiter = nil
-                return true
-            }
-            if !queued {
-                job.cancel()
-            }
-        }
-        switch outcome {
-        case .success(let value): return value
-        case .failure(let error): throw error
-        }
-    }
-
-    func finish() async {
-        let consumer = state.withLock { state -> Task<Void, Never>? in
-            state.accepting = false
-            state.waiter?.resume()
-            state.waiter = nil
-            return state.consumer
-        }
-        await consumer?.value
-    }
-
-    func cancel() {
-        let (dropped, consumer) = state.withLock { state -> ([PendingJob], Task<Void, Never>?) in
-            state.accepting = false
-            state.cancelled = true
-            let dropped = state.pending
-            state.pending.removeAll()
-            state.waiter?.resume()
-            state.waiter = nil
-            return (dropped, state.consumer)
-        }
-        consumer?.cancel()
-        for job in dropped {
-            job.cancel()
-        }
-    }
-}
 
 /// Owns every live session. One session owns one browser process and one profile directory.
 public actor SessionManager {
@@ -192,15 +69,15 @@ public actor SessionManager {
                 try Self.checkProfile(requested: profile, current: inFlight.profile, session: id)
                 return SessionOpenResult(session: try await inFlight.task.value, created: false)
             }
-            let profile = profile ?? sessions[id]?.info.profile
-            if let profile, let holder = holder(of: profile, except: id) {
+            let effectiveProfile = profile ?? sessions[id]?.info.profile
+            if let effectiveProfile, let holder = holder(of: effectiveProfile, except: id) {
                 throw ABError(
-                    .profileInUse, "profile \(profile) is in use by session \(holder)",
+                    .profileInUse, "profile \(effectiveProfile) is in use by session \(holder)",
                     hint: "close that session, or open this one with another profile",
-                    details: ["profile": .string(profile.rawValue), "session": .string(holder.rawValue)])
+                    details: ["profile": .string(effectiveProfile.rawValue), "session": .string(holder.rawValue)])
             }
-            let task = Task { try await self.launch(id, profile: profile) }
-            launching[id] = Launch(task: task, profile: profile)
+            let task = Task { try await self.launch(id, profile: effectiveProfile) }
+            launching[id] = Launch(task: task, profile: effectiveProfile)
             defer { launching[id] = nil }
             return SessionOpenResult(session: try await task.value, created: true)
         } catch let error as ABError {
@@ -217,6 +94,31 @@ public actor SessionManager {
         timeout: Duration = .seconds(30),
         _ body: @escaping @Sendable (ChromiumBrowser, String) async throws(ABError) -> T
     ) async throws(ABError) -> T {
+        let entry = try await runningEntry(id, autoOpen: autoOpen)
+        sessions[id]?.lastUsed = clock.now
+        let directory = paths.sessionDirectory(id)
+        defer {
+            if sessions[id] != nil {
+                sessions[id]?.lastUsed = clock.now
+            }
+        }
+        let commandClock = clock
+        return try await entry.queue.enqueue { () async throws(ABError) -> T in
+            do {
+                return try await withDeadline(timeout + .seconds(2), clock: commandClock, what: "page command") {
+                    try await body(entry.browser, directory)
+                }
+            } catch let error as ABError {
+                throw error
+            } catch {
+                throw ABError(.internalError, "page command failed: \(error)")
+            }
+        }
+    }
+
+    /// Waits for a closing or launching browser of the session, opens it when asked, and returns the
+    /// session's entry once it is running.
+    private func runningEntry(_ id: SessionID, autoOpen: Bool) async throws(ABError) -> Entry {
         while let pending = closing[id] {
             await pending.task.value
         }
@@ -249,25 +151,7 @@ public actor SessionManager {
                 details: ["session": .string(id.rawValue)]
             )
         }
-        sessions[id]?.lastUsed = clock.now
-        let directory = paths.sessionDirectory(id)
-        defer {
-            if sessions[id] != nil {
-                sessions[id]?.lastUsed = clock.now
-            }
-        }
-        let clock = self.clock
-        return try await entry.queue.enqueue { () async throws(ABError) -> T in
-            do {
-                return try await withDeadline(timeout + .seconds(2), clock: clock, what: "page command") {
-                    try await body(entry.browser, directory)
-                }
-            } catch let error as ABError {
-                throw error
-            } catch {
-                throw ABError(.internalError, "page command failed: \(error)")
-            }
-        }
+        return entry
     }
 
     public func close(_ id: SessionID) async throws(ABError) {
@@ -289,7 +173,9 @@ public actor SessionManager {
 
     /// Closes every session that was not used for `limit`. Returns the sessions it closed.
     public func closeIdle(after limit: Duration, now: ContinuousClock.Instant) async -> [SessionID] {
-        let idle = sessions.values.filter { now - $0.lastUsed >= limit }.sorted { $0.info.id.rawValue < $1.info.id.rawValue }
+        let idle = sessions.values
+            .filter { now - $0.lastUsed >= limit }
+            .sorted { $0.info.id.rawValue < $1.info.id.rawValue }
         for entry in idle {
             sessions[entry.info.id] = nil
         }
@@ -299,7 +185,11 @@ public actor SessionManager {
         return idle.map(\.info.id)
     }
 
-    private static func checkProfile(requested: ProfileName?, current: ProfileName?, session: SessionID) throws(ABError) {
+    private static func checkProfile(
+        requested: ProfileName?,
+        current: ProfileName?,
+        session: SessionID
+    ) throws(ABError) {
         guard let requested, requested != current else { return }
         throw ABError(
             .invalidArguments,
@@ -375,10 +265,10 @@ public actor SessionManager {
     private func retire(_ entry: Entry) async {
         let id = entry.info.id
         let directory = paths.sessionDirectory(id)
-        let clock = self.clock
+        let drainClock = clock
         let task = Task {
             do {
-                try await withDeadline(.seconds(2), clock: clock, what: "session queue drain") {
+                try await withDeadline(.seconds(2), clock: drainClock, what: "session queue drain") {
                     await entry.queue.finish()
                 }
             } catch {

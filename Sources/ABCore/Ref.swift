@@ -11,7 +11,7 @@ public enum Ref: Sendable, Hashable, CustomStringConvertible {
         guard bytes.count >= 3, bytes.count <= 2 + Self.maxDigits, bytes[0] == UInt8(ascii: "@"),
             bytes[2] != UInt8(ascii: "0"),
             bytes[2...].allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }),
-            let number = Int(String(decoding: bytes[2...], as: UTF8.self))
+            let number = Int(text.dropFirst(2))
         else {
             throw Self.invalid(text)
         }

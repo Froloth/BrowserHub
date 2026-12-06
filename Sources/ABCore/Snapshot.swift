@@ -31,7 +31,7 @@ public struct SnapshotNode: Sendable, Equatable, Codable {
     public var isInteractive: Bool
     /// Set by `RefTable.assign(to:)`.
     public var ref: Ref?
-    public var children: [SnapshotNode]
+    public var children: [Self]
 
     private enum CodingKeys: String, CodingKey {
         case role, name, ref, value, level, states, children
@@ -46,7 +46,7 @@ public struct SnapshotNode: Sendable, Equatable, Codable {
         key: NodeKey? = nil,
         isInteractive: Bool = false,
         ref: Ref? = nil,
-        children: [SnapshotNode] = []
+        children: [Self] = []
     ) {
         self.role = role
         self.name = name
@@ -73,7 +73,7 @@ public struct SnapshotNode: Sendable, Equatable, Codable {
         self.states = try container.decodeIfPresent([String].self, forKey: .states) ?? []
         self.key = nil
         self.isInteractive = self.ref != nil
-        self.children = try container.decodeIfPresent([SnapshotNode].self, forKey: .children) ?? []
+        self.children = try container.decodeIfPresent([Self].self, forKey: .children) ?? []
     }
 
     public func encode(to encoder: any Encoder) throws {

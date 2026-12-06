@@ -15,6 +15,9 @@ public func withDeadline<T: Sendable, C: Clock>(
         }
         defer { group.cancelAll() }
         // The group always has two tasks, so `next()` cannot return nil here.
-        return try await group.next()!
+        guard let result = try await group.next() else {
+            throw ABError(.timeout, "\(what) did not finish within \(duration)", retryable: true)
+        }
+        return result
     }
 }

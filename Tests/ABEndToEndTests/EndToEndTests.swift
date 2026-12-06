@@ -1,167 +1,7 @@
 import ABCore
 import ABProtocol
-import Dispatch
 import Foundation
 import Testing
-
-private final class BundleToken {}
-private final class DataBox: @unchecked Sendable {
-    var data = Data()
-}
-
-/// Runs the built `agent-browser` binary against a private home directory.
-struct CLI: Sendable {
-    struct Result {
-        var status: Int32
-        var stdout: String
-        var stderr: String
-
-        /// The JSON envelope printed with `--json`.
-        func envelope() throws -> CLIEnvelope {
-            try JSONCoding.decode(CLIEnvelope.self, from: Array(stdout.utf8))
-        }
-    }
-
-    let home: String
-    /// Extra environment for every command. The daemon inherits it from the command that starts it.
-    var extraEnvironment: [String: String] = [:]
-
-    /// Directory that holds the built executables: the parent of the test bundle.
-    static var productsDirectory: URL {
-        #if os(macOS)
-        Bundle(for: BundleToken.self).bundleURL.deletingLastPathComponent()
-        #else
-        Bundle.main.bundleURL
-        #endif
-    }
-
-    static var isBrowserAvailable: Bool {
-        if let override = ProcessInfo.processInfo.environment["AGENT_BROWSER_CHROME"] {
-            return FileManager.default.isExecutableFile(atPath: override)
-        }
-        return ["Google Chrome for Testing", "Google Chrome", "Chromium", "Microsoft Edge"].contains { name in
-            FileManager.default.isExecutableFile(atPath: "/Applications/\(name).app/Contents/MacOS/\(name)")
-        }
-    }
-
-    init(browser: TestBrowser? = nil) {
-        extraEnvironment = browser?.environment ?? [:]
-        home = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ab-e2e-\(UUID().uuidString.prefix(8))").path
-    }
-
-    func run(_ arguments: String...) throws -> Result {
-        try run(arguments)
-    }
-
-    func run(_ arguments: [String]) throws -> Result {
-        let process = Process()
-        process.executableURL = Self.productsDirectory.appendingPathComponent("agent-browser")
-        process.arguments = arguments
-        process.environment = buildEnvironment()
-        let stdout = Pipe()
-        let stderr = Pipe()
-        process.standardOutput = stdout
-        process.standardError = stderr
-        let exited = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in
-            exited.signal()
-        }
-        try process.run()
-        let outputBox = DataBox()
-        let errorBox = DataBox()
-        let ioGroup = DispatchGroup()
-        ioGroup.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            outputBox.data = stdout.fileHandleForReading.readDataToEndOfFile()
-            ioGroup.leave()
-        }
-        ioGroup.enter()
-        DispatchQueue.global(qos: .userInitiated).async {
-            errorBox.data = stderr.fileHandleForReading.readDataToEndOfFile()
-            ioGroup.leave()
-        }
-        if exited.wait(timeout: .now() + .seconds(60)) == .timedOut {
-            process.terminate()
-            _ = exited.wait(timeout: .now() + .seconds(5))
-            ioGroup.wait()
-            throw ABError(.timeout, "agent-browser \(arguments.joined(separator: " ")) timed out")
-        }
-        ioGroup.wait()
-        return Result(
-            status: process.terminationStatus,
-            stdout: String(decoding: outputBox.data, as: UTF8.self),
-            stderr: String(decoding: errorBox.data, as: UTF8.self))
-    }
-
-    func runAsync(_ arguments: [String]) async throws -> Result {
-        try await withCheckedThrowingContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(with: Swift.Result { try self.run(arguments) })
-            }
-        }
-    }
-
-    private func buildEnvironment() -> [String: String] {
-        var environment = ProcessInfo.processInfo.environment
-        environment["AGENT_BROWSER_HOME"] = home
-        environment["AGENT_BROWSER_SOCKET"] = nil
-        environment["AGENT_BROWSER_SESSION"] = nil
-        environment["AGENT_BROWSER_DAEMON_IDLE_SECONDS"] = nil
-        environment.merge(extraEnvironment) { _, extra in extra }
-        return environment
-    }
-
-    /// Stops the daemon and removes the home directory.
-    func cleanUp() {
-        _ = try? run("daemon", "stop")
-        try? FileManager.default.removeItem(atPath: home)
-    }
-
-    static func isAlive(pid: Int) -> Bool {
-        signal("-0", pid: pid)
-    }
-
-    /// Runs `/bin/kill`. Returns true when the signal was delivered.
-    @discardableResult
-    static func signal(_ signal: String, pid: Int) -> Bool {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/kill")
-        process.arguments = [signal, String(pid)]
-        process.standardError = FileHandle.nullDevice
-        return (try? process.run()) != nil && { process.waitUntilExit(); return process.terminationStatus == 0 }()
-    }
-
-    static func waitUntilGone(pid: Int, within limit: Duration) async -> Duration? {
-        let clock = ContinuousClock()
-        let started = clock.now
-        while clock.now - started < limit {
-            if !isAlive(pid: pid) { return clock.now - started }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return nil
-    }
-}
-
-/// The browser a test drives. The stand-in is always there; a real browser only when one is installed.
-enum TestBrowser: String, CaseIterable, CustomTestStringConvertible {
-    /// `ab-fake-browser`: answers on the DevTools pipe like a browser and needs no desktop session.
-    case fake
-    case real
-
-    static var available: [TestBrowser] {
-        CLI.isBrowserAvailable ? [.fake, .real] : [.fake]
-    }
-
-    var testDescription: String { rawValue }
-
-    var environment: [String: String] {
-        switch self {
-        case .fake: ["AGENT_BROWSER_CHROME": CLI.productsDirectory.appendingPathComponent("ab-fake-browser").path]
-        case .real: [:]
-        }
-    }
-}
 
 @Suite(.serialized)
 struct CommandLineContractTests {
@@ -230,7 +70,7 @@ struct DaemonLifecycleTests {
     @Test func anIdleDaemonExitsOnItsOwn() async throws {
         var cli = CLI()
         cli.extraEnvironment = [
-            "AGENT_BROWSER_CHROME": cli.home + "/no-such-browser", "AGENT_BROWSER_DAEMON_IDLE_SECONDS": "1",
+            "AGENT_BROWSER_CHROME": cli.home + "/no-such-browser", "AGENT_BROWSER_DAEMON_IDLE_SECONDS": "1"
         ]
         defer { cli.cleanUp() }
         // Starts the daemon without needing a browser.
@@ -399,7 +239,7 @@ struct SessionManagementTests {
         let status = try #require(try cli.run("daemon", "status", "--json").envelope().data)
         // The daemon itself stays: it has its own, longer idle time.
         #expect(status["running"] == true)
-        #expect(status["daemon"]?["sessions"] == [])
+        #expect(status["daemon"]?["sessions"] == .array([]))
         #expect(!FileManager.default.fileExists(atPath: cli.home + "/sessions/default"))
     }
 

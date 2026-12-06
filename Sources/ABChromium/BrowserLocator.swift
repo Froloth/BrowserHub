@@ -25,7 +25,7 @@ public enum BrowserLocator {
         "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
         "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
         "/Applications/Chromium.app/Contents/MacOS/Chromium",
-        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
     ]
 
     static let linuxCommandNames = ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]

@@ -1,15 +1,18 @@
 import ABCore
+import Foundation
 import Testing
 
 @Suite struct RefTests {
-    @Test(arguments: [("@e1", Ref.element(1)), ("@e12", .element(12)), ("@f2", .frame(2)), ("@e999999999", .element(999_999_999))])
+    @Test(arguments: [
+        ("@e1", Ref.element(1)), ("@e12", .element(12)), ("@f2", .frame(2)), ("@e999999999", .element(999_999_999))
+    ])
     func parsesAndPrintsTheSameText(text: String, expected: Ref) throws {
         #expect(try Ref(parsing: text) == expected)
         #expect(expected.description == text)
     }
 
     @Test(arguments: [
-        "", "@", "@e", "e1", "@e0", "@e01", "@x1", "@E1", "@e-1", "@e1 ", " @e1", "@e1a", "@e1234567890", "@e１", "@@e1",
+        "", "@", "@e", "e1", "@e0", "@e01", "@x1", "@E1", "@e-1", "@e1 ", " @e1", "@e1a", "@e1234567890", "@e１", "@@e1"
     ])
     func rejectsEverythingElse(text: String) {
         #expect(throws: ABError.self) { try Ref(parsing: text) }
@@ -23,10 +26,15 @@ import Testing
 }
 
 @Suite struct RefTableTests {
-    private static func page(_ buttons: [(name: String, backend: Int)], frame: [(name: String, backend: Int)] = []) -> RawSnapshot {
+    private static func page(
+        _ buttons: [(name: String, backend: Int)],
+        frame: [(name: String, backend: Int)] = []
+    ) -> RawSnapshot {
         let main = Raw.frame(
-            "main", buttons.map { Node("button", $0.name, backend: $0.backend) } + [Node("iframe", "Child", backend: 500)])
-        let child = Raw.frame("child", owner: Raw.key("main", 500), frame.map { Node("button", $0.name, backend: $0.backend) })
+            "main",
+            buttons.map { Node("button", $0.name, backend: $0.backend) } + [Node("iframe", "Child", backend: 500)])
+        let child = Raw.frame(
+            "child", owner: Raw.key("main", 500), frame.map { Node("button", $0.name, backend: $0.backend) })
         return RawSnapshot(main: main, childFrames: [child])
     }
 
@@ -75,7 +83,7 @@ import Testing
         _ = Raw.render(Self.page([("A", 10), ("B", 11)]), table: &table)
         table.mainFrameNavigated()
         #expect(table.generation == 2)
-        #expect(table.count == 0)
+        #expect(table.isEmpty)
         // Until a new snapshot is delivered, an old ref names nothing: it cannot hit the new page.
         do {
             _ = try table.resolve(.element(1))
@@ -107,7 +115,9 @@ import Testing
         #expect(try table.resolve(.frame(1)).name == "Child")
         // The frame's new document gets new numbers.
         var next = Self.page([("A", 10)])
-        next.childFrames = [Raw.frame("child", loader: "L2", owner: Raw.key("main", 500), [Node("button", "Inner", backend: 10)])]
+        next.childFrames = [
+            Raw.frame("child", loader: "L2", owner: Raw.key("main", 500), [Node("button", "Inner", backend: 10)])
+        ]
         #expect(
             Raw.render(next, table: &table) == """
                 - button "A" @e1
@@ -140,7 +150,7 @@ import Testing
             nodes: [
                 RawAXNode(id: "1", role: AXRole.document, childIDs: ["2", "3"]),
                 RawAXNode(id: "2", role: "button", name: "No identity"),
-                RawAXNode(id: "3", role: "button", name: "Has identity", backendNodeID: 3),
+                RawAXNode(id: "3", role: "button", name: "Has identity", backendNodeID: 3)
             ])
         #expect(
             Raw.render(RawSnapshot(main: frame)) == """
@@ -166,7 +176,7 @@ import Testing
         let lines = SnapshotRenderer.text(Self.snapshot).split(separator: "\n", omittingEmptySubsequences: false)
         #expect(lines.first == #"# snapshot gen=2 tab=t1 url=https://example.test/login?next=/a%20b%22c title="Sign in""#)
         #expect(lines[1] == #"- heading "Sign in" [level=1]"#)
-        #expect(lines.last == "")
+        #expect(lines.last?.isEmpty == true)
         #expect(lines.count == 10)
     }
 
@@ -174,21 +184,29 @@ import Testing
         let nodes = [
             SnapshotNode(
                 role: "iframe", name: "Payment", ref: .frame(1),
-                children: [SnapshotNode(role: "textbox", name: "Card", value: "42", states: ["required"], ref: .element(1))]),
+                children: [
+                    SnapshotNode(role: "textbox", name: "Card", value: "42", states: ["required"], ref: .element(1))
+                ]),
             SnapshotNode(role: "heading", name: "Done", level: 2),
-            SnapshotNode(role: "text", name: "Thanks"),
+            SnapshotNode(role: "text", name: "Thanks")
         ]
-        let snapshot = Snapshot(tab: "t1", url: "https://example.test/", title: "Pay", generation: 3, nodes: nodes)
-        let json = String(decoding: try JSONCoding.encode(SnapshotRenderer.json(snapshot)), as: UTF8.self)
-        #expect(
-            json
-                == #"{"generation":3,"nodes":[{"children":[{"name":"Card","ref":"@e1","role":"textbox","states":["required"],"value":"42"}],"name":"Payment","ref":"@f1","role":"iframe"},{"level":2,"name":"Done","role":"heading"},{"name":"Thanks","role":"text"}],"tab":"t1","title":"Pay","url":"https://example.test/"}"#
-        )
+        let paySnapshot = Snapshot(tab: "t1", url: "https://example.test/", title: "Pay", generation: 3, nodes: nodes)
+        let encoded = try JSONCoding.encode(SnapshotRenderer.json(paySnapshot))
+        let json = try #require(String(bytes: encoded, encoding: .utf8))
+        let expected = #"{"generation":3,"nodes":[{"children":[{"name":"Card","ref":"@e1","role":"textbox","#
+            + #""states":["required"],"value":"42"}],"name":"Payment","ref":"@f1","role":"iframe"},"#
+            + #"{"level":2,"name":"Done","role":"heading"},{"name":"Thanks","role":"text"}],"#
+            + #""tab":"t1","title":"Pay","url":"https://example.test/"}"#
+        #expect(json == expected)
     }
 
     @Test func theSameInputGivesTheSameBytes() {
-        #expect(SnapshotRenderer.text(Self.snapshot) == SnapshotRenderer.text(Self.snapshot))
-        #expect(SnapshotRenderer.json(Self.snapshot) == SnapshotRenderer.json(Self.snapshot))
+        let firstText = SnapshotRenderer.text(Self.snapshot)
+        let secondText = SnapshotRenderer.text(Self.snapshot)
+        #expect(firstText == secondText)
+        let firstJSON = SnapshotRenderer.json(Self.snapshot)
+        let secondJSON = SnapshotRenderer.json(Self.snapshot)
+        #expect(firstJSON == secondJSON)
     }
 
     @Test func snapshotCodableMatchesRendererJSONAndRoundTrips() throws {

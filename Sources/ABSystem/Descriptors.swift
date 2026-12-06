@@ -46,13 +46,13 @@ public final class FileLock: Sendable {
 
     /// Tries to take the lock without blocking. Returns nil when another process holds it.
     public static func tryAcquire(path: String) throws(SystemError) -> FileLock? {
-        let fd = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw .last("open(\(path))") }
-        if flock(fd, LOCK_EX | LOCK_NB) == 0 {
-            return FileLock(fd: fd)
+        let descriptor = open(path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw .last("open(\(path))") }
+        if flock(descriptor, LOCK_EX | LOCK_NB) == 0 {
+            return FileLock(fd: descriptor)
         }
         let code = errno
-        Descriptor.closeQuietly(fd)
+        Descriptor.closeQuietly(descriptor)
         if code == EWOULDBLOCK { return nil }
         throw SystemError(function: "flock", code: code)
     }

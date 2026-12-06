@@ -101,78 +101,92 @@ struct PageIntegrationTests {
         try await TestBrowser.with { browser in
             let page = try await browser.activePage()
             _ = try await page.open(try PageURL(parsing: server.url("/login")))
-            let loginSnap = try await page.snapshot(mode: .interactive)
-            let emailRef = try #require(findNode(role: "textbox", name: "Email", in: loginSnap.nodes)?.ref)
-            let pwRef = try #require(findNode(role: "textbox", name: "Password", in: loginSnap.nodes)?.ref)
-            let submitRef = try #require(findNode(role: "button", name: "Continue", in: loginSnap.nodes)?.ref)
+            try await fillAndSubmitLogin(page)
+            try await verifyDashboardEvalAndScreenshot(page, artifacts: tempArtifacts)
+            try await verifyHistoryNavigation(page)
+            try await verifyTypePressAndWait(page, server: server)
+        }
+    }
 
-            _ = try await page.fill(target: .elementRef(refNumber(emailRef)), value: "first@example.test")
-            #expect(try await page.get(property: .value, target: .elementRef(refNumber(emailRef))).value == "first@example.test")
-            _ = try await page.fill(target: .elementRef(refNumber(emailRef)), value: "")
-            #expect(try await page.get(property: .value, target: .elementRef(refNumber(emailRef))).value == "")
-            _ = try await page.fill(target: .elementRef(refNumber(emailRef)), value: "agent@example.test")
-            #expect(try await page.get(property: .value, target: .elementRef(refNumber(emailRef))).value == "agent@example.test")
-            _ = try await page.fill(target: .elementRef(refNumber(pwRef)), value: "correct-horse-battery-staple")
+    private func fillAndSubmitLogin(_ page: BrowserPage) async throws {
+        let loginSnap = try await page.snapshot(mode: .interactive)
+        let emailRef = try #require(findNode(role: "textbox", name: "Email", in: loginSnap.nodes)?.ref)
+        let pwRef = try #require(findNode(role: "textbox", name: "Password", in: loginSnap.nodes)?.ref)
+        let submitRef = try #require(findNode(role: "button", name: "Continue", in: loginSnap.nodes)?.ref)
+        let email = ActionTarget.elementRef(refNumber(emailRef))
 
-            do {
-                _ = try await page.get(property: .value, target: .elementRef(refNumber(pwRef)))
-                Issue.record("password value leaked through get")
-            } catch let error as ABError {
-                #expect(error.code == .policyBlocked)
-            }
+        _ = try await page.fill(target: email, value: "first@example.test")
+        #expect(try await page.get(property: .value, target: email).value == "first@example.test")
+        _ = try await page.fill(target: email, value: "")
+        #expect(try await page.get(property: .value, target: email).value == .string(""))
+        _ = try await page.fill(target: email, value: "agent@example.test")
+        #expect(try await page.get(property: .value, target: email).value == "agent@example.test")
+        _ = try await page.fill(target: .elementRef(refNumber(pwRef)), value: "correct-horse-battery-staple")
 
-            let loggedIn = try await page.click(target: .elementRef(refNumber(submitRef)), includeSnapshot: true)
-            #expect(loggedIn.navigated)
-            #expect(loggedIn.url.hasSuffix("/dashboard"))
+        do {
+            _ = try await page.get(property: .value, target: .elementRef(refNumber(pwRef)))
+            Issue.record("password value leaked through get")
+        } catch {
+            #expect(error.code == .policyBlocked)
+        }
 
-            let welcome = try await page.get(property: .text, target: .css("#welcome"))
-            #expect(welcome.value == "Welcome, agent@example.test")
+        let loggedIn = try await page.click(target: .elementRef(refNumber(submitRef)), includeSnapshot: true)
+        #expect(loggedIn.navigated)
+        #expect(loggedIn.url.hasSuffix("/dashboard"))
+    }
 
-            let evalResult = try await page.eval(expression: "document.title")
-            #expect(evalResult.value == "Dashboard")
+    private func verifyDashboardEvalAndScreenshot(_ page: BrowserPage, artifacts: String) async throws {
+        let welcome = try await page.get(property: .text, target: .css("#welcome"))
+        #expect(welcome.value == "Welcome, agent@example.test")
 
-            let shot = try await page.screenshot(
-                outputPath: nil, fullPage: true, inline: false, defaultDirectory: tempArtifacts)
-            let path = try #require(shot.path)
-            let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
-            #expect(Array(bytes.prefix(8)) == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let evalResult = try await page.eval(expression: "document.title")
+        #expect(evalResult.value == "Dashboard")
 
-            // History navigation: back to login, then forward to dashboard, then reload.
-            let back = try await page.back()
-            #expect(back.navigated)
-            #expect(back.url.hasSuffix("/login"))
+        let shot = try await page.screenshot(
+            outputPath: nil, fullPage: true, inline: false, defaultDirectory: artifacts)
+        let path = try #require(shot.path)
+        let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+        #expect(Array(bytes.prefix(8)) == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+    }
 
-            let forward = try await page.forward()
-            #expect(forward.navigated)
-            #expect(forward.url.hasSuffix("/dashboard"))
+    /// History navigation: back to login, then forward to dashboard, then reload.
+    private func verifyHistoryNavigation(_ page: BrowserPage) async throws {
+        let back = try await page.back()
+        #expect(back.navigated)
+        #expect(back.url.hasSuffix("/login"))
 
-            let reloaded = try await page.reload()
-            #expect(reloaded.navigated)
-            #expect(reloaded.url.hasSuffix("/dashboard"))
+        let forward = try await page.forward()
+        #expect(forward.navigated)
+        #expect(forward.url.hasSuffix("/dashboard"))
 
-            // Type, press, and wait on controls page.
-            _ = try await page.open(try PageURL(parsing: server.url("/controls.html")))
-            let typed = try await page.type(target: .css("#type-box"), text: "hello")
-            #expect(typed.domChanged)
-            #expect(try await page.get(property: .text, target: .css("#typed-log")).value == "hello")
+        let reloaded = try await page.reload()
+        #expect(reloaded.navigated)
+        #expect(reloaded.url.hasSuffix("/dashboard"))
+    }
 
-            _ = try await page.press(key: try KeyPress(parsing: "Shift+a"), target: .css("#key-log"))
-            #expect(try await page.get(property: .text, target: .css("#key-log")).value == "A+Shift")
+    /// Type, press, and wait on controls page.
+    private func verifyTypePressAndWait(_ page: BrowserPage, server: FixtureServer) async throws {
+        _ = try await page.open(try PageURL(parsing: server.url("/controls.html")))
+        let typed = try await page.type(target: .css("#type-box"), text: "hello")
+        #expect(typed.domChanged)
+        #expect(try await page.get(property: .text, target: .css("#typed-log")).value == "hello")
 
-            _ = try await page.click(target: .css("#reveal-btn"))
-            let waited = try await page.wait(
-                spec: try WaitSpec(target: .css("#delayed-msg"), state: .visible, text: "Loaded async").validated(),
-                timeout: .seconds(5))
-            #expect(waited.matched)
+        _ = try await page.press(key: try KeyPress(parsing: "Shift+a"), target: .css("#key-log"))
+        #expect(try await page.get(property: .text, target: .css("#key-log")).value == "A+Shift")
 
-            do {
-                _ = try await page.wait(
-                    spec: try WaitSpec(target: .css("#never-appears"), state: .visible).validated(),
-                    timeout: .milliseconds(150))
-                Issue.record("wait succeeded unexpectedly")
-            } catch let error as ABError {
-                #expect(error.code == .timeout)
-            }
+        _ = try await page.click(target: .css("#reveal-btn"))
+        let waited = try await page.wait(
+            spec: try WaitSpec(target: .css("#delayed-msg"), state: .visible, text: "Loaded async").validated(),
+            timeout: .seconds(5))
+        #expect(waited.matched)
+
+        do {
+            _ = try await page.wait(
+                spec: try WaitSpec(target: .css("#never-appears"), state: .visible).validated(),
+                timeout: .milliseconds(150))
+            Issue.record("wait succeeded unexpectedly")
+        } catch {
+            #expect(error.code == .timeout)
         }
     }
 
@@ -190,7 +204,11 @@ struct PageIntegrationTests {
         return nil
     }
 
-    private func findButton(named name: String, insideFrameNamed frameName: String, in nodes: [SnapshotNode]) -> SnapshotNode? {
+    private func findButton(
+        named name: String,
+        insideFrameNamed frameName: String,
+        in nodes: [SnapshotNode]
+    ) -> SnapshotNode? {
         for node in nodes {
             if node.role == AXRole.iframe, node.name == frameName {
                 return findNode(role: "button", name: name, in: node.children)

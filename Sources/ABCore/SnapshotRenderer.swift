@@ -23,7 +23,7 @@ public enum SnapshotRenderer {
             "tab": .string(snapshot.tab),
             "url": .string(snapshot.url),
             "title": .string(SnapshotText.normalized(snapshot.title)),
-            "nodes": .array(snapshot.nodes.map(json)),
+            "nodes": .array(snapshot.nodes.map(json))
         ]
     }
 

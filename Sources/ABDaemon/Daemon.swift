@@ -62,30 +62,7 @@ public enum Daemon {
     /// Returns the process exit code.
     public static func run(configuration: DaemonConfiguration, shutdown: ShutdownRequest) async -> Int32 {
         let paths = configuration.paths
-        let instanceLock: FileLock
-        do {
-            try PrivateDirectory.ensure(paths.home)
-            try PrivateDirectory.ensure(paths.runDirectory)
-            try PrivateDirectory.ensure(paths.logsDirectory)
-            try PrivateDirectory.ensure(paths.sessionsDirectory)
-            try PrivateDirectory.ensure(paths.profilesDirectory)
-            // A daemon that is shutting down still holds the lock for a moment, so wait for it briefly.
-            let clock = ContinuousClock()
-            let deadline = clock.now + .seconds(10)
-            var acquired = try FileLock.tryAcquire(path: paths.instanceLockPath)
-            while acquired == nil, clock.now < deadline {
-                try await clock.sleep(for: .milliseconds(50))
-                acquired = try FileLock.tryAcquire(path: paths.instanceLockPath)
-            }
-            guard let acquired else {
-                log("another daemon already owns \(paths.home); exiting")
-                return 1
-            }
-            instanceLock = acquired
-        } catch {
-            log("startup failed: \(error)")
-            return 1
-        }
+        guard let instanceLock = await acquireInstanceLock(paths: paths) else { return 1 }
         // The lock is held until this function returns.
         defer { withExtendedLifetime(instanceLock) {} }
 
@@ -97,34 +74,12 @@ public enum Daemon {
         let activity = Activity()
         let router = Router(configuration: configuration, sessions: sessions, shutdown: shutdown)
 
-        let server: NIOAsyncChannel<FrameChannel, Never>
-        do {
-            server = try await FramedChannels.listen(
-                group: group, unixDomainSocketPath: paths.socketPath,
-                framing: .ndjson(maxFrameLength: WireLimits.maxFrameLength))
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.socketPath)
-        } catch {
-            log("cannot listen on the socket: \(error)")
-            return 1
-        }
+        guard let server = await listen(paths: paths, group: group) else { return 1 }
         log("listening pid=\(CurrentProcess.pid) build=\(configuration.buildID)")
 
         await withTaskGroup(of: Void.self) { tasks in
             tasks.addTask {
-                do {
-                    try await server.executeThenClose { clients in
-                        try await withThrowingDiscardingTaskGroup { connections in
-                            for try await client in clients {
-                                connections.addTask {
-                                    await serve(client, router: router, activity: activity)
-                                }
-                            }
-                        }
-                    }
-                } catch is CancellationError {
-                } catch {
-                    log("accept loop ended: \(error)")
-                }
+                await acceptConnections(server, router: router, activity: activity)
             }
             tasks.addTask {
                 for await _ in shutdown.stream { return }
@@ -144,6 +99,71 @@ public enum Daemon {
         try? FileManager.default.removeItem(atPath: paths.socketPath)
         try? await group.shutdownGracefully()
         return 0
+    }
+
+    /// Creates the home directories and takes the instance lock. Returns nil, after logging why,
+    /// when startup fails or another daemon owns the home.
+    private static func acquireInstanceLock(paths: AppPaths) async -> FileLock? {
+        do {
+            try PrivateDirectory.ensure(paths.home)
+            try PrivateDirectory.ensure(paths.runDirectory)
+            try PrivateDirectory.ensure(paths.logsDirectory)
+            try PrivateDirectory.ensure(paths.sessionsDirectory)
+            try PrivateDirectory.ensure(paths.profilesDirectory)
+            // A daemon that is shutting down still holds the lock for a moment, so wait for it briefly.
+            let clock = ContinuousClock()
+            let deadline = clock.now + .seconds(10)
+            var acquired = try FileLock.tryAcquire(path: paths.instanceLockPath)
+            while acquired == nil, clock.now < deadline {
+                try await clock.sleep(for: .milliseconds(50))
+                acquired = try FileLock.tryAcquire(path: paths.instanceLockPath)
+            }
+            guard let acquired else {
+                log("another daemon already owns \(paths.home); exiting")
+                return nil
+            }
+            return acquired
+        } catch {
+            log("startup failed: \(error)")
+            return nil
+        }
+    }
+
+    private static func listen(
+        paths: AppPaths,
+        group: MultiThreadedEventLoopGroup
+    ) async -> NIOAsyncChannel<FrameChannel, Never>? {
+        do {
+            let server = try await FramedChannels.listen(
+                group: group, unixDomainSocketPath: paths.socketPath,
+                framing: .ndjson(maxFrameLength: WireLimits.maxFrameLength))
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: paths.socketPath)
+            return server
+        } catch {
+            log("cannot listen on the socket: \(error)")
+            return nil
+        }
+    }
+
+    private static func acceptConnections(
+        _ server: NIOAsyncChannel<FrameChannel, Never>,
+        router: Router,
+        activity: Activity
+    ) async {
+        do {
+            try await server.executeThenClose { clients in
+                try await withThrowingDiscardingTaskGroup { connections in
+                    for try await client in clients {
+                        connections.addTask {
+                            await serve(client, router: router, activity: activity)
+                        }
+                    }
+                }
+            }
+        } catch is CancellationError {
+        } catch {
+            log("accept loop ended: \(error)")
+        }
     }
 
     private static func serve(_ client: FrameChannel, router: Router, activity: Activity) async {
@@ -202,16 +222,16 @@ final class Activity: Sendable {
     private let state = Mutex(State())
 
     func connectionOpened() {
-        state.withLock {
-            $0.openConnections += 1
-            $0.lastActivity = ContinuousClock().now
+        state.withLock { state in
+            state.openConnections += 1
+            state.lastActivity = ContinuousClock().now
         }
     }
 
     func connectionClosed() {
-        state.withLock {
-            $0.openConnections -= 1
-            $0.lastActivity = ContinuousClock().now
+        state.withLock { state in
+            state.openConnections -= 1
+            state.lastActivity = ContinuousClock().now
         }
     }
 

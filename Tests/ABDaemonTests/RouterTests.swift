@@ -9,7 +9,8 @@ import Testing
 /// The router answers these requests without starting a browser.
 @Suite struct RouterTests {
     private static func makeRouter() throws -> Router {
-        let paths = try AppPaths.resolve(environment: ["AGENT_BROWSER_HOME": "/nonexistent/agent-browser-tests"], userHome: "/nonexistent")
+        let paths = try AppPaths.resolve(
+            environment: ["AGENT_BROWSER_HOME": "/nonexistent/agent-browser-tests"], userHome: "/nonexistent")
         return Router(
             configuration: try DaemonConfiguration(paths: paths, buildID: "test-build", environment: [:]),
             sessions: SessionManager(paths: paths, environment: [:], group: .singleton),
@@ -32,7 +33,9 @@ import Testing
         }
     }
 
-    private static let hello: JSONValue = ["protocolVersion": .number(Double(ProtocolVersion.current)), "clientBuild": "test"]
+    private static let hello: JSONValue = [
+        "protocolVersion": .number(Double(ProtocolVersion.current)), "clientBuild": "test"
+    ]
 
     @Test func theFirstRequestMustBeHello() async throws {
         let router = try Self.makeRouter()
@@ -52,11 +55,13 @@ import Testing
     @Test func aHelloOfTheWrongShapeDoesNotOpenTheConnection() async throws {
         let router = try Self.makeRouter()
         var greeted = false
-        let response = try await Self.ask(router, "hello", ["protocolVersion": "1", "clientBuild": "test"], greeted: &greeted)
+        let response = try await Self.ask(
+            router, "hello", ["protocolVersion": "1", "clientBuild": "test"], greeted: &greeted)
         #expect(Self.failure(of: response)?.code == .invalidArguments)
         #expect(!greeted)
 
-        let other = try await Self.ask(router, "hello", ["protocolVersion": 999, "clientBuild": "test"], greeted: &greeted)
+        let other = try await Self.ask(
+            router, "hello", ["protocolVersion": 999, "clientBuild": "test"], greeted: &greeted)
         #expect(Self.failure(of: other)?.code == .protocolMismatch)
         #expect(!greeted)
     }

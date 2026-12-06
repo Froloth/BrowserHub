@@ -104,7 +104,7 @@ public actor CDPConnection {
             return
         }
         switch message {
-        case .response(let id, let result):
+        case let .response(id, result):
             pending.removeValue(forKey: id)?.resume(with: result.mapError { $0 as any Error })
         case .event(let event):
             for subscriber in subscribers.values {

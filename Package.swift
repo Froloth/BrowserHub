@@ -5,7 +5,7 @@ let strict: [SwiftSetting] = [
     .treatAllWarnings(as: .error),
     .enableUpcomingFeature("ExistentialAny"),
     .enableUpcomingFeature("InternalImportsByDefault"),
-    .enableUpcomingFeature("MemberImportVisibility"),
+    .enableUpcomingFeature("MemberImportVisibility")
 ]
 
 let nioCore: Target.Dependency = .product(name: "NIOCore", package: "swift-nio")
@@ -17,11 +17,11 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .executable(name: "agent-browser", targets: ["agent-browser"]),
-        .executable(name: "agent-browserd", targets: ["agent-browserd"]),
+        .executable(name: "agent-browserd", targets: ["agent-browserd"])
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.3"),
-        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2")
     ],
     targets: [
         // Pure value types. No I/O, no NIO, no platform libc.
@@ -52,7 +52,7 @@ let package = Package(
             name: "agent-browser",
             dependencies: [
                 "ABClient", "ABCore", "ABProtocol", "ABSystem", nioPosix,
-                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+                .product(name: "ArgumentParser", package: "swift-argument-parser")
             ],
             swiftSettings: strict
         ),
@@ -81,9 +81,9 @@ let package = Package(
             name: "ABEndToEndTests",
             dependencies: [
                 "agent-browser", "agent-browserd", "ab-fake-browser", "ABCore", "ABProtocol",
-                "ABFixtureServer", nioPosix,
+                "ABFixtureServer", nioPosix
             ],
             swiftSettings: strict
-        ),
+        )
     ]
 )

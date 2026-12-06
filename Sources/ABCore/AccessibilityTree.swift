@@ -34,7 +34,7 @@ public enum AXRole {
 
     /// Roles that add no meaning. Their content moves up to the parent.
     static let transparent: Set<String> = [
-        "generic", "none", "presentation", "labeltext", "iframepresentational", "menulistpopup",
+        "generic", "none", "presentation", "labeltext", "iframepresentational", "menulistpopup"
     ]
 
     /// Roles that are dropped with everything inside them.
@@ -44,7 +44,7 @@ public enum AXRole {
     static let interactive: Set<String> = [
         "button", "checkbox", "colorwell", "combobox", "date", "disclosuretriangle", "link", "listbox", "menuitem",
         "menuitemcheckbox", "menuitemradio", "option", "radio", "searchbox", "slider", "spinbutton", "switch", "tab",
-        "textbox", "treeitem",
+        "textbox", "treeitem"
     ]
 
     /// Unnamed wrappers that are replaced by their only child.
@@ -52,12 +52,12 @@ public enum AXRole {
 
     /// Containers the interactive view keeps, named or not, when they hold something it keeps.
     static let landmarks: Set<String> = [
-        "banner", "complementary", "contentinfo", "dialog", "main", "navigation", "region", "search",
+        "banner", "complementary", "contentinfo", "dialog", "main", "navigation", "region", "search"
     ]
 
     /// Containers the interactive view keeps only when they have a name.
     static let namedGroups: Set<String> = [
-        "form", "group", "menu", "menubar", "radiogroup", "tablist", "tabpanel", "toolbar",
+        "form", "group", "menu", "menubar", "radiogroup", "tablist", "tabpanel", "toolbar"
     ]
 
     /// Messages for the user. The interactive view keeps them with their text.

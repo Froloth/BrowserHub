@@ -13,9 +13,10 @@ import Testing
     }
 
     /// The params the client really sends must pass the catalog's check.
-    @Test func paramsOfTheTypedRequestsAreAccepted() throws {
+    @Test func paramsOfTheTypedDaemonAndSessionRequestsAreAccepted() throws {
         try CommandCatalog.validate(
-            try JSONValue(encoding: HelloParams(protocolVersion: ProtocolVersion.current, clientBuild: "b")), for: .hello)
+            try JSONValue(encoding: HelloParams(protocolVersion: ProtocolVersion.current, clientBuild: "b")),
+            for: .hello)
         try CommandCatalog.validate(try JSONValue(encoding: SessionParams(session: .default)), for: .sessionOpen)
         try CommandCatalog.validate(try JSONValue(encoding: SessionParams(session: .default)), for: .sessionClose)
         for method in [RPCMethod.daemonStatus, .daemonStop, .sessionList] {
@@ -23,6 +24,9 @@ import Testing
             try CommandCatalog.validate(.null, for: method)
             try CommandCatalog.validate([:], for: method)
         }
+    }
+
+    @Test func paramsOfTheTypedPageRequestsAreAccepted() throws {
         try CommandCatalog.validate(
             try JSONValue(encoding: PageOpenParams(session: .default, url: try PageURL(parsing: "https://example.test"))),
             for: .pageOpen)
@@ -53,13 +57,17 @@ import Testing
             try JSONValue(encoding: PageScreenshotParams(session: .default, fullPage: true, inline: false)),
             for: .pageScreenshot)
         try CommandCatalog.validate(
-            try JSONValue(encoding: PageGetParams(session: .default, property: .attr, target: .elementRef(1), attribute: "href")),
+            try JSONValue(
+                encoding: PageGetParams(session: .default, property: .attr, target: .elementRef(1), attribute: "href")),
             for: .pageGet)
         for method in [RPCMethod.pageBack, .pageForward, .pageReload] {
             try CommandCatalog.validate(
                 try JSONValue(encoding: PageHistoryParams(session: .default, timeoutMs: 2000)),
                 for: method)
         }
+    }
+
+    @Test func paramsOfTheTypedTabRequestsAreAccepted() throws {
         try CommandCatalog.validate(
             try JSONValue(encoding: TabListParams(session: .default)),
             for: .tabList)
@@ -77,33 +85,51 @@ import Testing
 
     @Test func mutatingFlagsMatchCommandSemantics() {
         let nonMutating: Set<RPCMethod> = [
-            .hello, .daemonStatus, .sessionList, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet, .tabList,
+            .hello, .daemonStatus, .sessionList, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet, .tabList
         ]
         for descriptor in CommandCatalog.all {
             #expect(descriptor.isMutating == !nonMutating.contains(descriptor.method))
         }
     }
 
-    private static let wrongShapes: [(RPCMethod, JSONValue, String)] = [
-        (.sessionOpen, .null, "session.open requires the parameter session"),
-        (.sessionOpen, .object([:]), "session.open requires the parameter session"),
-        (.sessionOpen, ["session": nil], "session.open requires the parameter session"),
-        (.sessionOpen, ["session": 7], "the parameter session of session.open must be a string"),
-        (.sessionOpen, ["session": "a", "sesion": "b"], "session.open has no parameter named sesion"),
-        (.sessionOpen, .array(["default"]), "params of session.open must be an object"),
-        (.sessionList, ["session": "a"], "session.list has no parameter named session"),
-        (.hello, ["protocolVersion": "1", "clientBuild": "b"], "the parameter protocolVersion of hello must be a whole number"),
-        (.hello, ["protocolVersion": 1.5, "clientBuild": "b"], "the parameter protocolVersion of hello must be a whole number"),
-        (.hello, ["protocolVersion": 1], "hello requires the parameter clientBuild"),
-        (.pageClick, ["session": "default", "target": "@e1", "doubleClick": "yes"],
+    /// Params of the wrong shape and the message the catalog must give for them.
+    struct WrongShape: Sendable, CustomTestStringConvertible {
+        var method: RPCMethod
+        var params: JSONValue
+        var message: String
+
+        init(_ method: RPCMethod, _ params: JSONValue, _ message: String) {
+            self.method = method
+            self.params = params
+            self.message = message
+        }
+
+        var testDescription: String { "\(method.rawValue): \(message)" }
+    }
+
+    private static let wholeNumberMessage = "the parameter protocolVersion of hello must be a whole number"
+
+    private static let wrongShapes: [WrongShape] = [
+        WrongShape(.sessionOpen, .null, "session.open requires the parameter session"),
+        WrongShape(.sessionOpen, .object([:]), "session.open requires the parameter session"),
+        WrongShape(.sessionOpen, ["session": nil], "session.open requires the parameter session"),
+        WrongShape(.sessionOpen, ["session": 7], "the parameter session of session.open must be a string"),
+        WrongShape(.sessionOpen, ["session": "a", "sesion": "b"], "session.open has no parameter named sesion"),
+        WrongShape(.sessionOpen, .array(["default"]), "params of session.open must be an object"),
+        WrongShape(.sessionList, ["session": "a"], "session.list has no parameter named session"),
+        WrongShape(.hello, ["protocolVersion": "1", "clientBuild": "b"], wholeNumberMessage),
+        WrongShape(.hello, ["protocolVersion": 1.5, "clientBuild": "b"], wholeNumberMessage),
+        WrongShape(.hello, ["protocolVersion": 1], "hello requires the parameter clientBuild"),
+        WrongShape(
+            .pageClick, ["session": "default", "target": "@e1", "doubleClick": "yes"],
             "the parameter doubleClick of page.click must be a boolean"),
-        (.pageOpen, ["session": "default"], "page.open requires the parameter url"),
+        WrongShape(.pageOpen, ["session": "default"], "page.open requires the parameter url")
     ]
 
     @Test(arguments: wrongShapes)
-    func wrongShapesAreInvalidArguments(method: RPCMethod, params: JSONValue, message: String) {
-        let error = #expect(throws: ABError.self) { try CommandCatalog.validate(params, for: method) }
+    func wrongShapesAreInvalidArguments(shape: WrongShape) {
+        let error = #expect(throws: ABError.self) { try CommandCatalog.validate(shape.params, for: shape.method) }
         #expect(error?.code == .invalidArguments)
-        #expect(error?.message == message)
+        #expect(error?.message == shape.message)
     }
 }

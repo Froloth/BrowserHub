@@ -22,7 +22,7 @@ func reply(to message: JSONValue, result: JSONValue) throws {
     try output.write(contentsOf: Data(try JSONCoding.encode(JSONValue.object(response)) + [DelimitedFramer.nul]))
 }
 
-reading: while true {
+while true {
     let data = input.availableData
     if data.isEmpty { break }
     guard let frames = try? framer.append(Array(data)) else { break }

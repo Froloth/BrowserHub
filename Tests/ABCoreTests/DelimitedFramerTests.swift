@@ -1,4 +1,5 @@
 import ABCore
+import Foundation
 import Testing
 
 @Suite struct DelimitedFramerTests {
@@ -9,7 +10,7 @@ import Testing
         var framer = DelimitedFramer(delimiter: DelimitedFramer.newline, maxFrameLength: 64)
         var frames = try framer.append(Self.stream[..<cut])
         frames += try framer.append(Self.stream[cut...])
-        #expect(frames.map { String(decoding: $0, as: UTF8.self) } == ["{\"a\":1}", "", "{\"b\":[1,2]}"])
+        #expect(frames.map { String(bytes: $0, encoding: .utf8) } == ["{\"a\":1}", "", "{\"b\":[1,2]}"])
         #expect(framer.bufferedByteCount == "final".utf8.count)
     }
 

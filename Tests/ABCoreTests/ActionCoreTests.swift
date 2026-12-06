@@ -6,7 +6,7 @@ import Testing
         "about:blank",
         "http://127.0.0.1:8080/login",
         "https://example.test/a/b?q=1#top",
-        "HTTP://LOCALHOST:3000",
+        "HTTP://LOCALHOST:3000"
     ])
     func acceptsValidPageURLs(raw: String) throws {
         let parsed = try PageURL(parsing: raw)
@@ -23,7 +23,7 @@ import Testing
         "data:text/html,hi",
         "http://",
         "https://example.test/a b",
-        "https://example.test/\n",
+        "https://example.test/\n"
     ])
     func rejectsInvalidPageURLs(raw: String) {
         let error = #expect(throws: ABError.self) { try PageURL(parsing: raw) }
@@ -71,18 +71,26 @@ import Testing
     }
 
     @Test func actionPlannerEmitsDeterministicSteps() throws {
-        let steps = ActionPlanner.plan(.click(target: .elementRef(2), button: .left, doubleClick: true, expectedGeneration: 7))
+        let steps = ActionPlanner.plan(
+            .click(
+                target: .elementRef(2),
+                options: ClickOptions(button: .left, doubleClick: true),
+                expectedGeneration: 7
+            )
+        )
         #expect(
             steps == [
                 .resolve(.elementRef(2), expectedGeneration: 7),
                 .scrollIntoView,
                 .requireActionable(.clickable),
                 .mouseClick(button: .left, count: 2),
-                .settle,
+                .settle
             ]
         )
 
-        let globalPress = ActionPlanner.plan(.press(key: try KeyPress(parsing: "Escape"), target: nil, expectedGeneration: nil))
+        let globalPress = ActionPlanner.plan(
+            .press(key: try KeyPress(parsing: "Escape"), target: nil, expectedGeneration: nil)
+        )
         #expect(globalPress == [.dispatchKey(try KeyPress(parsing: "Escape")), .settle])
     }
 

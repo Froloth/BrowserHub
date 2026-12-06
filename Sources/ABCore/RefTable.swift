@@ -21,6 +21,7 @@ public struct RefTable: Sendable {
     public init() {}
 
     public var count: Int { targets.count }
+    public var isEmpty: Bool { targets.isEmpty }
 
     /// Gives every addressable node its ref, in document order. A node seen before in this generation
     /// keeps its ref; a new node gets the next number. Numbers are not reused within a generation.
@@ -64,7 +65,8 @@ public struct RefTable: Sendable {
                 hint: Self.hint, details: details)
         }
         guard let target = targets[ref] else {
-            throw ABError(.staleRef, "\(ref) does not name anything on the current page", hint: Self.hint, details: details)
+            throw ABError(
+                .staleRef, "\(ref) does not name anything on the current page", hint: Self.hint, details: details)
         }
         return target
     }

@@ -52,6 +52,14 @@ public struct SpawnRequest: Sendable {
     }
 }
 
+#if canImport(Darwin)
+private typealias SpawnFileActions = posix_spawn_file_actions_t?
+private typealias SpawnAttributes = posix_spawnattr_t?
+#else
+private typealias SpawnFileActions = posix_spawn_file_actions_t
+private typealias SpawnAttributes = posix_spawnattr_t
+#endif
+
 public enum ProcessSpawner {
     /// Lowest descriptor number used for the temporary duplicates made before spawning.
     /// It must be above every `DescriptorMapping.child` so the `dup2` actions cannot clobber each other.
@@ -77,11 +85,11 @@ public enum ProcessSpawner {
         }
 
         #if canImport(Darwin)
-        var actions: posix_spawn_file_actions_t?
-        var attributes: posix_spawnattr_t?
+        var actions: SpawnFileActions = nil
+        var attributes: SpawnAttributes = nil
         #else
-        var actions = posix_spawn_file_actions_t()
-        var attributes = posix_spawnattr_t()
+        var actions = SpawnFileActions()
+        var attributes = SpawnAttributes()
         #endif
 
         try check(posix_spawn_file_actions_init(&actions), "posix_spawn_file_actions_init")
@@ -89,6 +97,29 @@ public enum ProcessSpawner {
         try check(posix_spawnattr_init(&attributes), "posix_spawnattr_init")
         defer { posix_spawnattr_destroy(&attributes) }
 
+        try addFileActions(&actions, request: request, scratch: scratch)
+        try configureAttributes(&attributes, detachment: request.detachment)
+
+        let argv = makeCStringArray([request.executable] + request.arguments)
+        let envp = makeCStringArray(request.environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })
+        defer {
+            freeCStringArray(argv)
+            freeCStringArray(envp)
+        }
+
+        var pid: pid_t = 0
+        try check(
+            posix_spawn(&pid, request.executable, &actions, &attributes, argv, envp),
+            "posix_spawn(\(request.executable))"
+        )
+        return pid
+    }
+
+    private static func addFileActions(
+        _ actions: inout SpawnFileActions,
+        request: SpawnRequest,
+        scratch: [CInt]
+    ) throws(SystemError) {
         try check(
             posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0),
             "posix_spawn_file_actions_addopen(stdin)"
@@ -105,7 +136,12 @@ public enum ProcessSpawner {
                 "posix_spawn_file_actions_adddup2"
             )
         }
+    }
 
+    private static func configureAttributes(
+        _ attributes: inout SpawnAttributes,
+        detachment: SpawnRequest.Detachment
+    ) throws(SystemError) {
         // The child starts with default signal dispositions and an empty mask, whatever this process set up.
         var allSignals = sigset_t()
         var noSignals = sigset_t()
@@ -115,7 +151,7 @@ public enum ProcessSpawner {
         try check(posix_spawnattr_setsigmask(&attributes, &noSignals), "posix_spawnattr_setsigmask")
 
         var flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
-        switch request.detachment {
+        switch detachment {
         case .processGroup:
             flags |= POSIX_SPAWN_SETPGROUP
             try check(posix_spawnattr_setpgroup(&attributes, 0), "posix_spawnattr_setpgroup")
@@ -127,20 +163,6 @@ public enum ProcessSpawner {
         flags |= POSIX_SPAWN_CLOEXEC_DEFAULT
         #endif
         try check(posix_spawnattr_setflags(&attributes, Int16(flags)), "posix_spawnattr_setflags")
-
-        let argv = makeCStringArray([request.executable] + request.arguments)
-        let envp = makeCStringArray(request.environment.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })
-        defer {
-            freeCStringArray(argv)
-            freeCStringArray(envp)
-        }
-
-        var pid: pid_t = 0
-        try check(
-            posix_spawn(&pid, request.executable, &actions, &attributes, argv, envp),
-            "posix_spawn(\(request.executable))"
-        )
-        return pid
     }
 
     private static func check(_ code: Int32, _ function: String) throws(SystemError) {

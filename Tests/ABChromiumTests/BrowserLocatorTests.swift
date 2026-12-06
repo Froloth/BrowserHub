@@ -9,14 +9,14 @@ import Testing
     @Test func explicitPathWins() throws {
         let found = try BrowserLocator.locate(
             explicitPath: "/opt/custom/chrome", environment: [BrowserLocator.environmentKey: "/env/chrome"],
-            platform: .macOS, isExecutable: { _ in true })
+            platform: .macOS) { _ in true }
         #expect(found == BrowserExecutable(path: "/opt/custom/chrome", source: .explicit))
     }
 
     @Test func environmentBeatsSystemLocations() throws {
         let found = try BrowserLocator.locate(
             explicitPath: nil, environment: [BrowserLocator.environmentKey: "/env/chrome"],
-            platform: .macOS, isExecutable: { _ in true })
+            platform: .macOS) { _ in true }
         #expect(found == BrowserExecutable(path: "/env/chrome", source: .environment))
     }
 
@@ -35,22 +35,22 @@ import Testing
     }
 
     @Test func macOSPrefersChromeOverEdge() throws {
-        let found = try BrowserLocator.locate(
-            explicitPath: nil, environment: [:], platform: .macOS,
-            isExecutable: { $0 == Self.chrome || $0 == Self.edge })
+        let found = try BrowserLocator.locate(explicitPath: nil, environment: [:], platform: .macOS) { path in
+            path == Self.chrome || path == Self.edge
+        }
         #expect(found == BrowserExecutable(path: Self.chrome, source: .system))
     }
 
     @Test func linuxSearchesPathInNameOrder() throws {
         let found = try BrowserLocator.locate(
-            explicitPath: nil, environment: ["PATH": "/usr/local/bin:/usr/bin"], platform: .linux,
-            isExecutable: { $0 == "/usr/bin/chromium" || $0 == "/usr/bin/chromium-browser" })
+            explicitPath: nil, environment: ["PATH": "/usr/local/bin:/usr/bin"], platform: .linux
+        ) { $0 == "/usr/bin/chromium" || $0 == "/usr/bin/chromium-browser" }
         #expect(found == BrowserExecutable(path: "/usr/bin/chromium", source: .system))
     }
 
     @Test func nothingInstalledIsBrowserNotFoundWithAHint() {
         let error = #expect(throws: ABError.self) {
-            try BrowserLocator.locate(explicitPath: nil, environment: [:], platform: .macOS, isExecutable: { _ in false })
+            try BrowserLocator.locate(explicitPath: nil, environment: [:], platform: .macOS) { _ in false }
         }
         #expect(error?.code == .browserNotFound)
         #expect(error?.hint?.contains(BrowserLocator.environmentKey) == true)

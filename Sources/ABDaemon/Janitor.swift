@@ -17,9 +17,9 @@ struct BrowserRecord: Codable, Equatable {
         try? data.write(to: URL(fileURLWithPath: directory + "/" + Self.fileName), options: .atomic)
     }
 
-    static func read(fromSessionDirectory directory: String) -> BrowserRecord? {
+    static func read(fromSessionDirectory directory: String) -> Self? {
         guard let data = FileManager.default.contents(atPath: directory + "/" + fileName) else { return nil }
-        return try? JSONDecoder().decode(BrowserRecord.self, from: data)
+        return try? JSONDecoder().decode(Self.self, from: data)
     }
 }
 
@@ -35,10 +35,10 @@ enum Janitor {
         for name in names.sorted() {
             let directory = paths.sessionsDirectory + "/" + name
             if let record = BrowserRecord.read(fromSessionDirectory: directory),
-                ProcessTable.killGroup(leader: record.pid, startToken: record.startToken)
-            {
+                ProcessTable.killGroup(leader: record.pid, startToken: record.startToken) {
                 let isGone = await waitUntilGone(record, within: gracePeriod)
-                log("killed the leftover browser of session \(name), pid \(record.pid)\(isGone ? "" : "; it is still there")")
+                let suffix = isGone ? "" : "; it is still there"
+                log("killed the leftover browser of session \(name), pid \(record.pid)\(suffix)")
             }
             try? manager.removeItem(atPath: directory)
         }

@@ -35,7 +35,7 @@ struct Root: AsyncParsableCommand {
             ReloadCommand.self,
             TabCommand.self,
             SessionCommand.self,
-            DaemonCommand.self,
+            DaemonCommand.self
         ]
     )
 }
@@ -52,12 +52,15 @@ struct SessionCommand: AsyncParsableCommand {
         static let commandName = "session open"
         @OptionGroup var options: GlobalOptions
 
-        @Option(name: .long, help: "Named profile that outlives the session. Without it the profile is deleted on close.")
+        @Option(
+            name: .long,
+            help: "Named profile that outlives the session. Without it the profile is deleted on close.")
         var profile: String?
 
         func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
             let id = try options.sessionID(environment: context.environment)
-            let params = SessionOpenParams(session: id, profile: try profile.map { name throws(ABError) in try ProfileName(name) })
+            let profileName = try profile.map { name throws(ABError) in try ProfileName(name) }
+            let params = SessionOpenParams(session: id, profile: profileName)
             let result = try await context.daemon(autoStart: true) { connection throws(ABError) in
                 try await connection.call(.sessionOpen, params: params, as: SessionOpenResult.self)
             }
@@ -155,5 +158,6 @@ struct DaemonCommand: AsyncParsableCommand {
 private func describe(_ session: SessionInfo) -> String {
     let mode = session.browser.headless ? "headless" : "headed"
     let profile = session.profile.map { " profile \($0)" } ?? ""
-    return "\(session.id) \(session.state.rawValue) \(session.browser.product) pid \(session.browser.pid) \(mode)\(profile)"
+    let browser = session.browser
+    return "\(session.id) \(session.state.rawValue) \(browser.product) pid \(browser.pid) \(mode)\(profile)"
 }

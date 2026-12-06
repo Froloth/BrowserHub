@@ -29,7 +29,7 @@ public struct FixtureRequest: Sendable, Equatable {
         self.port = port
     }
 
-    public static func == (lhs: FixtureRequest, rhs: FixtureRequest) -> Bool {
+    public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.method == rhs.method && lhs.uri == rhs.uri && lhs.path == rhs.path && lhs.query == rhs.query
             && lhs.body == rhs.body && lhs.port == rhs.port
             && lhs.headers.map(\.0) == rhs.headers.map(\.0) && lhs.headers.map(\.1) == rhs.headers.map(\.1)
@@ -75,7 +75,7 @@ public struct FixtureResponse: Sendable, Equatable {
         self.body = body
     }
 
-    public static func == (lhs: FixtureResponse, rhs: FixtureResponse) -> Bool {
+    public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.status == rhs.status && lhs.contentType == rhs.contentType && lhs.body == rhs.body
             && lhs.headers.map(\.0) == rhs.headers.map(\.0) && lhs.headers.map(\.1) == rhs.headers.map(\.1)
     }
@@ -102,21 +102,21 @@ public final class FixtureServer: Sendable {
         group: MultiThreadedEventLoopGroup,
         handler: @escaping RequestRoutes = FixturePages.handle
     ) async throws -> FixtureServer {
-        let channel = try await ServerBootstrap(group: group)
+        let serverChannel = try await ServerBootstrap(group: group)
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
-            .childChannelInitializer { channel in
-                channel.eventLoop.makeCompletedFuture {
-                    try channel.pipeline.syncOperations.configureHTTPServerPipeline()
-                    try channel.pipeline.syncOperations.addHandler(FixtureHandler(handler: handler))
+            .childChannelInitializer { child in
+                child.eventLoop.makeCompletedFuture {
+                    try child.pipeline.syncOperations.configureHTTPServerPipeline()
+                    try child.pipeline.syncOperations.addHandler(FixtureHandler(handler: handler))
                 }
             }
             .bind(host: "127.0.0.1", port: 0)
             .get()
-        guard let port = channel.localAddress?.port else {
-            try await channel.close()
+        guard let boundPort = serverChannel.localAddress?.port else {
+            try await serverChannel.close()
             throw FixtureServerError.noPort
         }
-        return FixtureServer(port: port, channel: channel)
+        return FixtureServer(port: boundPort, channel: serverChannel)
     }
 
     public static func start(
@@ -154,6 +154,48 @@ final class FixtureHandler: ChannelInboundHandler {
         self.handler = handler
     }
 
+    private static func makeRequest(head: HTTPRequestHead, body: String, port: Int) -> FixtureRequest {
+        let uri = head.uri
+        let questionIndex = uri.firstIndex(of: "?")
+        let hashIndex = uri.firstIndex(of: "#")
+        let pathEnd = [questionIndex, hashIndex].compactMap(\.self).min() ?? uri.endIndex
+        let path = String(uri[..<pathEnd])
+        let query: String
+        if let questionIndex {
+            let afterQ = uri.index(after: questionIndex)
+            let queryEnd = hashIndex.map { $0 >= afterQ ? $0 : uri.endIndex } ?? uri.endIndex
+            query = String(uri[afterQ..<queryEnd])
+        } else {
+            query = ""
+        }
+        return FixtureRequest(
+            method: head.method.rawValue,
+            uri: uri,
+            path: path,
+            query: query,
+            headers: head.headers.map { ($0.name, $0.value) },
+            body: body,
+            port: port
+        )
+    }
+
+    private func send(_ response: FixtureResponse, version: HTTPVersion, context: ChannelHandlerContext) {
+        var headers = HTTPHeaders()
+        headers.add(name: "Content-Type", value: response.contentType)
+        headers.add(name: "Content-Length", value: String(response.body.utf8.count))
+        headers.add(name: "Cache-Control", value: "no-store")
+        for (name, value) in response.headers {
+            headers.add(name: name, value: value)
+        }
+        let responseHead = HTTPResponseHead(
+            version: version, status: HTTPResponseStatus(statusCode: response.status), headers: headers)
+        context.write(wrapOutboundOut(.head(responseHead)), promise: nil)
+        context.write(
+            wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(string: response.body)))),
+            promise: nil)
+        context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
+    }
+
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         switch unwrapInboundIn(data) {
         case .head(let head):
@@ -169,47 +211,12 @@ final class FixtureHandler: ChannelInboundHandler {
             requestHead = nil
             bodyBuffer = nil
 
-            let uri = head.uri
-            let questionIndex = uri.firstIndex(of: "?")
-            let hashIndex = uri.firstIndex(of: "#")
-            let pathEnd = [questionIndex, hashIndex].compactMap { $0 }.min() ?? uri.endIndex
-            let path = String(uri[..<pathEnd])
-            let query: String
-            if let questionIndex {
-                let afterQ = uri.index(after: questionIndex)
-                let queryEnd = hashIndex.map { $0 >= afterQ ? $0 : uri.endIndex } ?? uri.endIndex
-                query = String(uri[afterQ..<queryEnd])
-            } else {
-                query = ""
-            }
-            let port = context.channel.localAddress?.port ?? 0
-            let request = FixtureRequest(
-                method: head.method.rawValue,
-                uri: uri,
-                path: path,
-                query: query,
-                headers: head.headers.map { ($0.name, $0.value) },
-                body: body,
-                port: port
-            )
+            let request = Self.makeRequest(head: head, body: body, port: context.channel.localAddress?.port ?? 0)
             let response =
                 handler(request)
-                ?? FixtureResponse(status: 404, contentType: "text/plain; charset=utf-8", body: "not found: \(path)")
-
-            var headers = HTTPHeaders()
-            headers.add(name: "Content-Type", value: response.contentType)
-            headers.add(name: "Content-Length", value: String(response.body.utf8.count))
-            headers.add(name: "Cache-Control", value: "no-store")
-            for (name, value) in response.headers {
-                headers.add(name: name, value: value)
-            }
-            let responseHead = HTTPResponseHead(
-                version: head.version, status: HTTPResponseStatus(statusCode: response.status), headers: headers)
-            context.write(wrapOutboundOut(.head(responseHead)), promise: nil)
-            context.write(
-                wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(string: response.body)))),
-                promise: nil)
-            context.writeAndFlush(wrapOutboundOut(.end(nil)), promise: nil)
+                ?? FixtureResponse(
+                    status: 404, contentType: "text/plain; charset=utf-8", body: "not found: \(request.path)")
+            send(response, version: head.version, context: context)
         }
     }
 }

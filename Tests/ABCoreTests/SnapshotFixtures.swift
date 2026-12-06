@@ -9,11 +9,11 @@ struct Node {
     var isIgnored = false
     var isProtected = false
     var properties: [String: String] = [:]
-    var children: [Node] = []
+    var children: [Self] = []
 
     init(
         _ role: String, _ name: String = "", value: String? = nil, backend: Int? = nil, ignored: Bool = false,
-        protected: Bool = false, _ properties: [String: String] = [:], _ children: [Node] = []
+        protected: Bool = false, _ properties: [String: String] = [:], _ children: [Self] = []
     ) {
         self.role = role
         self.name = name
@@ -25,7 +25,7 @@ struct Node {
         self.children = children
     }
 
-    static func text(_ content: String) -> Node { Node(AXRole.text, content) }
+    static func text(_ content: String) -> Self { Self(AXRole.text, content) }
 }
 
 enum Raw {
@@ -70,7 +70,8 @@ enum Raw {
         var nodes = SnapshotNormalizer.normalize(raw, options: SnapshotOptions(mode: mode))
         table.assign(to: &nodes)
         let snapshot = Snapshot(tab: "t1", url: "about:blank", title: "", generation: table.generation, nodes: nodes)
-        return String(SnapshotRenderer.text(snapshot).split(separator: "\n", omittingEmptySubsequences: false).dropFirst().joined(separator: "\n"))
+        let lines = SnapshotRenderer.text(snapshot).split(separator: "\n", omittingEmptySubsequences: false)
+        return String(lines.dropFirst().joined(separator: "\n"))
     }
 
     static func render(_ content: [Node], mode: SnapshotMode = .full) -> String {
@@ -99,22 +100,24 @@ enum LoginPage {
                             "labeltext", "", [:],
                             [
                                 Node("checkbox", "Remember me", ["checked": "true", "focusable": "true"]),
-                                .text("Remember me"),
+                                .text("Remember me")
                             ]),
                         Node("button", "Continue", ["focusable": "true"], [.text("Continue")]),
                         Node(
                             "paragraph", "", [:],
                             [
                                 .text("Forgot your password? "),
-                                Node("link", "Reset it", ["focusable": "true"], [.text("Reset it")]),
+                                Node("link", "Reset it", ["focusable": "true"], [.text("Reset it")])
                             ]),
-                        Node("iframe", "Payment", backend: frameOwnerBackend),
+                        Node("iframe", "Payment", backend: frameOwnerBackend)
                     ])
             ])
         let payment = Raw.frame(
             "payment", owner: Raw.key("main", frameOwnerBackend),
             [
-                Node("labeltext", "", [:], [.text("Card number "), Node("textbox", "Card number", ["focusable": "true"])])
+                Node(
+                    "labeltext", "", [:],
+                    [.text("Card number "), Node("textbox", "Card number", ["focusable": "true"])])
             ])
         return RawSnapshot(main: main, childFrames: [payment])
     }

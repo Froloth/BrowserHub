@@ -6,7 +6,9 @@ public struct PageURL: Sendable, Hashable, Codable, CustomStringConvertible {
 
     public init(parsing text: String) throws(ABError) {
         guard !text.isEmpty,
-            !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control || $0.properties.isWhitespace })
+            !text.unicodeScalars.contains(where: { scalar in
+                scalar.properties.generalCategory == .control || scalar.properties.isWhitespace
+            })
         else {
             throw Self.invalid(text)
         }

@@ -61,7 +61,7 @@ extension ABCommand {
     private func printJSON(_ envelope: CLIEnvelope) {
         // Encoding a value built from Codable DTOs does not fail; an empty object keeps the contract if it ever does.
         let bytes = (try? JSONCoding.encode(envelope)) ?? Array("{}".utf8)
-        print(String(decoding: bytes, as: UTF8.self))
+        print(String(bytes: bytes, encoding: .utf8) ?? "{}")
     }
 }
 
@@ -73,20 +73,20 @@ struct CommandContext {
     var environment: [String: String]
     var client: DaemonClient
 
-    static func make() throws(ABError) -> CommandContext {
-        let environment = CurrentProcess.environment
-        let paths = try AppPaths.resolve(environment: environment, userHome: CurrentProcess.userHomeDirectory)
+    static func make() throws(ABError) -> Self {
+        let processEnvironment = CurrentProcess.environment
+        let paths = try AppPaths.resolve(environment: processEnvironment, userHome: CurrentProcess.userHomeDirectory)
         guard let executable = CurrentProcess.executablePath() else {
             throw ABError(.daemonUnreachable, "cannot determine the path of this executable")
         }
         // The daemon is always the sibling of this binary; PATH is never searched.
         let daemonExecutable = URL(fileURLWithPath: executable).deletingLastPathComponent()
             .appendingPathComponent("agent-browserd").path
-        return CommandContext(
-            environment: environment,
+        return Self(
+            environment: processEnvironment,
             client: DaemonClient(
                 configuration: DaemonClientConfiguration(
-                    paths: paths, daemonExecutable: daemonExecutable, environment: environment),
+                    paths: paths, daemonExecutable: daemonExecutable, environment: processEnvironment),
                 group: MultiThreadedEventLoopGroup(numberOfThreads: 1)
             )
         )

@@ -51,13 +51,13 @@ private struct Builder {
     private var emittedDocuments: Set<FrameDocument> = []
 
     init(raw: RawSnapshot) {
-        var framesByOwner: [NodeKey: RawFrame] = [:]
+        var owned: [NodeKey: RawFrame] = [:]
         for frame in raw.childFrames {
-            if let owner = frame.owner, framesByOwner[owner] == nil {
-                framesByOwner[owner] = frame
+            if let owner = frame.owner, owned[owner] == nil {
+                owned[owner] = frame
             }
         }
-        self.framesByOwner = framesByOwner
+        self.framesByOwner = owned
     }
 
     mutating func content(of frame: RawFrame) -> [SnapshotNode] {
@@ -156,24 +156,21 @@ private struct Builder {
             states.append("password")
             if !(node.value ?? "").isEmpty { states.append("filled") }
         }
-        switch properties["checked"] {
-        case "true": states.append("checked")
-        case "mixed": states.append("mixed")
-        default: break
-        }
-        if properties["pressed"] == "true" { states.append("pressed") }
-        if properties["selected"] == "true" { states.append("selected") }
-        switch properties["expanded"] {
-        case "true": states.append("expanded")
-        case "false": states.append("collapsed")
-        default: break
-        }
-        if properties["disabled"] == "true" { states.append("disabled") }
-        if properties["readonly"] == "true" { states.append("readonly") }
-        if properties["required"] == "true" { states.append("required") }
+        if let checked = checkedStates[properties["checked"] ?? ""] { states.append(checked) }
+        states += flagStates(properties, flags: ["pressed", "selected"])
+        if let expanded = expandedStates[properties["expanded"] ?? ""] { states.append(expanded) }
+        states += flagStates(properties, flags: ["disabled", "readonly", "required"])
         if let invalid = properties["invalid"], invalid != "false" { states.append("invalid") }
-        if properties["focused"] == "true" { states.append("focused") }
+        states += flagStates(properties, flags: ["focused"])
         return states
+    }
+
+    private static let checkedStates = ["true": "checked", "mixed": "mixed"]
+    private static let expandedStates = ["true": "expanded", "false": "collapsed"]
+
+    /// Each flag whose property is exactly `true`, named as the property, in the given order.
+    private static func flagStates(_ properties: [String: String], flags: [String]) -> [String] {
+        flags.filter { properties[$0] == "true" }
     }
 
     /// Removes text that only repeats a name or textbox value the caller already sees.
@@ -185,8 +182,7 @@ private struct Builder {
         if !nodes.isEmpty, nodes.allSatisfy(\.isText) {
             let joined = SnapshotText.withoutSpaces(nodes.map(\.name).joined())
             if (!parentName.isEmpty && joined == SnapshotText.withoutSpaces(parentName))
-                || (!parentValue.isEmpty && joined == SnapshotText.withoutSpaces(parentValue))
-            {
+                || (!parentValue.isEmpty && joined == SnapshotText.withoutSpaces(parentValue)) {
                 return []
             }
         }

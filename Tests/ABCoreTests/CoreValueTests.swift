@@ -1,10 +1,11 @@
 import ABCore
+import Foundation
 import Testing
 
 @Suite struct JSONValueTests {
     @Test func roundTripKeepsStructure() throws {
         let value: JSONValue = [
-            "id": 7, "ok": true, "name": "x", "nothing": nil, "ratio": .number(0.5), "list": [1, "two", [3]],
+            "id": 7, "ok": true, "name": "x", "nothing": nil, "ratio": .number(0.5), "list": [1, "two", [3]]
         ]
         let decoded = try JSONCoding.decode(JSONValue.self, from: JSONCoding.encode(value))
         #expect(decoded == value)
@@ -12,7 +13,7 @@ import Testing
 
     @Test func encodingIsDeterministic() throws {
         let value: JSONValue = ["b": 1, "a": ["z": 2.0, "y": "http://example.test/path"]]
-        let text = String(decoding: try JSONCoding.encode(value), as: UTF8.self)
+        let text = try #require(String(bytes: try JSONCoding.encode(value), encoding: .utf8))
         #expect(text == #"{"a":{"y":"http://example.test/path","z":2},"b":1}"#)
     }
 
@@ -40,13 +41,13 @@ import Testing
         .sessionNotFound: 8, .profileInUse: 8,
         .browserCrashed: 9, .browserNotFound: 9, .engineError: 9,
         .daemonUnreachable: 10, .protocolMismatch: 10,
-        .interrupted: 130,
+        .interrupted: 130
     ]
 
     @Test("every error code maps to its published exit code", arguments: ErrorCode.allCases)
     func exitCode(code: ErrorCode) throws {
-        let expected = try #require(Self.expected[code], "no published exit code for \(code.rawValue)")
-        #expect(code.exitCode.rawValue == expected)
+        let published = try #require(Self.expected[code], "no published exit code for \(code.rawValue)")
+        #expect(code.exitCode.rawValue == published)
     }
 
     @Test func rawValuesAreSnakeCase() {

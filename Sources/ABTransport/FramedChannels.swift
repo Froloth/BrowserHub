@@ -16,13 +16,13 @@ public struct Framing: Sendable, Equatable {
     }
 
     /// One JSON document per line.
-    public static func ndjson(maxFrameLength: Int) -> Framing {
-        Framing(delimiter: DelimitedFramer.newline, maxFrameLength: maxFrameLength)
+    public static func ndjson(maxFrameLength: Int) -> Self {
+        Self(delimiter: DelimitedFramer.newline, maxFrameLength: maxFrameLength)
     }
 
     /// Chrome's `--remote-debugging-pipe` format: JSON documents separated by NUL.
     /// The limit is generous because screenshots and response bodies arrive base64-encoded in one message.
-    public static let cdpPipe = Framing(delimiter: DelimitedFramer.nul, maxFrameLength: 256 * 1024 * 1024)
+    public static let cdpPipe = Self(delimiter: DelimitedFramer.nul, maxFrameLength: 256 * 1024 * 1024)
 }
 
 /// Adapts the pure `DelimitedFramer` to a NIO pipeline. It contains no protocol logic.

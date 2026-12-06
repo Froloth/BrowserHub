@@ -7,15 +7,12 @@ public enum FixturePages {
     }
 
     public static func handle(_ request: FixtureRequest) -> FixtureResponse? {
+        if request.method == "GET", let body = staticPages[request.path] {
+            return FixtureResponse(body: body)
+        }
         switch (request.method, request.path) {
-        case ("GET", "/shadow.html"):
-            return FixtureResponse(body: shadow)
-        case ("GET", "/inner.html"):
-            return FixtureResponse(body: inner)
         case ("GET", "/frames.html"):
             return FixtureResponse(body: frames(port: request.port))
-        case ("GET", "/payment-frame.html"):
-            return FixtureResponse(body: paymentFrame)
         case ("GET", "/login"):
             let hasError = queryParameters(request.query)["error"] == "1"
             return FixtureResponse(body: login(port: request.port, hasError: hasError))
@@ -31,24 +28,26 @@ public enum FixturePages {
                 status: 303,
                 headers: [
                     ("Set-Cookie", "ab_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"),
-                    ("Location", "/login"),
+                    ("Location", "/login")
                 ],
                 body: ""
             )
-        case ("GET", "/reset"):
-            return FixtureResponse(body: reset)
-        case ("GET", "/controls.html"):
-            return FixtureResponse(body: controls)
-        case ("GET", "/spa.html"):
-            return FixtureResponse(body: spa)
-        case ("GET", "/tabs.html"):
-            return FixtureResponse(body: tabs)
-        case ("GET", "/popup.html"):
-            return FixtureResponse(body: popup)
         default:
             return nil
         }
     }
+
+    /// GET pages whose body depends on nothing in the request.
+    private static let staticPages: [String: String] = [
+        "/shadow.html": shadow,
+        "/inner.html": inner,
+        "/payment-frame.html": paymentFrame,
+        "/reset": reset,
+        "/controls.html": controls,
+        "/spa.html": spa,
+        "/tabs.html": tabs,
+        "/popup.html": popup
+    ]
 
     private static func handleLoginPost(_ request: FixtureRequest) -> FixtureResponse {
         let fields = queryParameters(request.body)
@@ -58,7 +57,7 @@ public enum FixturePages {
                 status: 303,
                 headers: [
                     ("Set-Cookie", "ab_session=signed-in; Path=/; HttpOnly; SameSite=Lax\(maxAge)"),
-                    ("Location", "/dashboard"),
+                    ("Location", "/dashboard")
                 ],
                 body: ""
             )
@@ -193,18 +192,22 @@ public enum FixturePages {
         <head><meta charset="utf-8"><title>Controls</title></head>
         <body>
           <h1>Controls</h1>
-          <select aria-label="Country"><option value="kr" selected>Korea</option><option value="us">USA</option></select>
+          <select aria-label="Country"><option value="kr" selected>Korea</option>\
+        <option value="us">USA</option></select>
           <input type="date" aria-label="Birthday" value="2026-12-06">
           <input type="color" aria-label="Accent" value="#ff0000">
           <textarea aria-label="Notes">line1</textarea>
           <details><summary>More</summary><p>Details body</p></details>
           <button id="disabled-btn" disabled>Unavailable</button>
-          <button id="reveal-btn" onclick="setTimeout(() => { const p = document.createElement('p'); p.id='delayed-msg'; p.textContent='Loaded async'; document.body.appendChild(p); }, 150)">Reveal</button>
-          <input id="type-box" aria-label="Type box" oninput="document.getElementById('typed-log').textContent = this.value">
+          <button id="reveal-btn" onclick="setTimeout(() => { const p = document.createElement('p'); \
+        p.id='delayed-msg'; p.textContent='Loaded async'; document.body.appendChild(p); }, 150)">Reveal</button>
+          <input id="type-box" aria-label="Type box" \
+        oninput="document.getElementById('typed-log').textContent = this.value">
           <div id="typed-log"></div>
           <input id="pw-empty" type="password" aria-label="Empty secret">
           <input id="pw-filled" type="password" aria-label="Filled secret" value="topsecret">
-          <div id="key-log" tabindex="0" onkeydown="this.textContent = event.key + (event.shiftKey ? '+Shift' : '')">Key target</div>
+          <div id="key-log" tabindex="0" \
+        onkeydown="this.textContent = event.key + (event.shiftKey ? '+Shift' : '')">Key target</div>
         </body>
         </html>
         """
@@ -215,7 +218,8 @@ public enum FixturePages {
         <head><meta charset="utf-8"><title>SPA</title></head>
         <body>
           <h1>SPA Home</h1>
-          <button id="push-btn" onclick="history.pushState({step: 2}, '', '/spa.html?step=2'); document.getElementById('status').textContent='Step 2';">Push step</button>
+          <button id="push-btn" onclick="history.pushState({step: 2}, '', '/spa.html?step=2'); \
+        document.getElementById('status').textContent='Step 2';">Push step</button>
           <div id="status">Step 1</div>
           <a id="next-link" href="/inner.html">Next page</a>
         </body>

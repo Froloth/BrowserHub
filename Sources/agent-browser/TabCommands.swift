@@ -17,7 +17,9 @@ struct TabCommand: AsyncParsableCommand {
 
         func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
             let session = try options.sessionID(environment: context.environment)
-            let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
+            let result = try await CLIValidation.withExistingSession(
+                session, in: context
+            ) { connection throws(ABError) in
                 try await connection.call(.tabList, params: TabListParams(session: session), as: TabListResult.self)
             }
             let text = result.tabs.map(Self.describe).joined(separator: "\n")
@@ -47,7 +49,9 @@ struct TabCommand: AsyncParsableCommand {
             let session = try options.sessionID(environment: context.environment)
             let parsedURL = try url.map { raw throws(ABError) in try PageURL(parsing: raw) }
             let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
-            let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
+            let result = try await CLIValidation.withExistingSession(
+                session, in: context
+            ) { connection throws(ABError) in
                 try await connection.call(
                     .tabNew,
                     params: TabNewParams(session: session, url: parsedURL, timeoutMs: validatedTimeout),
@@ -55,7 +59,8 @@ struct TabCommand: AsyncParsableCommand {
                 )
             }
             let title = result.tab.title.isEmpty ? "" : " \"\(result.tab.title)\""
-            return try CommandOutput(result, text: "opened \(result.tab.id) gen=\(result.generation) \(result.tab.url)\(title)")
+            let text = "opened \(result.tab.id) gen=\(result.generation) \(result.tab.url)\(title)"
+            return try CommandOutput(result, text: text)
         }
     }
 
@@ -70,7 +75,9 @@ struct TabCommand: AsyncParsableCommand {
         func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
             let session = try options.sessionID(environment: context.environment)
             let parsedTab = try TabID(parsing: tab)
-            let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
+            let result = try await CLIValidation.withExistingSession(
+                session, in: context
+            ) { connection throws(ABError) in
                 try await connection.call(
                     .tabSwitch,
                     params: TabSwitchParams(session: session, tab: parsedTab),
@@ -93,7 +100,9 @@ struct TabCommand: AsyncParsableCommand {
         func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
             let session = try options.sessionID(environment: context.environment)
             let parsedTab = try CLIValidation.tabID(tab)
-            let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
+            let result = try await CLIValidation.withExistingSession(
+                session, in: context
+            ) { connection throws(ABError) in
                 try await connection.call(
                     .tabClose,
                     params: TabCloseParams(session: session, tab: parsedTab),

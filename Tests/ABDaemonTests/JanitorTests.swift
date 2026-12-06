@@ -17,7 +17,8 @@ import Testing
     }
 
     private static func makeHome() throws -> AppPaths {
-        let home = FileManager.default.temporaryDirectory.appendingPathComponent("ab-janitor-\(UUID().uuidString.prefix(8))").path
+        let home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ab-janitor-\(UUID().uuidString.prefix(8))").path
         let paths = try AppPaths.resolve(environment: ["AGENT_BROWSER_HOME": home], userHome: "/nonexistent")
         try FileManager.default.createDirectory(atPath: paths.sessionsDirectory, withIntermediateDirectories: true)
         return paths
@@ -48,10 +49,12 @@ import Testing
         let bystanderToken = try #require(ProcessTable.startToken(of: bystander.pid))
 
         try Self.makeSession(
-            "leftover", in: paths, record: BrowserRecord(pid: leftover.pid, startToken: leftoverToken, userDataDirectory: "x"))
+            "leftover", in: paths,
+            record: BrowserRecord(pid: leftover.pid, startToken: leftoverToken, userDataDirectory: "x"))
         // The pid of a live process, but the record is about an earlier process with that pid.
         try Self.makeSession(
-            "recycled", in: paths, record: BrowserRecord(pid: bystander.pid, startToken: bystanderToken &+ 1, userDataDirectory: "x"))
+            "recycled", in: paths,
+            record: BrowserRecord(pid: bystander.pid, startToken: bystanderToken &+ 1, userDataDirectory: "x"))
         try Self.makeSession("no-record", in: paths, record: nil)
         try Self.makeSession("garbage", in: paths, record: nil)
         try Data("not json".utf8).write(to: URL(fileURLWithPath: paths.sessionsDirectory + "/garbage/browser.json"))
@@ -66,14 +69,16 @@ import Testing
     }
 
     @Test func aHomeWithoutSessionsIsFine() async throws {
-        let paths = try AppPaths.resolve(environment: ["AGENT_BROWSER_HOME": "/nonexistent/agent-browser-tests"], userHome: "/nonexistent")
+        let paths = try AppPaths.resolve(
+            environment: ["AGENT_BROWSER_HOME": "/nonexistent/agent-browser-tests"], userHome: "/nonexistent")
         await Janitor.sweep(paths: paths) { _ in Issue.record("nothing to report") }
     }
 }
 
 @Suite struct DaemonConfigurationTests {
     private static func configuration(_ environment: [String: String]) throws -> DaemonConfiguration {
-        let paths = try AppPaths.resolve(environment: ["AGENT_BROWSER_HOME": "/nonexistent/agent-browser-tests"], userHome: "/nonexistent")
+        let paths = try AppPaths.resolve(
+            environment: ["AGENT_BROWSER_HOME": "/nonexistent/agent-browser-tests"], userHome: "/nonexistent")
         return try DaemonConfiguration(paths: paths, buildID: "test", environment: environment)
     }
 
@@ -81,7 +86,9 @@ import Testing
         let defaults = try Self.configuration([:])
         #expect(defaults.idleExitAfter == .seconds(300))
         #expect(defaults.sessionIdleAfter == .seconds(1800))
-        let custom = try Self.configuration(["AGENT_BROWSER_DAEMON_IDLE_SECONDS": "7", "AGENT_BROWSER_SESSION_IDLE_SECONDS": "86400"])
+        let custom = try Self.configuration([
+            "AGENT_BROWSER_DAEMON_IDLE_SECONDS": "7", "AGENT_BROWSER_SESSION_IDLE_SECONDS": "86400"
+        ])
         #expect(custom.idleExitAfter == .seconds(7))
         #expect(custom.sessionIdleAfter == .seconds(86400))
     }

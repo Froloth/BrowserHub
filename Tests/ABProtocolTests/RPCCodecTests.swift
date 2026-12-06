@@ -1,5 +1,6 @@
 import ABCore
 import ABProtocol
+import Foundation
 import Testing
 
 @Suite struct RPCCodecTests {
@@ -7,14 +8,14 @@ import Testing
         let request = RPCRequest(
             id: 2, method: RPCMethod.sessionOpen.rawValue,
             params: try JSONValue(encoding: SessionParams(session: .default)))
-        let text = String(decoding: try RPCCodec.encode(request), as: UTF8.self)
+        let text = try #require(String(bytes: try RPCCodec.encode(request), encoding: .utf8))
         #expect(text == #"{"id":2,"jsonrpc":"2.0","method":"session.open","params":{"session":"default"}}"#)
         #expect(try RPCCodec.decodeRequest(Array(text.utf8)) == request)
     }
 
     @Test func successResponseRoundTrip() throws {
         let response = RPCResponse(id: 2, result: ["ok": true])
-        let text = String(decoding: try RPCCodec.encode(response), as: UTF8.self)
+        let text = try #require(String(bytes: try RPCCodec.encode(response), encoding: .utf8))
         #expect(text == #"{"id":2,"jsonrpc":"2.0","result":{"ok":true}}"#)
         #expect(try RPCCodec.decodeResponse(Array(text.utf8)).get() == ["ok": true])
     }
@@ -42,13 +43,12 @@ import Testing
     @Test func envelopeShape() throws {
         let ok = CLIEnvelope(command: "daemon status", data: ["running": false])
         #expect(
-            String(decoding: try JSONCoding.encode(ok), as: UTF8.self)
+            String(bytes: try JSONCoding.encode(ok), encoding: .utf8)
                 == #"{"command":"daemon status","data":{"running":false},"ok":true,"v":1}"#)
         let failed = CLIEnvelope(command: "session close", error: ABError(.sessionNotFound, "no session named x"))
-        #expect(
-            String(decoding: try JSONCoding.encode(failed), as: UTF8.self)
-                == #"{"command":"session close","error":{"code":"session_not_found","message":"no session named x","retryable":false},"ok":false,"v":1}"#
-        )
+        let failedJSON = #"{"command":"session close","error":{"code":"session_not_found","#
+            + #""message":"no session named x","retryable":false},"ok":false,"v":1}"#
+        #expect(String(bytes: try JSONCoding.encode(failed), encoding: .utf8) == failedJSON)
     }
 
     @Test func methodNamesAreUnique() {

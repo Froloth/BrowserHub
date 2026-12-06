@@ -33,7 +33,7 @@ public final class DaemonConnection {
     private let outbound: NIOAsyncChannelOutboundWriter<[UInt8]>
     private var nextID = 1
 
-    fileprivate init(
+    init(
         hello: HelloResult,
         inbound: NIOAsyncChannelInboundStream<[UInt8]>.AsyncIterator,
         outbound: NIOAsyncChannelOutboundWriter<[UInt8]>
@@ -79,7 +79,21 @@ public final class DaemonConnection {
         }
     }
 
-    fileprivate static func roundTrip(
+    /// Sends hello as the first request of a new connection and returns the daemon's answer.
+    /// Failures other than `ABError` are left for the caller to classify.
+    static func greet(
+        inbound: inout NIOAsyncChannelInboundStream<[UInt8]>.AsyncIterator,
+        outbound: NIOAsyncChannelOutboundWriter<[UInt8]>
+    ) async throws -> HelloResult {
+        let params = try JSONValue(
+            encoding: HelloParams(protocolVersion: ProtocolVersion.current, clientBuild: BuildIdentity.version))
+        let value = try await roundTrip(
+            RPCRequest(id: 1, method: RPCMethod.hello.rawValue, params: params),
+            inbound: &inbound, outbound: outbound)
+        return try value.decode(HelloResult.self)
+    }
+
+    static func roundTrip(
         _ request: RPCRequest,
         inbound: inout NIOAsyncChannelInboundStream<[UInt8]>.AsyncIterator,
         outbound: NIOAsyncChannelOutboundWriter<[UInt8]>
@@ -131,14 +145,7 @@ public struct DaemonClient: Sendable {
             do {
                 outcome = try await channel.executeThenClose { inbound, outbound -> Outcome<Result> in
                     var iterator = inbound.makeAsyncIterator()
-                    let hello = try await DaemonConnection.roundTrip(
-                        RPCRequest(
-                            id: 1, method: RPCMethod.hello.rawValue,
-                            params: try JSONValue(
-                                encoding: HelloParams(
-                                    protocolVersion: ProtocolVersion.current, clientBuild: BuildIdentity.version))),
-                        inbound: &iterator, outbound: outbound
-                    ).decode(HelloResult.self)
+                    let hello = try await DaemonConnection.greet(inbound: &iterator, outbound: outbound)
                     let connection = DaemonConnection(hello: hello, inbound: iterator, outbound: outbound)
                     if autoStart, hello.daemonBuild != expectedBuild {
                         guard hello.sessionCount == 0, !replacedStaleDaemon else {
@@ -178,11 +185,43 @@ public struct DaemonClient: Sendable {
             framing: .ndjson(maxFrameLength: WireLimits.maxFrameLength))
     }
 
+    private enum StartLockOutcome {
+        case acquired(FileLock)
+        case connected(FrameChannel)
+    }
+
     private func connect(autoStart: Bool) async throws(ABError) -> FrameChannel? {
         if let channel = await tryConnect() { return channel }
         guard autoStart else { return nil }
 
         let deadline = clock.now + configuration.startTimeout
+        try ensureHomeDirectories()
+
+        let startLock: FileLock
+        switch try await acquireStartLock(until: deadline) {
+        case .connected(let channel):
+            return channel
+        case .acquired(let lock):
+            startLock = lock
+        }
+        defer { withExtendedLifetime(startLock) {} }
+
+        if let channel = await tryConnect() { return channel }
+        let daemon = try spawnDaemon()
+        while true {
+            if let channel = await tryConnect() { return channel }
+            if let status = daemon.exitStatus {
+                // Our daemon is gone. A daemon started by someone else may still answer.
+                if let channel = await tryConnect() { return channel }
+                throw ABError(
+                    .daemonUnreachable, "the daemon exited during startup (\(status))",
+                    hint: "see \(configuration.paths.daemonLogPath)")
+            }
+            try await pause(until: deadline)
+        }
+    }
+
+    private func ensureHomeDirectories() throws(ABError) {
         do {
             try PrivateDirectory.ensure(configuration.paths.home)
             try PrivateDirectory.ensure(configuration.paths.runDirectory)
@@ -190,26 +229,26 @@ public struct DaemonClient: Sendable {
         } catch {
             throw ABError(.daemonUnreachable, "cannot create \(configuration.paths.home): \(error)")
         }
+    }
 
-        // Only one client starts the daemon; the others wait for its socket.
-        var startLock: FileLock?
-        while startLock == nil {
+    /// Only one client starts the daemon; the others wait for its socket.
+    private func acquireStartLock(until deadline: ContinuousClock.Instant) async throws(ABError) -> StartLockOutcome {
+        while true {
+            let startLock: FileLock?
             do {
                 startLock = try FileLock.tryAcquire(path: configuration.paths.startLockPath)
             } catch {
                 throw ABError(.daemonUnreachable, "cannot take the daemon start lock: \(error.description)")
             }
-            if startLock == nil {
-                if let channel = await tryConnect() { return channel }
-                try await pause(until: deadline)
-            }
+            if let startLock { return .acquired(startLock) }
+            if let channel = await tryConnect() { return .connected(channel) }
+            try await pause(until: deadline)
         }
-        defer { withExtendedLifetime(startLock) {} }
+    }
 
-        if let channel = await tryConnect() { return channel }
-        let daemon: ChildProcess
+    private func spawnDaemon() throws(ABError) -> ChildProcess {
         do {
-            daemon = ChildProcess(
+            return ChildProcess(
                 pid: try ProcessSpawner.spawn(
                     SpawnRequest(
                         executable: configuration.daemonExecutable,
@@ -222,17 +261,6 @@ public struct DaemonClient: Sendable {
             throw ABError(
                 .daemonUnreachable, "cannot start the daemon: \(error.description)",
                 hint: "expected the daemon binary at \(configuration.daemonExecutable)")
-        }
-        while true {
-            if let channel = await tryConnect() { return channel }
-            if let status = daemon.exitStatus {
-                // Our daemon is gone. A daemon started by someone else may still answer.
-                if let channel = await tryConnect() { return channel }
-                throw ABError(
-                    .daemonUnreachable, "the daemon exited during startup (\(status))",
-                    hint: "see \(configuration.paths.daemonLogPath)")
-            }
-            try await pause(until: deadline)
         }
     }
 

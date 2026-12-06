@@ -1,6 +1,6 @@
 /// A validated handle for one browser tab in a session: `t1`, `t2`, ...
 public struct TabID: Sendable, Hashable, Codable, CustomStringConvertible, Comparable {
-    public static let first = TabID(unchecked: 1)
+    public static let first = Self(unchecked: 1)
     static let maxDigits = 9
 
     public let number: Int
@@ -23,7 +23,7 @@ public struct TabID: Sendable, Hashable, Codable, CustomStringConvertible, Compa
             bytes[0] == UInt8(ascii: "t"),
             bytes[1] != UInt8(ascii: "0"),
             bytes[1...].allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }),
-            let parsed = Int(String(decoding: bytes[1...], as: UTF8.self))
+            let parsed = Int(text.dropFirst())
         else {
             throw Self.invalid(text)
         }
@@ -43,7 +43,7 @@ public struct TabID: Sendable, Hashable, Codable, CustomStringConvertible, Compa
         try container.encode(rawValue)
     }
 
-    public static func < (lhs: TabID, rhs: TabID) -> Bool {
+    public static func < (lhs: Self, rhs: Self) -> Bool {
         lhs.number < rhs.number
     }
 

@@ -16,8 +16,18 @@ public enum ActionStep: Sendable, Equatable {
     case settle
 }
 
+public struct ClickOptions: Sendable, Equatable {
+    public var button: MouseButton
+    public var doubleClick: Bool
+
+    public init(button: MouseButton = .left, doubleClick: Bool = false) {
+        self.button = button
+        self.doubleClick = doubleClick
+    }
+}
+
 public enum ActionCommand: Sendable, Equatable {
-    case click(target: ActionTarget, button: MouseButton, doubleClick: Bool, expectedGeneration: Int?)
+    case click(target: ActionTarget, options: ClickOptions, expectedGeneration: Int?)
     case fill(target: ActionTarget, value: String, expectedGeneration: Int?)
     case type(target: ActionTarget, text: String, expectedGeneration: Int?)
     case press(key: KeyPress, target: ActionTarget?, expectedGeneration: Int?)
@@ -26,43 +36,43 @@ public enum ActionCommand: Sendable, Equatable {
 public enum ActionPlanner {
     public static func plan(_ command: ActionCommand) -> [ActionStep] {
         switch command {
-        case .click(let target, let button, let doubleClick, let expectedGeneration):
+        case let .click(target, options, expectedGeneration):
             [
                 .resolve(target, expectedGeneration: expectedGeneration),
                 .scrollIntoView,
                 .requireActionable(.clickable),
-                .mouseClick(button: button, count: doubleClick ? 2 : 1),
-                .settle,
+                .mouseClick(button: options.button, count: options.doubleClick ? 2 : 1),
+                .settle
             ]
-        case .fill(let target, let value, let expectedGeneration):
+        case let .fill(target, value, expectedGeneration):
             [
                 .resolve(target, expectedGeneration: expectedGeneration),
                 .scrollIntoView,
                 .requireActionable(.editable),
                 .clearAndFill(value),
-                .settle,
+                .settle
             ]
-        case .type(let target, let text, let expectedGeneration):
+        case let .type(target, text, expectedGeneration):
             [
                 .resolve(target, expectedGeneration: expectedGeneration),
                 .scrollIntoView,
                 .requireActionable(.focusable),
                 .typeText(text),
-                .settle,
+                .settle
             ]
-        case .press(let key, let target, let expectedGeneration):
+        case let .press(key, target, expectedGeneration):
             if let target {
                 [
                     .resolve(target, expectedGeneration: expectedGeneration),
                     .scrollIntoView,
                     .requireActionable(.focusable),
                     .dispatchKey(key),
-                    .settle,
+                    .settle
                 ]
             } else {
                 [
                     .dispatchKey(key),
-                    .settle,
+                    .settle
                 ]
             }
         }
@@ -101,7 +111,7 @@ public struct WaitSpec: Sendable, Equatable, Codable {
     }
 
     @discardableResult
-    public func validated() throws(ABError) -> WaitSpec {
+    public func validated() throws(ABError) -> Self {
         let hasCondition =
             target != nil || text != nil || urlSubstring != nil || loadComplete || predicateJS != nil
         guard hasCondition else {
@@ -130,16 +140,12 @@ public enum PageProperty: String, Sendable, Codable, CaseIterable {
             if target != nil {
                 throw ABError(.invalidArguments, "getting \(rawValue) does not take a target")
             }
-            if attribute != nil {
-                throw ABError(.invalidArguments, "getting \(rawValue) does not take an attribute")
-            }
+            try rejectAttribute(attribute)
         case .text, .value, .html:
             if target == nil {
                 throw ABError(.invalidArguments, "getting \(rawValue) requires a target")
             }
-            if attribute != nil {
-                throw ABError(.invalidArguments, "getting \(rawValue) does not take an attribute")
-            }
+            try rejectAttribute(attribute)
         case .attr:
             if target == nil {
                 throw ABError(.invalidArguments, "getting attr requires a target")
@@ -148,19 +154,27 @@ public enum PageProperty: String, Sendable, Codable, CaseIterable {
                 throw ABError(.invalidArguments, "getting attr requires an attribute name")
             }
         case .count:
-            guard let target else {
-                throw ABError(.invalidArguments, "getting count requires a css= target")
-            }
-            guard case .css = target else {
-                throw ABError(
-                    .invalidArguments,
-                    "getting count requires a css= selector, not a ref",
-                    details: ["target": .string(target.description)]
-                )
-            }
-            if attribute != nil {
-                throw ABError(.invalidArguments, "getting count does not take an attribute")
-            }
+            try Self.validateCountTarget(target)
+            try rejectAttribute(attribute)
+        }
+    }
+
+    private func rejectAttribute(_ attribute: String?) throws(ABError) {
+        if attribute != nil {
+            throw ABError(.invalidArguments, "getting \(rawValue) does not take an attribute")
+        }
+    }
+
+    private static func validateCountTarget(_ target: ActionTarget?) throws(ABError) {
+        guard let target else {
+            throw ABError(.invalidArguments, "getting count requires a css= target")
+        }
+        guard case .css = target else {
+            throw ABError(
+                .invalidArguments,
+                "getting count requires a css= selector, not a ref",
+                details: ["target": .string(target.description)]
+            )
         }
     }
 }
