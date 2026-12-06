@@ -35,6 +35,8 @@ extension ABCommand {
             let output = try await execute(try CommandContext.make())
             if options.json {
                 printJSON(CLIEnvelope(command: Self.commandName, data: output.data))
+            } else if output.text.hasSuffix("\n") {
+                print(output.text, terminator: "")
             } else {
                 print(output.text)
             }

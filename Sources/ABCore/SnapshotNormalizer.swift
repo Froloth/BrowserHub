@@ -120,15 +120,22 @@ private struct Builder {
         }
 
         let name = SnapshotText.normalized(node.name)
-        children = Self.withoutEchoedText(children, parentName: name)
+        let normalizedValue = node.isProtected
+            ? nil
+            : node.value.map(SnapshotText.normalized).flatMap { $0.isEmpty ? nil : $0 }
+        if node.isProtected {
+            // Chrome puts masked bullets in a protected field's UA shadow text; never expose child text.
+            children = []
+        } else {
+            let echoedValue = (node.role == "textbox" || node.role == "searchbox") ? (normalizedValue ?? "") : ""
+            children = Self.withoutEchoedText(children, parentName: name, parentValue: echoedValue)
+        }
 
         var result = SnapshotNode(role: node.role, name: name, key: key)
         result.isInteractive = AXRole.interactive.contains(node.role) || isFocusable
         result.level = node.properties["level"].flatMap { Int($0) }
         result.states = Self.states(of: node)
-        if !node.isProtected, let value = node.value.map(SnapshotText.normalized), !value.isEmpty {
-            result.value = value
-        }
+        result.value = normalizedValue
         result.children = children
 
         let isPlain = name.isEmpty && result.value == nil && !result.isInteractive && node.role != AXRole.iframe
@@ -169,13 +176,19 @@ private struct Builder {
         return states
     }
 
-    /// Removes text that only repeats a name the caller already sees: the name of the parent, or the
-    /// name of the node next to it (a label and its field).
-    private static func withoutEchoedText(_ nodes: [SnapshotNode], parentName: String = "") -> [SnapshotNode] {
-        if !parentName.isEmpty, !nodes.isEmpty, nodes.allSatisfy(\.isText),
-            SnapshotText.withoutSpaces(nodes.map(\.name).joined()) == SnapshotText.withoutSpaces(parentName)
-        {
-            return []
+    /// Removes text that only repeats a name or textbox value the caller already sees.
+    private static func withoutEchoedText(
+        _ nodes: [SnapshotNode],
+        parentName: String = "",
+        parentValue: String = ""
+    ) -> [SnapshotNode] {
+        if !nodes.isEmpty, nodes.allSatisfy(\.isText) {
+            let joined = SnapshotText.withoutSpaces(nodes.map(\.name).joined())
+            if (!parentName.isEmpty && joined == SnapshotText.withoutSpaces(parentName))
+                || (!parentValue.isEmpty && joined == SnapshotText.withoutSpaces(parentValue))
+            {
+                return []
+            }
         }
         return nodes.indices.compactMap { index in
             let node = nodes[index]

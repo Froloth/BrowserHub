@@ -19,7 +19,23 @@ struct Root: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "agent-browser",
         abstract: "A terminal browser for AI agents and people.",
-        subcommands: [SessionCommand.self, DaemonCommand.self]
+        subcommands: [
+            OpenCommand.self,
+            SnapshotCommand.self,
+            ClickCommand.self,
+            FillCommand.self,
+            TypeCommand.self,
+            PressCommand.self,
+            WaitCommand.self,
+            EvalCommand.self,
+            ScreenshotCommand.self,
+            GetCommand.self,
+            BackCommand.self,
+            ForwardCommand.self,
+            ReloadCommand.self,
+            SessionCommand.self,
+            DaemonCommand.self,
+        ]
     )
 }
 

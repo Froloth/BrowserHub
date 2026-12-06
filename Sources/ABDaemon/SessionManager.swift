@@ -5,11 +5,61 @@ internal import ABSystem
 internal import Foundation
 public import NIOPosix
 
+/// Serializes page commands per session on one consumer task so actor re-entrancy never interleaves
+/// concurrent actions. An already-dequeued command keeps running even if the client disconnects.
+final class SessionCommandQueue: Sendable {
+    private let continuation: AsyncStream<@Sendable () async -> Void>.Continuation
+    private let consumer: Task<Void, Never>
+
+    init() {
+        let (stream, continuation) = AsyncStream<@Sendable () async -> Void>.makeStream()
+        self.continuation = continuation
+        self.consumer = Task {
+            for await job in stream {
+                await job()
+            }
+        }
+    }
+
+    func enqueue<T: Sendable>(
+        _ work: @escaping @Sendable () async throws(ABError) -> T
+    ) async throws(ABError) -> T {
+        let outcome: Result<T, ABError> = await withCheckedContinuation { resume in
+            let status = continuation.yield {
+                let result: Result<T, ABError>
+                do {
+                    result = .success(try await work())
+                } catch let error as ABError {
+                    result = .failure(error)
+                } catch {
+                    result = .failure(ABError(.internalError, "\(error)"))
+                }
+                resume.resume(returning: result)
+            }
+            if case .terminated = status {
+                resume.resume(
+                    returning: .failure(
+                        ABError(.sessionNotFound, "the session is closing", hint: "open the session again")))
+            }
+        }
+        switch outcome {
+        case .success(let value): return value
+        case .failure(let error): throw error
+        }
+    }
+
+    func finish() async {
+        continuation.finish()
+        await consumer.value
+    }
+}
+
 /// Owns every live session. One session owns one browser process and one profile directory.
 public actor SessionManager {
     private struct Entry {
         var info: SessionInfo
         var browser: ChromiumBrowser
+        var queue: SessionCommandQueue
         var lastUsed: ContinuousClock.Instant
     }
 
@@ -83,6 +133,56 @@ public actor SessionManager {
             throw error
         } catch {
             throw ABError(.internalError, "session launch failed: \(error)")
+        }
+    }
+
+    /// Runs a page command serialized inside the session's FIFO command queue.
+    func withPage<T: Sendable>(
+        of id: SessionID,
+        autoOpen: Bool = false,
+        _ body: @escaping @Sendable (ChromiumBrowser, String) async throws(ABError) -> T
+    ) async throws(ABError) -> T {
+        while let pending = closing[id] {
+            await pending.task.value
+        }
+        if sessions[id] == nil {
+            if let inFlight = launching[id] {
+                do {
+                    _ = try await inFlight.task.value
+                } catch let error as ABError {
+                    throw error
+                } catch {
+                    throw ABError(.internalError, "session launch failed: \(error)")
+                }
+            } else if autoOpen {
+                _ = try await open(id, profile: nil)
+            }
+        }
+        guard let entry = sessions[id] else {
+            throw ABError(
+                .sessionNotFound,
+                "no session named \(id)",
+                hint: "run `agent-browser open <url>` or `agent-browser session open`",
+                details: ["session": .string(id.rawValue)]
+            )
+        }
+        guard entry.info.state != .crashed else {
+            throw ABError(
+                .browserCrashed,
+                "the browser of session \(id) has crashed",
+                hint: "run `agent-browser session open` to start a new browser",
+                details: ["session": .string(id.rawValue)]
+            )
+        }
+        sessions[id]?.lastUsed = clock.now
+        let directory = paths.sessionDirectory(id)
+        defer {
+            if sessions[id] != nil {
+                sessions[id]?.lastUsed = clock.now
+            }
+        }
+        return try await entry.queue.enqueue { () async throws(ABError) -> T in
+            try await body(entry.browser, directory)
         }
     }
 
@@ -171,7 +271,7 @@ public actor SessionManager {
                 headless: browser.headless
             )
         )
-        sessions[id] = Entry(info: info, browser: browser, lastUsed: clock.now)
+        sessions[id] = Entry(info: info, browser: browser, queue: SessionCommandQueue(), lastUsed: clock.now)
         Task { [process = browser.process] in
             guard (try? await process.waitForExit()) != nil else { return }
             self.browserExited(id, pid: pid)
@@ -192,6 +292,7 @@ public actor SessionManager {
         let id = entry.info.id
         let directory = paths.sessionDirectory(id)
         let task = Task {
+            await entry.queue.finish()
             await entry.browser.close()
             try? FileManager.default.removeItem(atPath: directory)
         }

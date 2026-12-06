@@ -4,6 +4,7 @@ public struct CommandParameter: Sendable, Equatable {
     public enum Kind: Sendable, Equatable {
         case string
         case integer
+        case boolean
     }
 
     public var name: String
@@ -63,10 +64,127 @@ public enum CommandCatalog {
             CommandDescriptor(
                 method: method, summary: "Close the session and its browser.", isMutating: true,
                 parameters: [sessionParameter])
+        case .pageOpen:
+            CommandDescriptor(
+                method: method, summary: "Navigate the active tab to a URL.", isMutating: true,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("url", .string, summary: "URL to open (http, https, or about:blank)."),
+                    timeoutParameter,
+                ])
+        case .pageSnapshot:
+            CommandDescriptor(
+                method: method, summary: "Capture the semantic accessibility tree with element refs.", isMutating: false,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("mode", .string, isRequired: false, summary: "Snapshot mode: interactive or full."),
+                ])
+        case .pageClick:
+            CommandDescriptor(
+                method: method, summary: "Click an element.", isMutating: true,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("target", .string, summary: "Target @eN ref or css=<selector>."),
+                    CommandParameter("button", .string, isRequired: false, summary: "Mouse button: left, middle, or right."),
+                    CommandParameter("doubleClick", .boolean, isRequired: false, summary: "Perform a double click."),
+                    expectedGenerationParameter,
+                    includeSnapshotParameter,
+                    timeoutParameter,
+                ])
+        case .pageFill:
+            CommandDescriptor(
+                method: method, summary: "Clear and fill an editable element or select option.", isMutating: true,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("target", .string, summary: "Target @eN ref or css=<selector>."),
+                    CommandParameter("value", .string, summary: "Text value or option to fill."),
+                    expectedGenerationParameter,
+                    includeSnapshotParameter,
+                    timeoutParameter,
+                ])
+        case .pageType:
+            CommandDescriptor(
+                method: method, summary: "Type text into an element one character at a time.", isMutating: true,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("target", .string, summary: "Target @eN ref or css=<selector>."),
+                    CommandParameter("text", .string, summary: "Text to type."),
+                    expectedGenerationParameter,
+                    includeSnapshotParameter,
+                    timeoutParameter,
+                ])
+        case .pagePress:
+            CommandDescriptor(
+                method: method, summary: "Press a key or key combination.", isMutating: true,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("key", .string, summary: "Key name or combination, such as Enter or Shift+Tab."),
+                    CommandParameter("target", .string, isRequired: false, summary: "Optional target @eN ref or css=<selector> to focus first."),
+                    expectedGenerationParameter,
+                    includeSnapshotParameter,
+                    timeoutParameter,
+                ])
+        case .pageWait:
+            CommandDescriptor(
+                method: method, summary: "Wait for an element state, text, URL, load, or predicate.", isMutating: false,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("target", .string, isRequired: false, summary: "Optional target @eN ref or css=<selector>."),
+                    CommandParameter("state", .string, isRequired: false, summary: "Expected target state: visible, attached, hidden, or detached."),
+                    CommandParameter("text", .string, isRequired: false, summary: "Text substring to wait for in the page."),
+                    CommandParameter("url", .string, isRequired: false, summary: "URL substring to wait for."),
+                    CommandParameter("load", .boolean, isRequired: false, summary: "Wait for document load completion."),
+                    CommandParameter("fn", .string, isRequired: false, summary: "JavaScript predicate expression returning truthy when done."),
+                    timeoutParameter,
+                ])
+        case .pageEval:
+            CommandDescriptor(
+                method: method, summary: "Evaluate a JavaScript expression in the page.", isMutating: true,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("expression", .string, summary: "JavaScript expression to evaluate."),
+                    timeoutParameter,
+                ])
+        case .pageScreenshot:
+            CommandDescriptor(
+                method: method, summary: "Capture a PNG screenshot of the page.", isMutating: false,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("outputPath", .string, isRequired: false, summary: "Destination PNG file path."),
+                    CommandParameter("fullPage", .boolean, isRequired: false, summary: "Capture beyond the viewport."),
+                    CommandParameter("inline", .boolean, isRequired: false, summary: "Return base64 image data inline instead of a file path."),
+                ])
+        case .pageGet:
+            CommandDescriptor(
+                method: method, summary: "Read a property of the page or an element.", isMutating: false,
+                parameters: [
+                    sessionParameter,
+                    CommandParameter("property", .string, summary: "Property name: url, title, text, value, html, attr, or count."),
+                    CommandParameter("target", .string, isRequired: false, summary: "Target @eN ref or css=<selector>."),
+                    CommandParameter("attribute", .string, isRequired: false, summary: "Attribute name when property is attr."),
+                    expectedGenerationParameter,
+                ])
+        case .pageBack:
+            CommandDescriptor(
+                method: method, summary: "Navigate back in session history.", isMutating: true,
+                parameters: [sessionParameter, timeoutParameter])
+        case .pageForward:
+            CommandDescriptor(
+                method: method, summary: "Navigate forward in session history.", isMutating: true,
+                parameters: [sessionParameter, timeoutParameter])
+        case .pageReload:
+            CommandDescriptor(
+                method: method, summary: "Reload the current page.", isMutating: true,
+                parameters: [sessionParameter, timeoutParameter])
         }
     }
 
     private static let sessionParameter = CommandParameter("session", .string, summary: "Session name.")
+    private static let timeoutParameter = CommandParameter("timeoutMs", .integer, isRequired: false, summary: "Timeout in milliseconds.")
+    private static let expectedGenerationParameter = CommandParameter(
+        "expectedGeneration", .integer, isRequired: false, summary: "Expected snapshot generation.")
+    private static let includeSnapshotParameter = CommandParameter(
+        "includeSnapshot", .boolean, isRequired: false, summary: "Include the post-action snapshot.")
 
     /// Checks the shape of request params: an object with no unknown key, every required parameter
     /// present, and every value of the declared kind. Value rules, such as the alphabet of a session
@@ -100,6 +218,7 @@ public enum CommandCatalog {
                 switch parameter.kind {
                 case .string: value.stringValue != nil
                 case .integer: value.intValue != nil
+                case .boolean: value.boolValue != nil
                 }
             guard matches else {
                 throw ABError(
@@ -115,6 +234,7 @@ extension CommandParameter.Kind {
         switch self {
         case .string: "a string"
         case .integer: "a whole number"
+        case .boolean: "a boolean"
         }
     }
 }

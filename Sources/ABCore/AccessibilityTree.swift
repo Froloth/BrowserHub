@@ -1,5 +1,5 @@
 /// One loaded document in one frame. A navigation of the frame gives it a new `loaderID`.
-public struct FrameDocument: Sendable, Hashable {
+public struct FrameDocument: Sendable, Hashable, Codable {
     public var frameID: String
     public var loaderID: String
 
@@ -10,7 +10,7 @@ public struct FrameDocument: Sendable, Hashable {
 }
 
 /// Identity of a DOM node. It is stable for as long as the node's document lives.
-public struct NodeKey: Sendable, Hashable {
+public struct NodeKey: Sendable, Hashable, Codable {
     public var document: FrameDocument
     public var backendNodeID: Int
 
@@ -33,15 +33,18 @@ public enum AXRole {
     public static let lineBreak = "linebreak"
 
     /// Roles that add no meaning. Their content moves up to the parent.
-    static let transparent: Set<String> = ["generic", "none", "presentation", "labeltext", "iframepresentational"]
+    static let transparent: Set<String> = [
+        "generic", "none", "presentation", "labeltext", "iframepresentational", "menulistpopup",
+    ]
 
     /// Roles that are dropped with everything inside them.
     static let dropped: Set<String> = ["inlinetextbox", "listmarker"]
 
     /// Roles a user acts on. A node with one of these roles gets a ref.
     static let interactive: Set<String> = [
-        "button", "checkbox", "combobox", "link", "listbox", "menuitem", "menuitemcheckbox", "menuitemradio",
-        "option", "radio", "searchbox", "slider", "spinbutton", "switch", "tab", "textbox", "treeitem",
+        "button", "checkbox", "colorwell", "combobox", "date", "disclosuretriangle", "link", "listbox", "menuitem",
+        "menuitemcheckbox", "menuitemradio", "option", "radio", "searchbox", "slider", "spinbutton", "switch", "tab",
+        "textbox", "treeitem",
     ]
 
     /// Unnamed wrappers that are replaced by their only child.
@@ -49,18 +52,20 @@ public enum AXRole {
 
     /// Containers the interactive view keeps, named or not, when they hold something it keeps.
     static let landmarks: Set<String> = [
-        "banner", "complementary", "contentinfo", "dialog", "form", "main", "navigation", "region", "search",
+        "banner", "complementary", "contentinfo", "dialog", "main", "navigation", "region", "search",
     ]
 
     /// Containers the interactive view keeps only when they have a name.
-    static let namedGroups: Set<String> = ["group", "menu", "menubar", "radiogroup", "tablist", "tabpanel", "toolbar"]
+    static let namedGroups: Set<String> = [
+        "form", "group", "menu", "menubar", "radiogroup", "tablist", "tabpanel", "toolbar",
+    ]
 
     /// Messages for the user. The interactive view keeps them with their text.
     static let live: Set<String> = ["alert", "alertdialog", "status"]
 }
 
 /// One accessibility node as the engine reports it, before any cleanup.
-public struct RawAXNode: Sendable, Equatable {
+public struct RawAXNode: Sendable, Equatable, Codable {
     /// Unique within its frame.
     public var id: String
     public var childIDs: [String]
@@ -100,7 +105,7 @@ public struct RawAXNode: Sendable, Equatable {
 }
 
 /// The accessibility tree of one frame.
-public struct RawFrame: Sendable, Equatable {
+public struct RawFrame: Sendable, Equatable, Codable {
     public var document: FrameDocument
     /// The element that hosts this frame, in the parent frame's document. Nil for the main frame.
     public var owner: NodeKey?
@@ -117,7 +122,7 @@ public struct RawFrame: Sendable, Equatable {
 }
 
 /// Everything the engine collected for one snapshot of a tab.
-public struct RawSnapshot: Sendable, Equatable {
+public struct RawSnapshot: Sendable, Equatable, Codable {
     public var main: RawFrame
     /// Frames below the main frame, at any depth and in any order.
     public var childFrames: [RawFrame]

@@ -190,4 +190,11 @@ import Testing
         #expect(SnapshotRenderer.text(Self.snapshot) == SnapshotRenderer.text(Self.snapshot))
         #expect(SnapshotRenderer.json(Self.snapshot) == SnapshotRenderer.json(Self.snapshot))
     }
+
+    @Test func snapshotCodableMatchesRendererJSONAndRoundTrips() throws {
+        let encoded = try JSONValue(encoding: Self.snapshot)
+        #expect(encoded == SnapshotRenderer.json(Self.snapshot))
+        let decoded = try encoded.decode(Snapshot.self)
+        #expect(SnapshotRenderer.text(decoded) == SnapshotRenderer.text(Self.snapshot))
+    }
 }

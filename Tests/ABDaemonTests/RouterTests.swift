@@ -1,6 +1,7 @@
 import ABCore
 import ABProtocol
 import NIOPosix
+import Synchronization
 import Testing
 
 @testable import ABDaemon
@@ -80,5 +81,68 @@ import Testing
         // The shape is right; the value breaks the rule for session names.
         let badName = try await Self.ask(router, "session.close", ["session": "../escape"], greeted: &greeted)
         #expect(Self.failure(of: badName)?.message == "invalid session id")
+    }
+
+    @Test func pageCommandsValidateParamsAndRequireExistingSessions() async throws {
+        let router = try Self.makeRouter()
+        var greeted = false
+        _ = try await Self.ask(router, "hello", Self.hello, greeted: &greeted)
+
+        let badTimeout = try await Self.ask(
+            router, "page.open", ["session": "default", "url": "https://example.test", "timeoutMs": 0],
+            greeted: &greeted)
+        #expect(Self.failure(of: badTimeout)?.code == .invalidArguments)
+
+        let badGen = try await Self.ask(
+            router, "page.click", ["session": "default", "target": "@e1", "expectedGeneration": 0],
+            greeted: &greeted)
+        #expect(Self.failure(of: badGen)?.code == .invalidArguments)
+
+        let badKey = try await Self.ask(
+            router, "page.press", ["session": "default", "key": "BogusKey"],
+            greeted: &greeted)
+        #expect(Self.failure(of: badKey)?.code == .invalidArguments)
+
+        let emptyWait = try await Self.ask(
+            router, "page.wait", ["session": "default"],
+            greeted: &greeted)
+        #expect(Self.failure(of: emptyWait)?.code == .invalidArguments)
+
+        let missingSession = try await Self.ask(
+            router, "page.snapshot", ["session": "default"],
+            greeted: &greeted)
+        #expect(Self.failure(of: missingSession)?.code == .sessionNotFound)
+    }
+
+    @Test func sessionCommandQueueSerializesConcurrentWorkInFIFOOrder() async throws {
+        let queue = SessionCommandQueue()
+        let trace = Mutex<[String]>([])
+        let firstStarted = Mutex(false)
+
+        let first = Task {
+            try await queue.enqueue {
+                trace.withLock { $0.append("start-1") }
+                firstStarted.withLock { $0 = true }
+                try? await Task.sleep(for: .milliseconds(50))
+                trace.withLock { $0.append("end-1") }
+                return 1
+            }
+        }
+        while !firstStarted.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        let second = Task {
+            try await queue.enqueue {
+                trace.withLock { $0.append("start-2") }
+                try? await Task.sleep(for: .milliseconds(10))
+                trace.withLock { $0.append("end-2") }
+                return 2
+            }
+        }
+
+        #expect(try await first.value == 1)
+        #expect(try await second.value == 2)
+        #expect(trace.withLock { $0 } == ["start-1", "end-1", "start-2", "end-2"])
+        await queue.finish()
     }
 }

@@ -1,4 +1,4 @@
-public enum SnapshotMode: String, Sendable, CaseIterable {
+public enum SnapshotMode: String, Sendable, Codable, CaseIterable {
     /// Elements a user acts on, with headings, landmarks and messages for context.
     case interactive
     /// The whole cleaned-up tree, text included.
@@ -17,7 +17,7 @@ public struct SnapshotOptions: Sendable, Equatable {
 }
 
 /// One node of a cleaned-up accessibility tree.
-public struct SnapshotNode: Sendable, Equatable {
+public struct SnapshotNode: Sendable, Equatable, Codable {
     public var role: String
     /// The accessible name, or the text itself for a `text` node. Whitespace is already normalized.
     public var name: String
@@ -32,6 +32,10 @@ public struct SnapshotNode: Sendable, Equatable {
     /// Set by `RefTable.assign(to:)`.
     public var ref: Ref?
     public var children: [SnapshotNode]
+
+    private enum CodingKeys: String, CodingKey {
+        case role, name, ref, value, level, states, children
+    }
 
     public init(
         role: String,
@@ -55,11 +59,39 @@ public struct SnapshotNode: Sendable, Equatable {
         self.children = children
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.role = try container.decode(String.self, forKey: .role)
+        self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+        if let refText = try container.decodeIfPresent(String.self, forKey: .ref) {
+            self.ref = try Ref(parsing: refText)
+        } else {
+            self.ref = nil
+        }
+        self.value = try container.decodeIfPresent(String.self, forKey: .value)
+        self.level = try container.decodeIfPresent(Int.self, forKey: .level)
+        self.states = try container.decodeIfPresent([String].self, forKey: .states) ?? []
+        self.key = nil
+        self.isInteractive = self.ref != nil
+        self.children = try container.decodeIfPresent([SnapshotNode].self, forKey: .children) ?? []
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(role, forKey: .role)
+        if !name.isEmpty { try container.encode(name, forKey: .name) }
+        if let ref { try container.encode(ref.description, forKey: .ref) }
+        try container.encodeIfPresent(value, forKey: .value)
+        try container.encodeIfPresent(level, forKey: .level)
+        if !states.isEmpty { try container.encode(states, forKey: .states) }
+        if !children.isEmpty { try container.encode(children, forKey: .children) }
+    }
+
     var isText: Bool { role == AXRole.text }
 }
 
 /// A snapshot as it is delivered to a caller.
-public struct Snapshot: Sendable, Equatable {
+public struct Snapshot: Sendable, Equatable, Codable {
     public var tab: String
     public var url: String
     public var title: String
@@ -67,12 +99,34 @@ public struct Snapshot: Sendable, Equatable {
     public var generation: Int
     public var nodes: [SnapshotNode]
 
+    private enum CodingKeys: String, CodingKey {
+        case generation, tab, url, title, nodes
+    }
+
     public init(tab: String, url: String, title: String, generation: Int, nodes: [SnapshotNode]) {
         self.tab = tab
         self.url = url
         self.title = title
         self.generation = generation
         self.nodes = nodes
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.generation = try container.decode(Int.self, forKey: .generation)
+        self.tab = try container.decode(String.self, forKey: .tab)
+        self.url = try container.decode(String.self, forKey: .url)
+        self.title = try container.decode(String.self, forKey: .title)
+        self.nodes = try container.decode([SnapshotNode].self, forKey: .nodes)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(generation, forKey: .generation)
+        try container.encode(tab, forKey: .tab)
+        try container.encode(url, forKey: .url)
+        try container.encode(SnapshotText.normalized(title), forKey: .title)
+        try container.encode(nodes, forKey: .nodes)
     }
 }
 

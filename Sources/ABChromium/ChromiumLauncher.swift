@@ -50,6 +50,8 @@ public enum ChromiumArguments {
             "--disable-background-networking",
             "--disable-component-update",
             "--disable-sync",
+            "--lang=en-US",
+            "--accept-lang=en-US",
             "--window-size=1280,800",
         ]
         if options.headless {
@@ -74,6 +76,7 @@ public final class ChromiumBrowser: Sendable {
     public let version: BrowserVersion
     public let headless: Bool
     public let userDataDirectory: String
+    public let page: BrowserPage
 
     init(
         connection: CDPConnection,
@@ -87,10 +90,12 @@ public final class ChromiumBrowser: Sendable {
         self.version = version
         self.headless = headless
         self.userDataDirectory = userDataDirectory
+        self.page = BrowserPage(connection: connection, process: process)
     }
 
     /// Asks the browser to quit, then kills its process group if it has not exited within `gracePeriod`.
     public func close(gracePeriod: Duration = .seconds(5)) async {
+        await page.stopListening()
         // The browser may exit without answering, so the reply is not awaited: process exit is the signal.
         let request = Task { [connection] in
             _ = try? await connection.send("Browser.close")

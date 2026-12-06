@@ -23,6 +23,52 @@ import Testing
             try CommandCatalog.validate(.null, for: method)
             try CommandCatalog.validate([:], for: method)
         }
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PageOpenParams(session: .default, url: try PageURL(parsing: "https://example.test"))),
+            for: .pageOpen)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PageSnapshotParams(session: .default, mode: .interactive)),
+            for: .pageSnapshot)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PageClickParams(
+                session: .default, target: .elementRef(1), button: .left, doubleClick: true, expectedGeneration: 2,
+                includeSnapshot: true, timeoutMs: 1000)),
+            for: .pageClick)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PageFillParams(session: .default, target: .css("#pw"), value: "x")),
+            for: .pageFill)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PageTypeParams(session: .default, target: .elementRef(1), text: "abc")),
+            for: .pageType)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PagePressParams(session: .default, key: "Enter", target: nil)),
+            for: .pagePress)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PageWaitParams(session: .default, text: "Ready", load: true, timeoutMs: 500)),
+            for: .pageWait)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PageEvalParams(session: .default, expression: "1 + 1")),
+            for: .pageEval)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PageScreenshotParams(session: .default, fullPage: true, inline: false)),
+            for: .pageScreenshot)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PageGetParams(session: .default, property: .attr, target: .elementRef(1), attribute: "href")),
+            for: .pageGet)
+        for method in [RPCMethod.pageBack, .pageForward, .pageReload] {
+            try CommandCatalog.validate(
+                try JSONValue(encoding: PageHistoryParams(session: .default, timeoutMs: 2000)),
+                for: method)
+        }
+    }
+
+    @Test func mutatingFlagsMatchCommandSemantics() {
+        let nonMutating: Set<RPCMethod> = [
+            .hello, .daemonStatus, .sessionList, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet,
+        ]
+        for descriptor in CommandCatalog.all {
+            #expect(descriptor.isMutating == !nonMutating.contains(descriptor.method))
+        }
     }
 
     private static let wrongShapes: [(RPCMethod, JSONValue, String)] = [
@@ -36,6 +82,9 @@ import Testing
         (.hello, ["protocolVersion": "1", "clientBuild": "b"], "the parameter protocolVersion of hello must be a whole number"),
         (.hello, ["protocolVersion": 1.5, "clientBuild": "b"], "the parameter protocolVersion of hello must be a whole number"),
         (.hello, ["protocolVersion": 1], "hello requires the parameter clientBuild"),
+        (.pageClick, ["session": "default", "target": "@e1", "doubleClick": "yes"],
+            "the parameter doubleClick of page.click must be a boolean"),
+        (.pageOpen, ["session": "default"], "page.open requires the parameter url"),
     ]
 
     @Test(arguments: wrongShapes)

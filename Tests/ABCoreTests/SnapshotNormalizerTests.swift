@@ -1,4 +1,5 @@
 import ABCore
+import Foundation
 import Testing
 
 @Suite struct SnapshotNormalizerTests {
@@ -318,5 +319,84 @@ import Testing
 
         let rootless = RawFrame(document: Raw.document("main"), rootID: "missing", nodes: [RawAXNode(id: "1", role: "button")])
         #expect(SnapshotNormalizer.normalize(RawSnapshot(main: rootless)).isEmpty)
+    }
+
+    @Test func chromeFormControlsAndShadowTextMatchMeasuredShapes() {
+        let page = [
+            Node(
+                "form", "", [:],
+                [
+                    Node(
+                        "textbox", "Email", value: "agent@example.test", ["focusable": "true"],
+                        [Node("generic", "", [:], [.text("agent@example.test")])]),
+                    Node(
+                        "textbox", "Password", value: "•••••••", protected: true, ["focusable": "true"],
+                        [Node("generic", "", [:], [.text("•••••••")])]),
+                    Node(
+                        "combobox", "Country", value: "Korea", ["expanded": "false", "focusable": "true"],
+                        [
+                            Node(
+                                "menulistpopup", "", [:],
+                                [
+                                    Node("option", "Korea", ["selected": "true"]),
+                                    Node("option", "USA"),
+                                ])
+                        ]),
+                    Node("date", "Birthday", value: "2026-12-06", ["focusable": "true"]),
+                    Node("colorwell", "Accent", value: "#ff0000", ["focusable": "true"]),
+                    Node("disclosuretriangle", "More", ["expanded": "false", "focusable": "true"], [.text("More")]),
+                ]),
+            Node("form", "Filters", [:], [Node("searchbox", "Query", value: "swift", [:], [.text("swift")])]),
+        ]
+        #expect(
+            Raw.render(page, mode: .interactive) == """
+                - textbox "Email" @e1 [value="agent@example.test"]
+                - textbox "Password" @e2 [password, filled]
+                - combobox "Country" @e3 [value="Korea", collapsed]:
+                  - option "Korea" @e4 [selected]
+                  - option "USA" @e5
+                - date "Birthday" @e6 [value="2026-12-06"]
+                - colorwell "Accent" @e7 [value="#ff0000"]
+                - disclosuretriangle "More" @e8 [collapsed]
+                - form "Filters":
+                  - searchbox "Query" @e9 [value="swift"]
+
+                """)
+        #expect(
+            Raw.render(page, mode: .full) == """
+                - form:
+                  - textbox "Email" @e1 [value="agent@example.test"]
+                  - textbox "Password" @e2 [password, filled]
+                  - combobox "Country" @e3 [value="Korea", collapsed]:
+                    - option "Korea" @e4 [selected]
+                    - option "USA" @e5
+                  - date "Birthday" @e6 [value="2026-12-06"]
+                  - colorwell "Accent" @e7 [value="#ff0000"]
+                  - disclosuretriangle "More" @e8 [collapsed]
+                - form "Filters":
+                  - searchbox "Query" @e9 [value="swift"]
+
+                """)
+    }
+
+    @Test func recordedChromeLoginSnapshotMatchesGoldenFilesByteForByte() throws {
+        let fixturesDir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures")
+        let rawBytes = try Data(contentsOf: fixturesDir.appendingPathComponent("login-raw-snapshot.json"))
+        let raw = try JSONCoding.decode(RawSnapshot.self, from: Array(rawBytes))
+
+        for (mode, fileName) in [(SnapshotMode.interactive, "login.interactive.snap"), (.full, "login.full.snap")] {
+            var table = RefTable()
+            table.mainFrameNavigated()
+            var nodes = SnapshotNormalizer.normalize(raw, options: SnapshotOptions(mode: mode))
+            table.assign(to: &nodes)
+            let snapshot = Snapshot(
+                tab: "t1", url: "<SERVER_ORIGIN>/login", title: "Sign in",
+                generation: table.generation, nodes: nodes)
+            let expected = try String(contentsOf: fixturesDir.appendingPathComponent(fileName), encoding: .utf8)
+            #expect(SnapshotRenderer.text(snapshot) == expected)
+        }
     }
 }
