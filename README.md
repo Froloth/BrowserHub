@@ -23,6 +23,12 @@ is counted on a `… N more (use --scope @e7)` line, and a node that was cut get
 delivers it.
 
 ```bash
+# Xcode workspace (macOS primary; shared scheme builds agent-browser + agent-browserd + tests)
+eyebuild xcode-check AgentBrowser.xcworkspace   # confirm build outputs stay under /Volumes/eyedisk
+xed AgentBrowser.xcworkspace                   # build/test scheme "AgentBrowser" in Xcode
+
+# Or build/test via CLI under /Volumes/eyedisk/build
+eyebuild xcodebuild dev-ws -- -workspace AgentBrowser.xcworkspace -scheme AgentBrowser -destination 'platform=macOS' test
 eyebuild swift dev -- build
 eyebuild swift dev -- test
 

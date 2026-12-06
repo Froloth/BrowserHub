@@ -12,8 +12,11 @@
 
 ## Build & Test Workflow
 
-- Follow the global `build-run` skill: run builds and tests through `eyebuild` (for example, `eyebuild swift agent-browser-test -- test`) so build artifacts stay under `/Volumes/eyedisk/build` instead of creating `.build/` inside the repository.
-- Remove temporary `eyebuild` purpose directories with `eyebuild rm <purpose>` when finished.
+- `Package.swift` is the single source of truth for targets, dependencies, and Swift 6 `strict` flags (preserving Linux CI), while `AgentBrowser.xcworkspace` (shared scheme `AgentBrowser`) is the macOS Xcode container.
+- Follow the global `build-run` skill:
+  - **Primary path on macOS**: verify `eyebuild xcode-check AgentBrowser.xcworkspace`, open `AgentBrowser.xcworkspace` in Xcode (`xed AgentBrowser.xcworkspace` or Xcode MCP), and build/test the `AgentBrowser` shared scheme through Xcode MCP (`BuildProject`, `RunAllTests`, `RunSomeTests`). Always use the `AgentBrowser` composite scheme so `agent-browser`, `agent-browserd`, and `ab-fake-browser` stay synchronized in `BUILT_PRODUCTS_DIR`.
+  - **Local CLI fallback** (when Xcode MCP is unavailable, inside isolated worktrees, or for Linux-parity SwiftPM checks): run `eyebuild xcodebuild <purpose> -- -workspace AgentBrowser.xcworkspace -scheme AgentBrowser -destination 'platform=macOS' test` or `TMPDIR=/Volumes/eyedisk/tmp eyebuild swift <purpose> -- test` so build artifacts stay under `/Volumes/eyedisk/build` instead of creating `.build/` or `Build/` inside the repository. For agent-created worktrees built via Xcode MCP, run `eyebuild xcode-pin AgentBrowser.xcworkspace` first.
+  - Remove temporary `eyebuild` purpose directories with `eyebuild rm <purpose>` when finished.
 
 ## Language & Security Hygiene
 
