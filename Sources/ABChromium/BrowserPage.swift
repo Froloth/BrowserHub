@@ -37,6 +37,9 @@ public actor BrowserPage {
     let clock = ContinuousClock()
 
     var refs = RefTable()
+    /// What `snapshot --diff` compares against, per mode and filter. Cleared when the main frame loads a new
+    /// document.
+    var diffBaselines: [DiffBaselineKey: Snapshot] = [:]
     var attached = false
     var mainSessionID = ""
     var mainFrameID = ""
@@ -74,25 +77,6 @@ public actor BrowserPage {
 
     func currentGeneration() -> Int {
         refs.generation
-    }
-
-    public func collectRawSnapshot() async throws(ABError) -> CollectedRawSnapshot {
-        try await ensureAttached()
-        return try await SnapshotCollector.collect(on: self)
-    }
-
-    public func snapshot(mode: SnapshotMode = .interactive) async throws(ABError) -> Snapshot {
-        try await ensureAttached()
-        let collected = try await SnapshotCollector.collect(on: self)
-        var nodes = SnapshotNormalizer.normalize(collected.raw, options: SnapshotOptions(mode: mode))
-        refs.assign(to: &nodes)
-        return Snapshot(
-            tab: tabID.rawValue,
-            url: collected.url,
-            title: collected.title,
-            generation: refs.generation,
-            nodes: nodes
-        )
     }
 
 }

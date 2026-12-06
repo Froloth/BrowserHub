@@ -3,16 +3,37 @@ public enum SnapshotMode: String, Sendable, Codable, CaseIterable {
     case interactive
     /// The whole cleaned-up tree, text included.
     case full
+    /// The whole page as compact Markdown, without refs.
+    case text
 }
 
 public struct SnapshotOptions: Sendable, Equatable {
     public var mode: SnapshotMode
     /// Longer names are cut and end with `…`. Text nodes are not cut.
     public var maxNameLength: Int
+    /// Drops content the engine reports as outside the viewport. Containers with visible content stay.
+    public var viewportOnly: Bool
+    /// Emits only the subtree of this node. The normalized tree must contain a node with this key.
+    public var scopeKey: NodeKey?
+    /// Applied by `SnapshotBudgeter.applyDepthLimit(_:to:)`, not by the normalizer.
+    public var maxDepth: Int?
+    /// Applied by `SnapshotBudgeter.applyTokenBudget(_:to:)`, not by the normalizer.
+    public var maxTokens: Int?
 
-    public init(mode: SnapshotMode = .interactive, maxNameLength: Int = 80) {
+    public init(
+        mode: SnapshotMode = .interactive,
+        maxNameLength: Int = 80,
+        viewportOnly: Bool = false,
+        scopeKey: NodeKey? = nil,
+        maxDepth: Int? = nil,
+        maxTokens: Int? = nil
+    ) {
         self.mode = mode
         self.maxNameLength = maxNameLength
+        self.viewportOnly = viewportOnly
+        self.scopeKey = scopeKey
+        self.maxDepth = maxDepth
+        self.maxTokens = maxTokens
     }
 }
 
@@ -32,9 +53,13 @@ public struct SnapshotNode: Sendable, Equatable, Codable {
     /// Set by `RefTable.assign(to:)`.
     public var ref: Ref?
     public var children: [Self]
+    /// Number of nodes below this one that a depth or token budget left out. Nil when nothing was left out.
+    public var omittedChildren: Int?
+    /// How the caller can see the left-out nodes, for example `use --scope @e4`.
+    public var omittedHint: String?
 
     private enum CodingKeys: String, CodingKey {
-        case role, name, ref, value, level, states, children
+        case role, name, ref, value, level, states, children, omittedChildren, omittedHint
     }
 
     public init(
@@ -74,6 +99,8 @@ public struct SnapshotNode: Sendable, Equatable, Codable {
         self.key = nil
         self.isInteractive = self.ref != nil
         self.children = try container.decodeIfPresent([Self].self, forKey: .children) ?? []
+        self.omittedChildren = try container.decodeIfPresent(Int.self, forKey: .omittedChildren)
+        self.omittedHint = try container.decodeIfPresent(String.self, forKey: .omittedHint)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -85,9 +112,26 @@ public struct SnapshotNode: Sendable, Equatable, Codable {
         try container.encodeIfPresent(level, forKey: .level)
         if !states.isEmpty { try container.encode(states, forKey: .states) }
         if !children.isEmpty { try container.encode(children, forKey: .children) }
+        try container.encodeIfPresent(omittedChildren, forKey: .omittedChildren)
+        try container.encodeIfPresent(omittedHint, forKey: .omittedHint)
     }
 
     var isText: Bool { role == AXRole.text }
+}
+
+/// What changed since the previous snapshot of the same mode.
+public struct SnapshotDiff: Sendable, Equatable, Codable {
+    public var changed: Bool
+    /// New or changed nodes, in document order. Without children unless this is the first snapshot.
+    public var addedOrChanged: [SnapshotNode]
+    /// Nodes of the previous snapshot that are gone or changed, without children.
+    public var removed: [SnapshotNode]
+
+    public init(changed: Bool, addedOrChanged: [SnapshotNode], removed: [SnapshotNode]) {
+        self.changed = changed
+        self.addedOrChanged = addedOrChanged
+        self.removed = removed
+    }
 }
 
 /// A snapshot as it is delivered to a caller.
@@ -98,9 +142,16 @@ public struct Snapshot: Sendable, Equatable, Codable {
     /// The ref generation the refs in `nodes` belong to.
     public var generation: Int
     public var nodes: [SnapshotNode]
+    /// The page as Markdown, set in `text` mode instead of `nodes`.
+    public var markdown: String?
+    /// Number of top-level nodes a token budget left out.
+    public var omittedNodes: Int?
+    /// How the caller can see what a budget left out. Set when `omittedNodes` is set or `markdown` was cut.
+    public var omittedHint: String?
+    public var diff: SnapshotDiff?
 
     private enum CodingKeys: String, CodingKey {
-        case generation, tab, url, title, nodes
+        case generation, tab, url, title, nodes, markdown, omittedNodes, omittedHint, diff
     }
 
     public init(tab: String, url: String, title: String, generation: Int, nodes: [SnapshotNode]) {
@@ -118,6 +169,10 @@ public struct Snapshot: Sendable, Equatable, Codable {
         self.url = try container.decode(String.self, forKey: .url)
         self.title = try container.decode(String.self, forKey: .title)
         self.nodes = try container.decode([SnapshotNode].self, forKey: .nodes)
+        self.markdown = try container.decodeIfPresent(String.self, forKey: .markdown)
+        self.omittedNodes = try container.decodeIfPresent(Int.self, forKey: .omittedNodes)
+        self.omittedHint = try container.decodeIfPresent(String.self, forKey: .omittedHint)
+        self.diff = try container.decodeIfPresent(SnapshotDiff.self, forKey: .diff)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -127,6 +182,10 @@ public struct Snapshot: Sendable, Equatable, Codable {
         try container.encode(url, forKey: .url)
         try container.encode(SnapshotText.normalized(title), forKey: .title)
         try container.encode(nodes, forKey: .nodes)
+        try container.encodeIfPresent(markdown, forKey: .markdown)
+        try container.encodeIfPresent(omittedNodes, forKey: .omittedNodes)
+        try container.encodeIfPresent(omittedHint, forKey: .omittedHint)
+        try container.encodeIfPresent(diff, forKey: .diff)
     }
 }
 

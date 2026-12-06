@@ -15,19 +15,38 @@ struct SnapshotCommand: ABCommand {
     @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
     var tab: String?
 
-    @Option(name: .long, help: "Snapshot mode: interactive or full.")
+    @Option(name: .long, help: "Snapshot mode: interactive, full, or text.")
     var mode: String?
+
+    @Option(name: .long, help: "Element or frame ref (@eN or @fN) whose subtree is the whole snapshot.")
+    var scope: String?
+
+    @Option(name: .long, help: "Levels of the tree to keep, from 1; deeper nodes are counted, not shown.")
+    var depth: Int?
+
+    @Flag(name: .long, help: "Keep only content inside the viewport.")
+    var viewport = false
+
+    @Flag(name: .long, help: "Show only what changed since the previous snapshot of the same mode.")
+    var diff = false
+
+    @Option(name: .long, help: "Size budget for the text form, at 4 bytes per token.")
+    var maxTokens: Int?
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
-        let parsedTab = try CLIValidation.tabID(tab)
-        let parsedMode = try CLIValidation.snapshotMode(mode)
+        let params = try PageSnapshotParams(
+            session: session,
+            tab: CLIValidation.tabID(tab),
+            mode: CLIValidation.snapshotMode(mode),
+            scope: scope.map { raw throws(ABError) in try Ref(parsing: raw) },
+            depth: depth,
+            viewport: viewport ? true : nil,
+            diff: diff ? true : nil,
+            maxTokens: maxTokens
+        ).validated()
         let snapshot = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
-            try await connection.call(
-                .pageSnapshot,
-                params: PageSnapshotParams(session: session, tab: parsedTab, mode: parsedMode),
-                as: Snapshot.self
-            )
+            try await connection.call(.pageSnapshot, params: params, as: Snapshot.self)
         }
         return try CommandOutput(snapshot, text: SnapshotRenderer.text(snapshot))
     }
@@ -41,7 +60,7 @@ struct WaitCommand: ABCommand {
     static let commandName = "wait"
     @OptionGroup var options: GlobalOptions
 
-    @Argument(help: "Optional target @eN ref or css=<selector>.")
+    @Argument(help: "Optional target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"].")
     var target: String?
 
     @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
@@ -183,7 +202,7 @@ struct GetCommand: ABCommand {
     @Argument(help: "Property name: url, title, text, value, html, attr, or count.")
     var property: String
 
-    @Argument(help: "Optional target @eN ref or css=<selector>.")
+    @Argument(help: "Optional target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"].")
     var target: String?
 
     @Argument(help: "Optional attribute name when property is attr.")

@@ -34,11 +34,44 @@ public struct PageSnapshotParams: Sendable, Equatable, Codable {
     public var session: SessionID
     public var tab: TabID?
     public var mode: SnapshotMode?
+    /// Emit only the subtree of this element or frame ref.
+    public var scope: Ref?
+    /// Levels to keep; top-level nodes are at depth 1.
+    public var depth: Int?
+    /// Emit only what is in the viewport.
+    public var viewport: Bool?
+    /// Emit only what changed since the previous snapshot of the same mode.
+    public var diff: Bool?
+    /// Size budget for the text form, at four bytes per token.
+    public var maxTokens: Int?
 
-    public init(session: SessionID, tab: TabID? = nil, mode: SnapshotMode? = nil) {
+    public init(
+        session: SessionID,
+        tab: TabID? = nil,
+        mode: SnapshotMode? = nil,
+        scope: Ref? = nil,
+        depth: Int? = nil,
+        viewport: Bool? = nil,
+        diff: Bool? = nil,
+        maxTokens: Int? = nil
+    ) {
         self.session = session
         self.tab = tab
         self.mode = mode
+        self.scope = scope
+        self.depth = depth
+        self.viewport = viewport
+        self.diff = diff
+        self.maxTokens = maxTokens
+    }
+
+    /// Rejects option combinations that make no sense together.
+    @discardableResult
+    public func validated() throws(ABError) -> Self {
+        try SnapshotAssembler.validate(
+            mode: mode ?? .interactive, hasScope: scope != nil, maxDepth: depth, maxTokens: maxTokens,
+            diff: diff ?? false)
+        return self
     }
 }
 

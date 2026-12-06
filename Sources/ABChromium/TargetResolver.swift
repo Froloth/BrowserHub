@@ -86,6 +86,8 @@ enum TargetResolver {
             try await resolveRef(number, expectedGeneration: expectedGeneration, on: page)
         case .css(let selector):
             try await resolveCSS(selector, on: page)
+        case .text, .role:
+            try await SelectorResolver.resolveFirst(target, on: page)
         }
     }
 

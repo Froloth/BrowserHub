@@ -1,196 +1,248 @@
-/// The descriptor registries, grouped by command family. Each family maps its methods to descriptors.
+/// The descriptors, grouped by command family.
+///
+/// Each family's switch names every `RPCMethod`: its own methods map to descriptors and the methods of the
+/// other families go on to the next family. The families form a ring, so every method reaches its own
+/// family within one round, and a new method must be placed in every switch before the package compiles.
 extension CommandCatalog {
-    static let registry: [RPCMethod: CommandDescriptor] = daemonDescriptors
-        .merging(sessionDescriptors) { first, _ in first }
-        .merging(pageDescriptors) { first, _ in first }
-        .merging(tabDescriptors) { first, _ in first }
+    static func daemonDescriptor(for method: RPCMethod) -> CommandDescriptor {
+        switch method {
+        case .hello: helloDescriptor
+        case .daemonStatus: daemonStatusDescriptor
+        case .daemonStop: daemonStopDescriptor
+        case .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageBack, .pageForward, .pageReload,
+            .pageClick, .pageFill, .pageType, .pagePress, .pageEval, .pageSnapshot, .pageWait, .pageScreenshot,
+            .pageGet, .tabList, .tabNew, .tabSwitch, .tabClose:
+            sessionDescriptor(for: method)
+        }
+    }
 
-    static let daemonDescriptors = descriptors([
-        CommandDescriptor(
-            method: .hello, summary: "Start a connection and compare versions.", isMutating: false,
-            parameters: [
-                CommandParameter("protocolVersion", .integer, summary: "Protocol version the client speaks."),
-                CommandParameter("clientBuild", .string, summary: "Build identity of the client.")
-            ]),
-        CommandDescriptor(
-            method: .daemonStatus, summary: "Show whether the daemon is running.", isMutating: false,
-            parameters: []),
-        CommandDescriptor(
-            method: .daemonStop, summary: "Close every session and stop the daemon.", isMutating: true,
-            parameters: [])
-    ])
+    private static func sessionDescriptor(for method: RPCMethod) -> CommandDescriptor {
+        switch method {
+        case .sessionOpen: sessionOpenDescriptor
+        case .sessionList: sessionListDescriptor
+        case .sessionClose: sessionCloseDescriptor
+        case .hello, .daemonStatus, .daemonStop, .pageOpen, .pageBack, .pageForward, .pageReload, .pageClick,
+            .pageFill, .pageType, .pagePress, .pageEval, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet,
+            .tabList, .tabNew, .tabSwitch, .tabClose:
+            pageNavigationDescriptor(for: method)
+        }
+    }
 
-    static let sessionDescriptors = descriptors([
-        CommandDescriptor(
-            method: .sessionOpen, summary: "Start the session's browser, or reuse it.", isMutating: true,
-            parameters: [
-                sessionParameter,
-                CommandParameter(
-                    "profile", .string, isRequired: false,
-                    summary: "Named profile that outlives the session. Without it the profile is deleted on close.")
-            ]),
-        CommandDescriptor(method: .sessionList, summary: "List live sessions.", isMutating: false, parameters: []),
-        CommandDescriptor(
-            method: .sessionClose, summary: "Close the session and its browser.", isMutating: true,
-            parameters: [sessionParameter])
-    ])
+    private static func pageNavigationDescriptor(for method: RPCMethod) -> CommandDescriptor {
+        switch method {
+        case .pageOpen: pageOpenDescriptor
+        case .pageBack: historyDescriptor(.pageBack, "Navigate back in session history.")
+        case .pageForward: historyDescriptor(.pageForward, "Navigate forward in session history.")
+        case .pageReload: historyDescriptor(.pageReload, "Reload the current page.")
+        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageClick,
+            .pageFill, .pageType, .pagePress, .pageEval, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet,
+            .tabList, .tabNew, .tabSwitch, .tabClose:
+            pageActionDescriptor(for: method)
+        }
+    }
 
-    static let pageDescriptors = descriptors(pageNavigationDescriptors + pageActionDescriptors + pageQueryDescriptors)
+    private static func pageActionDescriptor(for method: RPCMethod) -> CommandDescriptor {
+        switch method {
+        case .pageClick: pageClickDescriptor
+        case .pageFill: pageFillDescriptor
+        case .pageType: pageTypeDescriptor
+        case .pagePress: pagePressDescriptor
+        case .pageEval: pageEvalDescriptor
+        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen,
+            .pageBack, .pageForward, .pageReload, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet, .tabList,
+            .tabNew, .tabSwitch, .tabClose:
+            pageQueryDescriptor(for: method)
+        }
+    }
 
-    static let tabDescriptors = descriptors([
-        CommandDescriptor(
-            method: .tabList, summary: "List open tabs in the session.", isMutating: false,
-            parameters: [sessionParameter]),
-        CommandDescriptor(
-            method: .tabNew, summary: "Open a new tab and make it active.", isMutating: true,
-            parameters: [
-                sessionParameter,
-                CommandParameter(
-                    "url", .string, isRequired: false,
-                    summary: "Optional URL to open (http, https, or about:blank)."),
-                timeoutParameter
-            ]),
-        CommandDescriptor(
-            method: .tabSwitch, summary: "Switch the active tab in the session.", isMutating: true,
-            parameters: [
-                sessionParameter,
-                CommandParameter(
-                    "tab", .string, isRequired: true, summary: "Tab identifier to make active, such as t2.")
-            ]),
-        CommandDescriptor(
-            method: .tabClose, summary: "Close a tab in the session.", isMutating: true,
-            parameters: [sessionParameter, tabParameter])
-    ])
+    private static func pageQueryDescriptor(for method: RPCMethod) -> CommandDescriptor {
+        switch method {
+        case .pageSnapshot: pageSnapshotDescriptor
+        case .pageWait: pageWaitDescriptor
+        case .pageScreenshot: pageScreenshotDescriptor
+        case .pageGet: pageGetDescriptor
+        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen,
+            .pageBack, .pageForward, .pageReload, .pageClick, .pageFill, .pageType, .pagePress, .pageEval,
+            .tabList, .tabNew, .tabSwitch, .tabClose:
+            tabDescriptor(for: method)
+        }
+    }
 
-    private static let pageNavigationDescriptors = [
+    private static func tabDescriptor(for method: RPCMethod) -> CommandDescriptor {
+        switch method {
+        case .tabList: tabListDescriptor
+        case .tabNew: tabNewDescriptor
+        case .tabSwitch: tabSwitchDescriptor
+        case .tabClose: tabCloseDescriptor
+        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen,
+            .pageBack, .pageForward, .pageReload, .pageClick, .pageFill, .pageType, .pagePress, .pageEval,
+            .pageSnapshot, .pageWait, .pageScreenshot, .pageGet:
+            daemonDescriptor(for: method)
+        }
+    }
+
+}
+
+/// The descriptors of each command.
+extension CommandCatalog {
+    // MARK: - Daemon and session
+
+    private static let helloDescriptor = CommandDescriptor(
+        method: .hello, summary: "Start a connection and compare versions.", isMutating: false,
+        parameters: [
+            CommandParameter("protocolVersion", .integer, summary: "Protocol version the client speaks."),
+            CommandParameter("clientBuild", .string, summary: "Build identity of the client.")
+        ])
+    private static let daemonStatusDescriptor = CommandDescriptor(
+        method: .daemonStatus, summary: "Show whether the daemon is running.", isMutating: false, parameters: [])
+    private static let daemonStopDescriptor = CommandDescriptor(
+        method: .daemonStop, summary: "Close every session and stop the daemon.", isMutating: true, parameters: [])
+    private static let sessionOpenDescriptor = CommandDescriptor(
+        method: .sessionOpen, summary: "Start the session's browser, or reuse it.", isMutating: true,
+        parameters: [
+            sessionParameter,
+            CommandParameter(
+                "profile", .string, isRequired: false,
+                summary: "Named profile that outlives the session. Without it the profile is deleted on close.")
+        ])
+    private static let sessionListDescriptor = CommandDescriptor(
+        method: .sessionList, summary: "List live sessions.", isMutating: false, parameters: [])
+    private static let sessionCloseDescriptor = CommandDescriptor(
+        method: .sessionClose, summary: "Close the session and its browser.", isMutating: true,
+        parameters: [sessionParameter])
+
+    // MARK: - Tabs
+
+    private static let tabListDescriptor = CommandDescriptor(
+        method: .tabList, summary: "List open tabs in the session.", isMutating: false,
+        parameters: [sessionParameter])
+    private static let tabNewDescriptor = CommandDescriptor(
+        method: .tabNew, summary: "Open a new tab and make it active.", isMutating: true,
+        parameters: [
+            sessionParameter,
+            CommandParameter(
+                "url", .string, isRequired: false, summary: "Optional URL to open (http, https, or about:blank)."),
+            timeoutParameter
+        ])
+    private static let tabSwitchDescriptor = CommandDescriptor(
+        method: .tabSwitch, summary: "Switch the active tab in the session.", isMutating: true,
+        parameters: [
+            sessionParameter,
+            CommandParameter("tab", .string, isRequired: true, summary: "Tab identifier to make active, such as t2.")
+        ])
+    private static let tabCloseDescriptor = CommandDescriptor(
+        method: .tabClose, summary: "Close a tab in the session.", isMutating: true,
+        parameters: [sessionParameter, tabParameter])
+
+    // MARK: - Page navigation
+
+    private static let pageOpenDescriptor = CommandDescriptor(
+        method: .pageOpen, summary: "Navigate a tab to a URL.", isMutating: true,
+        parameters: [
+            sessionParameter,
+            tabParameter,
+            CommandParameter("url", .string, summary: "URL to open (http, https, or about:blank)."),
+            timeoutParameter
+        ])
+
+    private static func historyDescriptor(_ method: RPCMethod, _ summary: String) -> CommandDescriptor {
         CommandDescriptor(
-            method: .pageOpen, summary: "Navigate a tab to a URL.", isMutating: true,
-            parameters: [
-                sessionParameter,
-                tabParameter,
-                CommandParameter("url", .string, summary: "URL to open (http, https, or about:blank)."),
-                timeoutParameter
-            ]),
-        CommandDescriptor(
-            method: .pageBack, summary: "Navigate back in session history.", isMutating: true,
-            parameters: [sessionParameter, tabParameter, timeoutParameter]),
-        CommandDescriptor(
-            method: .pageForward, summary: "Navigate forward in session history.", isMutating: true,
-            parameters: [sessionParameter, tabParameter, timeoutParameter]),
-        CommandDescriptor(
-            method: .pageReload, summary: "Reload the current page.", isMutating: true,
+            method: method, summary: summary, isMutating: true,
             parameters: [sessionParameter, tabParameter, timeoutParameter])
-    ]
+    }
 
-    private static let pageActionDescriptors = [
-        CommandDescriptor(
-            method: .pageClick, summary: "Click an element.", isMutating: true,
-            parameters: [
-                sessionParameter,
-                tabParameter,
-                targetParameter,
-                CommandParameter(
-                    "button", .string, isRequired: false, summary: "Mouse button: left, middle, or right."),
-                CommandParameter("doubleClick", .boolean, isRequired: false, summary: "Perform a double click."),
-                expectedGenerationParameter,
-                includeSnapshotParameter,
-                timeoutParameter
-            ]),
-        CommandDescriptor(
-            method: .pageFill, summary: "Clear and fill an editable element or select option.", isMutating: true,
-            parameters: [
-                sessionParameter,
-                tabParameter,
-                targetParameter,
-                CommandParameter("value", .string, summary: "Text value or option to fill."),
-                expectedGenerationParameter,
-                includeSnapshotParameter,
-                timeoutParameter
-            ]),
-        CommandDescriptor(
-            method: .pageType, summary: "Type text into an element one character at a time.", isMutating: true,
-            parameters: [
-                sessionParameter,
-                tabParameter,
-                targetParameter,
-                CommandParameter("text", .string, summary: "Text to type."),
-                expectedGenerationParameter,
-                includeSnapshotParameter,
-                timeoutParameter
-            ]),
-        CommandDescriptor(
-            method: .pagePress, summary: "Press a key or key combination.", isMutating: true,
-            parameters: [
-                sessionParameter,
-                tabParameter,
-                CommandParameter("key", .string, summary: "Key name or combination, such as Enter or Shift+Tab."),
-                CommandParameter(
-                    "target", .string, isRequired: false,
-                    summary: "Optional target @eN ref or css=<selector> to focus first."),
-                expectedGenerationParameter,
-                includeSnapshotParameter,
-                timeoutParameter
-            ]),
-        CommandDescriptor(
-            method: .pageEval, summary: "Evaluate a JavaScript expression in the page.", isMutating: true,
-            parameters: [
-                sessionParameter,
-                tabParameter,
-                CommandParameter("expression", .string, summary: "JavaScript expression to evaluate."),
-                timeoutParameter
-            ])
-    ]
+    // MARK: - Page actions
 
-    private static let pageQueryDescriptors = [
-        CommandDescriptor(
-            method: .pageSnapshot, summary: "Capture the semantic accessibility tree with element refs.",
-            isMutating: false,
-            parameters: [
-                sessionParameter,
-                tabParameter,
-                CommandParameter(
-                    "mode", .string, isRequired: false, summary: "Snapshot mode: interactive or full.")
-            ]),
-        pageWaitDescriptor,
-        CommandDescriptor(
-            method: .pageScreenshot, summary: "Capture a PNG screenshot of the page.", isMutating: false,
-            parameters: [
-                sessionParameter,
-                tabParameter,
-                CommandParameter("outputPath", .string, isRequired: false, summary: "Destination PNG file path."),
-                CommandParameter("fullPage", .boolean, isRequired: false, summary: "Capture beyond the viewport."),
-                CommandParameter(
-                    "inline", .boolean, isRequired: false,
-                    summary: "Return base64 image data inline instead of a file path.")
-            ]),
-        CommandDescriptor(
-            method: .pageGet, summary: "Read a property of the page or an element.", isMutating: false,
-            parameters: [
-                sessionParameter,
-                tabParameter,
-                CommandParameter(
-                    "property", .string,
-                    summary: "Property name: url, title, text, value, html, attr, or count."),
-                CommandParameter(
-                    "target", .string, isRequired: false, summary: "Target @eN ref or css=<selector>."),
-                CommandParameter(
-                    "attribute", .string, isRequired: false, summary: "Attribute name when property is attr."),
-                expectedGenerationParameter
-            ])
-    ]
+    private static let pageClickDescriptor = CommandDescriptor(
+        method: .pageClick, summary: "Click an element.", isMutating: true,
+        parameters: [
+            sessionParameter,
+            tabParameter,
+            targetParameter,
+            CommandParameter("button", .string, isRequired: false, summary: "Mouse button: left, middle, or right."),
+            CommandParameter("doubleClick", .boolean, isRequired: false, summary: "Perform a double click."),
+            expectedGenerationParameter,
+            includeSnapshotParameter,
+            timeoutParameter
+        ])
+    private static let pageFillDescriptor = CommandDescriptor(
+        method: .pageFill, summary: "Clear and fill an editable element or select option.", isMutating: true,
+        parameters: [
+            sessionParameter,
+            tabParameter,
+            targetParameter,
+            CommandParameter("value", .string, summary: "Text value or option to fill."),
+            expectedGenerationParameter,
+            includeSnapshotParameter,
+            timeoutParameter
+        ])
+    private static let pageTypeDescriptor = CommandDescriptor(
+        method: .pageType, summary: "Type text into an element one character at a time.", isMutating: true,
+        parameters: [
+            sessionParameter,
+            tabParameter,
+            targetParameter,
+            CommandParameter("text", .string, summary: "Text to type."),
+            expectedGenerationParameter,
+            includeSnapshotParameter,
+            timeoutParameter
+        ])
+    private static let pagePressDescriptor = CommandDescriptor(
+        method: .pagePress, summary: "Press a key or key combination.", isMutating: true,
+        parameters: [
+            sessionParameter,
+            tabParameter,
+            CommandParameter("key", .string, summary: "Key name or combination, such as Enter or Shift+Tab."),
+            CommandParameter(
+                "target", .string, isRequired: false, summary: "Optional \(targetForms) to focus first."),
+            expectedGenerationParameter,
+            includeSnapshotParameter,
+            timeoutParameter
+        ])
+    private static let pageEvalDescriptor = CommandDescriptor(
+        method: .pageEval, summary: "Evaluate a JavaScript expression in the page.", isMutating: true,
+        parameters: [
+            sessionParameter,
+            tabParameter,
+            CommandParameter("expression", .string, summary: "JavaScript expression to evaluate."),
+            timeoutParameter
+        ])
 
+    // MARK: - Page queries
+
+    private static let pageSnapshotDescriptor = CommandDescriptor(
+        method: .pageSnapshot, summary: "Capture the semantic accessibility tree with element refs.",
+        isMutating: false,
+        parameters: [
+            sessionParameter,
+            tabParameter,
+            CommandParameter(
+                "mode", .string, isRequired: false, summary: "Snapshot mode: interactive, full, or text."),
+            CommandParameter(
+                "scope", .string, isRequired: false,
+                summary: "Element or frame ref (@eN or @fN) whose subtree is the whole snapshot."),
+            CommandParameter(
+                "depth", .integer, isRequired: false,
+                summary: "Levels of the tree to keep, from 1; deeper nodes are counted, not shown."),
+            CommandParameter(
+                "viewport", .boolean, isRequired: false, summary: "Keep only content inside the viewport."),
+            CommandParameter(
+                "diff", .boolean, isRequired: false,
+                summary: "Show only what changed since the previous snapshot of the same mode."),
+            CommandParameter(
+                "maxTokens", .integer, isRequired: false,
+                summary: "Size budget for the text form, at 4 bytes per token; the rest is counted, not shown.")
+        ])
     private static let pageWaitDescriptor = CommandDescriptor(
         method: .pageWait, summary: "Wait for an element state, text, URL, load, or predicate.", isMutating: false,
         parameters: [
             sessionParameter,
             tabParameter,
-            CommandParameter(
-                "target", .string, isRequired: false, summary: "Optional target @eN ref or css=<selector>."),
+            CommandParameter("target", .string, isRequired: false, summary: "Optional \(targetForms)."),
             CommandParameter(
                 "state", .string, isRequired: false,
                 summary: "Expected target state: visible, attached, hidden, or detached."),
-            CommandParameter(
-                "text", .string, isRequired: false, summary: "Text substring to wait for in the page."),
+            CommandParameter("text", .string, isRequired: false, summary: "Text substring to wait for in the page."),
             CommandParameter("url", .string, isRequired: false, summary: "URL substring to wait for."),
             CommandParameter("load", .boolean, isRequired: false, summary: "Wait for document load completion."),
             CommandParameter(
@@ -198,20 +250,43 @@ extension CommandCatalog {
                 summary: "JavaScript predicate expression returning truthy when done."),
             timeoutParameter
         ])
+    private static let pageScreenshotDescriptor = CommandDescriptor(
+        method: .pageScreenshot, summary: "Capture a PNG screenshot of the page.", isMutating: false,
+        parameters: [
+            sessionParameter,
+            tabParameter,
+            CommandParameter("outputPath", .string, isRequired: false, summary: "Destination PNG file path."),
+            CommandParameter("fullPage", .boolean, isRequired: false, summary: "Capture beyond the viewport."),
+            CommandParameter(
+                "inline", .boolean, isRequired: false,
+                summary: "Return base64 image data inline instead of a file path.")
+        ])
+    private static let pageGetDescriptor = CommandDescriptor(
+        method: .pageGet, summary: "Read a property of the page or an element.", isMutating: false,
+        parameters: [
+            sessionParameter,
+            tabParameter,
+            CommandParameter(
+                "property", .string, summary: "Property name: url, title, text, value, html, attr, or count."),
+            CommandParameter("target", .string, isRequired: false, summary: "Target \(targetForms)."),
+            CommandParameter(
+                "attribute", .string, isRequired: false, summary: "Attribute name when property is attr."),
+            expectedGenerationParameter
+        ])
+
+    // MARK: - Shared parameters
+
+    /// The accepted target forms, for help text.
+    static let targetForms = "@eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]"
 
     private static let sessionParameter = CommandParameter("session", .string, summary: "Session name.")
     private static let tabParameter = CommandParameter(
         "tab", .string, isRequired: false, summary: "Target tab identifier, such as t1. Defaults to the active tab.")
-    private static let targetParameter = CommandParameter(
-        "target", .string, summary: "Target @eN ref or css=<selector>.")
+    private static let targetParameter = CommandParameter("target", .string, summary: "Target \(targetForms).")
     private static let timeoutParameter = CommandParameter(
         "timeoutMs", .integer, isRequired: false, summary: "Timeout in milliseconds.")
     private static let expectedGenerationParameter = CommandParameter(
         "expectedGeneration", .integer, isRequired: false, summary: "Expected snapshot generation.")
     private static let includeSnapshotParameter = CommandParameter(
         "includeSnapshot", .boolean, isRequired: false, summary: "Include the post-action snapshot.")
-
-    private static func descriptors(_ list: [CommandDescriptor]) -> [RPCMethod: CommandDescriptor] {
-        Dictionary(list.map { ($0.method, $0) }) { first, _ in first }
-    }
 }

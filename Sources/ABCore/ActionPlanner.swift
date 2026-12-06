@@ -167,12 +167,12 @@ public enum PageProperty: String, Sendable, Codable, CaseIterable {
 
     private static func validateCountTarget(_ target: ActionTarget?) throws(ABError) {
         guard let target else {
-            throw ABError(.invalidArguments, "getting count requires a css= target")
+            throw ABError(.invalidArguments, "getting count requires a css=, text=, or role= target")
         }
-        guard case .css = target else {
+        if case .elementRef = target {
             throw ABError(
                 .invalidArguments,
-                "getting count requires a css= selector, not a ref",
+                "getting count requires a css=, text=, or role= selector, not a ref",
                 details: ["target": .string(target.description)]
             )
         }

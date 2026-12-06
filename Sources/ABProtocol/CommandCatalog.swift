@@ -34,11 +34,9 @@ public struct CommandDescriptor: Sendable, Equatable {
 public enum CommandCatalog {
     public static let all: [CommandDescriptor] = RPCMethod.allCases.map(descriptor)
 
+    /// Every switch on the way is exhaustive, so a new `RPCMethod` without a descriptor does not compile.
     public static func descriptor(for method: RPCMethod) -> CommandDescriptor {
-        guard let descriptor = registry[method] else {
-            preconditionFailure("CommandCatalog has no descriptor for \(method.rawValue)")
-        }
-        return descriptor
+        daemonDescriptor(for: method)
     }
 
     /// Checks the shape of request params: an object with no unknown key, every required parameter

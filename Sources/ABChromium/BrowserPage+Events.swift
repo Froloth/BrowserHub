@@ -174,6 +174,7 @@ extension BrowserPage {
         if loaderID != mainLoaderID {
             mainLoaderID = loaderID
             refs.mainFrameNavigated()
+            diffBaselines.removeAll()
             frameDocuments = [mainFrameID: FrameDocument(frameID: mainFrameID, loaderID: mainLoaderID)]
             frameSessions = [mainFrameID: mainSessionID]
         } else {

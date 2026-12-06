@@ -3,7 +3,7 @@
 This document is the approved architecture of `agent-browser`. It resolves the open decisions listed in
 [VISION.md](VISION.md). The decisions themselves are recorded in [adr/](adr/).
 
-Each section says what is **implemented** (Phase 1, milestones M1.0 to M1.4, and Phase 2 milestone M2.0) and what is **planned**.
+Each section says what is **implemented** (Phase 1, milestones M1.0 to M1.4, and Phase 2 milestones M2.0 and M2.1) and what is **planned**.
 Statements about Chrome are either measured (see [Measurements](#measurements)) or marked as not measured.
 
 ## Summary
@@ -220,7 +220,12 @@ page text cannot add a line to a snapshot or send an escape sequence to a termin
 are escaped in the text form.
 
 The JSON form has `generation`, `tab`, `url`, `title` and `nodes`; a node has `role` and, when present,
-`name`, `ref`, `value`, `level`, `states` and `children`.
+`name`, `ref`, `value`, `level`, `states` and `children`. Budgeted snapshots add, only when set,
+`markdown`, `omittedNodes`, `omittedHint` and `diff` on the snapshot and `omittedChildren` and
+`omittedHint` on a node, so a plain snapshot keeps its wire form byte for byte.
+
+A run of text keeps the DOM identity of its first text node (or of its parent) in `key`. The key is not
+encoded and gets no ref; it lets `text=` targets resolve to the element that holds the text.
 
 Measured facts the collector and executor rely on (Chrome 159, asserted by `ChromiumIntegrationTests` and
 `PageIntegrationTests`):
@@ -259,18 +264,45 @@ After a navigation the table stays empty until a new snapshot is delivered, so a
 point at a different element on the new page.
 
 Element refs are unique across all frames of a tab. The daemon maps a ref to a CDP session and node id, so
-agents never switch frames. `@fN` refs name frames for `snapshot --scope`. Target grammar: `@eN` and
-`css=…` in Phase 1; `text=…` and `role=button[name="…"]` in Phase 2.
+agents never switch frames. `@fN` refs name frames for `snapshot --scope`.
+
+### Target grammar (implemented)
+
+| Form | Meaning |
+| --- | --- |
+| `@eN` | An element ref from a delivered snapshot |
+| `css=<selector>` | `document.querySelector` in the main frame |
+| `text=<text>` | Case-insensitive substring of a node's name or text run. Whitespace is normalized. |
+| `text="<text>"` or `text='<text>'` | Whole name equal to the text. `\"`, `\'` and `\\` are the only escapes. |
+| `role=<role>` | Lower-case role as the snapshot prints it, followed by optional clauses in any order |
+| `[name="…"]` / `[name=…]` | Quoted: whole name, exact. Unquoted: case-insensitive substring. |
+| `[exact=true\|false]` | Overrides the default of `name`; needs `name` |
+| `[level=N]` | Heading level, from 1 |
+
+Unclosed quotes or brackets, unknown or repeated keys, empty text and trailing characters are
+`invalid_arguments` (exit 2). Every target has a canonical text form (`ActionTarget.description`) that
+parses back to the same target, and the wire form of a target is that text.
+
+`text=` and `role=` are matched by the pure `SelectorMatcher` against a fresh full-mode snapshot of every
+frame (main document, same-site frames, cross-site frames and closed shadow roots); collecting it does not
+touch the ref table. `role=` returns every match in document order. `text=` returns the innermost match:
+when a descendant of a node matches, only the descendant is returned. Password values are never matched,
+because the normalizer never keeps them. An action uses the first match. A match on a text run resolves to
+its parent element (`parentElement`, or the shadow host for text directly in a shadow root), and the
+element must be connected. `get count` counts matches. The design follows a Chrome 159 observation made
+before M2.1 and not asserted by a test: `Accessibility.queryAXTree` matches only whole accessible names and
+reports `StaticText` matches as DOM text nodes.
 
 ### Actions (implemented)
 
-`ActionPlanner` (pure) produces steps and `ActionExecutor` (boundary) runs them: resolve the ref or
-`css=…` target, scroll ancestor frames and the element into view, check actionability (attached, visible,
-enabled, stable across two animation frames capped against headless idle `BeginFrame` throttling, and
-hit-test via `DOM.getNodeForLocation` plus a main-frame top-owner check for cross-site iframes to catch
-overlays), retry until the deadline, dispatch trusted input (`Input.dispatchMouseEvent` sent directly to
-the target frame's `sessionID` in frame-local viewport coordinates with `isTrusted == true`,
-`Input.insertText` / `Input.dispatchKeyEvent`), wait for navigation/load settle, and report.
+`ActionPlanner` (pure) produces steps and `ActionExecutor` (boundary) runs them: resolve the ref,
+`css=…`, `text=…`, or `role=…` target, scroll ancestor frames and the element into view, check
+actionability (attached, visible, enabled, stable across two animation frames capped against headless
+idle `BeginFrame` throttling, and hit-test via `DOM.getNodeForLocation` plus a main-frame top-owner check
+for cross-site iframes to catch overlays), retry until the deadline, dispatch trusted input
+(`Input.dispatchMouseEvent` sent directly to the target frame's `sessionID` in frame-local viewport
+coordinates with `isTrusted == true`, `Input.insertText` / `Input.dispatchKeyEvent`), wait for
+navigation/load settle, and report.
 
 Every action result carries `{url, navigated, generation, domChanged}`. With `--snapshot` the result also
 carries the post-action snapshot, which saves a round trip.
@@ -284,11 +316,40 @@ non-actionable until the deadline (such as disabled or obscured) fails with `act
 | --- | --- |
 | `--mode interactive` | Interactive elements with minimal landmarks and headings. Default. **Implemented.** |
 | `--mode full` | The whole accessibility tree. **Implemented.** |
-| `--mode text` | Readable Markdown (Phase 2) |
-| `--diff` | Changes since the last snapshot delivered for this tab (Phase 2) |
-| `--viewport` | Only nodes that intersect the viewport (Phase 2) |
-| `--scope @eN`, `--depth N` | Subtree and depth limits (Phase 2) |
-| `--max-tokens N` | Deterministic estimate (bytes / 4). Every cut is marked, for example `… 42 more (use --scope @e17)`. (Phase 2) |
+| `--mode text` | Compact Markdown of the full tree: `#` headings, paragraphs with `[Link]` links, nested `- ` lists, `> [Alert] …` messages and one-line control summaries (`Email: [textbox]`, `[x] Remember me`, `Password: [password, filled]`). No refs are assigned. **Implemented.** |
+| `--diff` | Changes since the previous `--diff` or plain snapshot of the same mode in this tab and generation: removed nodes as `- `, new or changed nodes as `+ `, or `diff=unchanged`. Ref-bearing nodes are compared by ref; headings, messages and text by content. Not with `--mode text` or `--scope`. **Implemented.** |
+| `--viewport` | Only content visible in the viewport. Containers whose content is visible stay. **Implemented.** |
+| `--scope @eN\|@fN`, `--depth N` | Subtree of a delivered ref, looked up before the interactive filter; depth from 1 for top-level nodes. **Implemented.** |
+| `--max-tokens N` | Budget of `N * 4` bytes of text output. Tree modes keep the longest run of nodes in document order that fits with its omission lines; Markdown is cut at a line end and ends with `… truncated (increase --max-tokens)`. The header line is never cut. **Implemented.** |
+
+Every cut is counted: on the parent, `… N more (use --scope @e17)` when the parent has a ref, otherwise
+`… N more (increase --depth)` or `… N more (increase --max-tokens)`; at the top level,
+`… M more (increase --max-tokens)`. Emitted nodes plus all counts equal the nodes before the cut.
+
+Ref commit rule (`SnapshotAssembler`, pure): refs are first assigned on a copy of the table, so that cut
+hints name exact refs; depth and token cuts and the diff run on that preview; then only the nodes that are
+delivered (`nodes`, or `diff.addedOrChanged`) are committed to the tab's table. Because a token cut keeps a
+prefix in document order and a depth cut runs before the preview, the committed numbers equal the preview
+numbers. A node that was cut has no ref, so using a guessed ref for it is `stale_ref` (exit 4); `--scope`
+on the hinted ref delivers it. The diff baseline drops refs the table does not hold, so a later diff reports
+those nodes as new. Baselines are keyed by mode, `--viewport` and `--depth` (`DiffBaselineKey`), so a
+filtered diff compares like with like and never replaces the whole-page baseline. A baseline is replaced by
+every `--diff` snapshot with its key and by every interactive or full snapshot without a filter or budget
+(stored under the mode alone), and all baselines are cleared on main-frame navigation. When `--max-tokens`
+cuts a diff, the baseline moves only by the delivered `removed` and `addedOrChanged` entries (for a first
+diff, by the delivered nodes), so the next `--diff` reports the rest.
+
+`--viewport` (`ViewportCollector`): with the flag, the collector resolves every non-ignored node of a frame
+in the frame's isolated world (`DOM.resolveNode`, pipelined) and measures them in one
+`Runtime.callFunctionOn` per frame: the client rect (a `Range` rect for text), clipped by each ancestor
+whose `overflow` is not `visible` (crossing shadow roots to their hosts, skipping `html` and `body`) unless a
+`position: fixed` element on the way escapes them, and by the frame viewport. An element with
+`visibility: hidden` or `collapse`, and text inside one, is not visible, and a node that can no longer be
+resolved counts as not visible. Child frames, including
+cross-site frames, are placed through their owner's content box (`DOM.getBoxModel`) and clipped by the
+owner's visible rect. The main viewport comes from `Page.getLayoutMetrics` (`cssVisualViewport`). Without
+the flag no extra engine call is made. Not modeled: absolutely positioned descendants that escape an
+`overflow` ancestor that is not their containing block, and CSS transforms and clip paths.
 
 Password values are never emitted by snapshots or `get`.
 
@@ -496,8 +557,8 @@ killed daemon once the janitor has run.
 | Milestone | Content | State |
 | --- | --- | --- |
 | M2.0 Multi-tab and popups | `TabID`, `TabInfo`, `BrowserTabs`, per-tab `BrowserPage` event isolation, `--tab`, `openedTab`, `tab list/new/switch/close` | Done |
-| M2.1 Selector grammar and snapshot budgets | `text=…`, `role=…`, `--diff`, `--viewport`, `--scope`, `--depth`, `--max-tokens` | Next |
-| M2.2 Dialogs, secret input, and policy engine | JS dialogs, `fill --secret-stdin` / `--secret-env` with `Redacted<T>`, `PolicyEngine` allow/deny rules | |
+| M2.1 Selector grammar and snapshot budgets | `text=…`, `role=…`, `--mode text`, `--diff`, `--viewport`, `--scope`, `--depth`, `--max-tokens` | Done |
+| M2.2 Dialogs, secret input, and policy engine | JS dialogs, `fill --secret-stdin` / `--secret-env` with `Redacted<T>`, `PolicyEngine` allow/deny rules | Next |
 | M2.3 Cookies, storage, downloads, uploads, and PDF | `Storage.*` cookies and storage, sandboxed downloads and uploads, PDF export | |
 | M2.4 Network, console, emulation, and event streaming | Network and console inspection, interception, viewport emulation, NDJSON `events --watch` | |
 | M2.5 Session journal, resume, and headed relaunch | `state.json`, `session resume`, headed relaunch carrying cookies and tabs | |
@@ -524,9 +585,9 @@ distribution, engine protocol extraction and evaluation of a second adapter.
 
 | Layer | Subject | Method | State |
 | --- | --- | --- | --- |
-| 1. Pure units | Framer, codecs, error and exit codes, paths, refs, normalizer, renderers, command catalog, target/key/URL parsers, action planner | Parameterized `swift-testing`; the framer is cut at every byte boundary; normalized login snapshots match recorded Chrome 159 goldens byte for byte | Implemented |
+| 1. Pure units | Framer, codecs, error and exit codes, paths, refs, normalizer, renderers, command catalog, target/key/URL parsers, selector grammar and matcher, budgeter, Markdown, differ, ref commit rule, action planner | Parameterized `swift-testing`; the framer is cut at every byte boundary; normalized login snapshots match recorded Chrome 159 goldens byte for byte | Implemented |
 | 2. Scripted CDP | `CDPConnection`; the request router without a browser | `ScriptedTransport`, no browser | Implemented |
-| 3. Real Chrome | Launch, multi-frame/shadow-root/OOPIF snapshot collection, action execution, navigation/history/wait, multi-tab and popup isolation | `ABFixtureServer` and headless Chrome | Implemented |
+| 3. Real Chrome | Launch, multi-frame/shadow-root/OOPIF snapshot collection, action execution, navigation/history/wait, multi-tab and popup isolation, `text=`/`role=` across shadow roots and frames, viewport, budgets, text mode and diffs | `ABFixtureServer` and headless Chrome | Implemented |
 | 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor, all 13 page commands, `tab list/new/switch/close`, `--tab`, concurrent FIFO queue, login E2E | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` against both `ab-fake-browser` and real Chrome | Implemented |
 | 5. TUI | Screens | Render goldens and a pty smoke test | Phase 3 |
 
@@ -605,6 +666,19 @@ Verification state of M2.0 (Multi-tab and popups): tested in an active macOS des
 10 times in a row. Popup auto-discovery (`openedTab`), per-tab ref/event isolation, `--tab` targeting, per-tab
 default screenshot filenames (`screenshot-t1-1.png` / `screenshot-t2-1.png`), opener active-tab promotion on
 close, and last-tab close guard are verified against real Chrome.
+
+Verification state of M2.1 (Selector grammar and snapshot budgets): tested in an active macOS desktop
+session against Chrome 159. All 165 tests across 6 targets (`ABCoreTests` 86, `ABProtocolTests` 15,
+`ABCDPTests` 9, `ABChromiumTests` 20, `ABDaemonTests` 10, `ABEndToEndTests` 25) build with zero compiler
+warnings and pass 10 times in a row. `swiftlint lint --strict` reports no violation.
+The login golden snapshots and
+the raw Chrome fixture are unchanged and still match byte for byte. The `/selectors-and-budgets.html`
+fixture covers `text=` and `role=` actions and queries in the main document, a closed shadow root, a
+same-site frame and a cross-site frame; `--viewport` before and after scrolling and with `overflow: hidden`, with a `--viewport --diff` baseline
+kept apart from the whole-page `--diff` baseline;
+`--depth 1` hints, `stale_ref` for a cut node and `--scope @f1` reaching it; `--max-tokens` byte budgets;
+`--mode text` without the password value; and `--diff` baseline, `diff=unchanged`, `+`/`-` after DOM
+changes and usage errors for `--diff --mode text` and `--diff --scope`.
 
 ## Open items
 

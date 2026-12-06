@@ -28,7 +28,7 @@ enum CLIValidation {
     static func snapshotMode(_ raw: String?) throws(ABError) -> SnapshotMode? {
         guard let raw else { return nil }
         guard let mode = SnapshotMode(rawValue: raw) else {
-            throw ABError(.invalidArguments, "invalid snapshot mode \(raw)", hint: "use interactive or full")
+            throw ABError(.invalidArguments, "invalid snapshot mode \(raw)", hint: "use interactive, full, or text")
         }
         return mode
     }

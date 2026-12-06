@@ -83,6 +83,43 @@ import Testing
             for: .tabClose)
     }
 
+    @Test func snapshotBudgetParamsAreDescribedAndAccepted() throws {
+        let names = CommandCatalog.descriptor(for: .pageSnapshot).parameters.map(\.name)
+        #expect(names == ["session", "tab", "mode", "scope", "depth", "viewport", "diff", "maxTokens"])
+        let params = PageSnapshotParams(
+            session: .default, tab: .first, mode: .full, scope: .frame(1), depth: 2, viewport: true, diff: nil,
+            maxTokens: 500)
+        let encoded = try JSONValue(encoding: params)
+        try CommandCatalog.validate(encoded, for: .pageSnapshot)
+        #expect(encoded["scope"] == "@f1")
+        #expect(try encoded.decode(PageSnapshotParams.self) == params)
+        #expect(throws: Never.self) { try params.validated() }
+
+        let invalid = [
+            PageSnapshotParams(session: .default, mode: .text, diff: true),
+            PageSnapshotParams(session: .default, scope: .element(1), diff: true),
+            PageSnapshotParams(session: .default, depth: 0),
+            PageSnapshotParams(session: .default, maxTokens: 0)
+        ]
+        for rejected in invalid {
+            let error = #expect(throws: ABError.self) { try rejected.validated() }
+            #expect(error?.code == .invalidArguments)
+        }
+        let badScope: JSONValue = ["session": "default", "scope": "e1"]
+        #expect(throws: (any Error).self) { try badScope.decode(PageSnapshotParams.self) }
+    }
+
+    @Test func targetParametersNameEverySelectorForm() {
+        let methods: [RPCMethod] = [.pageClick, .pageFill, .pageType, .pagePress, .pageWait, .pageGet]
+        for method in methods {
+            let target = CommandCatalog.descriptor(for: method).parameters.first { $0.name == "target" }
+            #expect(target?.summary.contains("text=<text>") == true, "\(method.rawValue)")
+            #expect(target?.summary.contains("role=<role>") == true, "\(method.rawValue)")
+        }
+        #expect(CommandCatalog.descriptor(for: .pageSnapshot).parameters.first { $0.name == "mode" }?.summary
+            == "Snapshot mode: interactive, full, or text.")
+    }
+
     @Test func mutatingFlagsMatchCommandSemantics() {
         let nonMutating: Set<RPCMethod> = [
             .hello, .daemonStatus, .sessionList, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet, .tabList
@@ -123,7 +160,13 @@ import Testing
         WrongShape(
             .pageClick, ["session": "default", "target": "@e1", "doubleClick": "yes"],
             "the parameter doubleClick of page.click must be a boolean"),
-        WrongShape(.pageOpen, ["session": "default"], "page.open requires the parameter url")
+        WrongShape(.pageOpen, ["session": "default"], "page.open requires the parameter url"),
+        WrongShape(
+            .pageSnapshot, ["session": "default", "depth": "1"],
+            "the parameter depth of page.snapshot must be a whole number"),
+        WrongShape(
+            .pageSnapshot, ["session": "default", "viewport": 1],
+            "the parameter viewport of page.snapshot must be a boolean")
     ]
 
     @Test(arguments: wrongShapes)

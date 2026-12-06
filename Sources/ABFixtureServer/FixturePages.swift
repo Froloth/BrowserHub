@@ -13,6 +13,10 @@ public enum FixturePages {
         switch (request.method, request.path) {
         case ("GET", "/frames.html"):
             return FixtureResponse(body: frames(port: request.port))
+        case ("GET", "/selectors-and-budgets.html"):
+            return FixtureResponse(body: selectorsAndBudgets(port: request.port))
+        case ("GET", "/selector-frame.html"):
+            return FixtureResponse(body: selectorFrame(query: request.query))
         case ("GET", "/login"):
             let hasError = queryParameters(request.query)["error"] == "1"
             return FixtureResponse(body: login(port: request.port, hasError: hasError))

@@ -74,7 +74,7 @@ enum PageInspector {
         on page: isolated BrowserPage
     ) async throws(ABError) -> JSONValue {
         guard case .css(let selector) = target else {
-            throw ABError(.invalidArguments, "getting count requires a css= selector")
+            return try await SelectorResolver.count(target, on: page)
         }
         try await assertValidCSSSelector(
             selector, sessionID: page.mainSessionID, frameID: page.mainFrameID, on: page)

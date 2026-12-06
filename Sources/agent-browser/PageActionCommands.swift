@@ -12,7 +12,7 @@ struct ClickCommand: ABCommand {
     static let commandName = "click"
     @OptionGroup var options: GlobalOptions
 
-    @Argument(help: "Target @eN ref or css=<selector>.")
+    @Argument(help: "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"].")
     var target: String
 
     @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
@@ -62,7 +62,7 @@ struct FillCommand: ABCommand {
     static let commandName = "fill"
     @OptionGroup var options: GlobalOptions
 
-    @Argument(help: "Target @eN ref or css=<selector>.")
+    @Argument(help: "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"].")
     var target: String
 
     @Argument(help: "Value or option to fill.")
@@ -108,7 +108,7 @@ struct TypeCommand: ABCommand {
     static let commandName = "type"
     @OptionGroup var options: GlobalOptions
 
-    @Argument(help: "Target @eN ref or css=<selector>.")
+    @Argument(help: "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"].")
     var target: String
 
     @Argument(help: "Text to type.")
@@ -160,7 +160,9 @@ struct PressCommand: ABCommand {
     @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
     var tab: String?
 
-    @Option(name: .long, help: "Optional target @eN ref or css=<selector> to focus first.")
+    @Option(
+        name: .long,
+        help: "Optional target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"] to focus first.")
     var target: String?
 
     @Option(name: .long, help: "Expected snapshot generation.")

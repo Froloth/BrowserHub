@@ -2,14 +2,38 @@
 ///
 /// The result depends only on the input: the same trees give the same nodes in the same order.
 public enum SnapshotNormalizer {
+    /// The cleaned-up tree. With a `scopeKey` that names no node of the tree the result is empty; use
+    /// `normalizeScoped(_:options:)` to tell that case apart.
     public static func normalize(_ raw: RawSnapshot, options: SnapshotOptions = SnapshotOptions()) -> [SnapshotNode] {
-        var builder = Builder(raw: raw)
+        normalizeScoped(raw, options: options) ?? []
+    }
+
+    /// Like `normalize(_:options:)`, but nil when `options.scopeKey` names no node of the cleaned-up tree.
+    ///
+    /// The scope is looked up in the whole tree before the interactive view runs, so a scope root that the
+    /// interactive view would fold away is still found. The scope root itself is always kept.
+    public static func normalizeScoped(_ raw: RawSnapshot, options: SnapshotOptions) -> [SnapshotNode]? {
+        var builder = Builder(raw: raw, viewportOnly: options.viewportOnly)
         var nodes = builder.content(of: raw.main)
-        if options.mode == .interactive {
+        if let scopeKey = options.scopeKey {
+            guard var root = node(withKey: scopeKey, in: nodes) else { return nil }
+            if options.mode == .interactive {
+                root.children = interactiveView(of: root.children)
+            }
+            nodes = [root]
+        } else if options.mode == .interactive {
             nodes = interactiveView(of: nodes)
         }
         // Names are cut last, so every comparison above sees whole names.
         return withShortNames(nodes, limit: options.maxNameLength)
+    }
+
+    private static func node(withKey key: NodeKey, in nodes: [SnapshotNode]) -> SnapshotNode? {
+        for node in nodes {
+            if node.key == key { return node }
+            if let found = self.node(withKey: key, in: node.children) { return found }
+        }
+        return nil
     }
 
     private static func withShortNames(_ nodes: [SnapshotNode], limit: Int) -> [SnapshotNode] {
@@ -47,10 +71,12 @@ public enum SnapshotNormalizer {
 
 private struct Builder {
     private let framesByOwner: [NodeKey: RawFrame]
+    private let viewportOnly: Bool
     /// A frame is emitted once, which also stops frames that claim to contain each other.
     private var emittedDocuments: Set<FrameDocument> = []
 
-    init(raw: RawSnapshot) {
+    init(raw: RawSnapshot, viewportOnly: Bool) {
+        self.viewportOnly = viewportOnly
         var owned: [NodeKey: RawFrame] = [:]
         for frame in raw.childFrames {
             if let owner = frame.owner, owned[owner] == nil {
@@ -78,30 +104,43 @@ private struct Builder {
         var visited: Set<String>
     }
 
+    /// Text nodes that follow each other under one parent are one run of text.
+    private struct TextRun {
+        var text = ""
+        /// The DOM node of the first text node in the run that has one.
+        var backendNodeID: Int?
+
+        mutating func flush(parent: RawAXNode, document: FrameDocument, into result: inout [SnapshotNode]) {
+            let normalized = SnapshotText.normalized(text)
+            if !normalized.isEmpty {
+                let key = (backendNodeID ?? parent.backendNodeID).map { backendNodeID in
+                    NodeKey(document: document, backendNodeID: backendNodeID)
+                }
+                result.append(SnapshotNode(role: AXRole.text, name: normalized, key: key))
+            }
+            self = Self()
+        }
+    }
+
     private mutating func childNodes(of parent: RawAXNode, in scope: inout FrameScope) -> [SnapshotNode] {
         var result: [SnapshotNode] = []
-        // Text nodes that follow each other under one parent are one run of text.
-        var run = ""
-        func flush(_ run: inout String, into result: inout [SnapshotNode]) {
-            let text = SnapshotText.normalized(run)
-            run = ""
-            if !text.isEmpty {
-                result.append(SnapshotNode(role: AXRole.text, name: text))
-            }
-        }
+        var run = TextRun()
         for id in parent.childIDs {
             guard let child = scope.index[id], scope.visited.insert(id).inserted else { continue }
             if AXRole.dropped.contains(child.role) { continue }
             if child.role == AXRole.lineBreak {
-                run += "\n"
+                run.text += "\n"
             } else if child.role == AXRole.text {
-                if !child.isIgnored { run += child.name }
+                if !child.isIgnored, !(viewportOnly && child.inViewport == false) {
+                    run.text += child.name
+                    run.backendNodeID = run.backendNodeID ?? child.backendNodeID
+                }
             } else {
-                flush(&run, into: &result)
+                run.flush(parent: parent, document: scope.document, into: &result)
                 result += normalize(child, in: &scope)
             }
         }
-        flush(&run, into: &result)
+        run.flush(parent: parent, document: scope.document, into: &result)
         return result
     }
 
@@ -138,6 +177,9 @@ private struct Builder {
         result.value = normalizedValue
         result.children = children
 
+        if viewportOnly, node.inViewport == false, children.isEmpty {
+            return []
+        }
         let isPlain = name.isEmpty && result.value == nil && !result.isInteractive && node.role != AXRole.iframe
         if isPlain, children.isEmpty {
             return []

@@ -1,5 +1,5 @@
 /// A handle that a snapshot gives the caller: `@e12` names a page element, `@f2` names a frame.
-public enum Ref: Sendable, Hashable, CustomStringConvertible {
+public enum Ref: Sendable, Hashable, Codable, CustomStringConvertible {
     case element(Int)
     case frame(Int)
 
@@ -27,6 +27,15 @@ public enum Ref: Sendable, Hashable, CustomStringConvertible {
         case .element(let number): "@e\(number)"
         case .frame(let number): "@f\(number)"
         }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        try self.init(parsing: try decoder.singleValueContainer().decode(String.self))
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(description)
     }
 
     private static func invalid(_ text: String) -> ABError {

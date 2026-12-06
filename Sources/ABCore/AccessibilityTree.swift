@@ -80,6 +80,8 @@ public struct RawAXNode: Sendable, Equatable, Codable {
     /// State properties by ARIA name with the value in text form: `checked` is `true`, `false` or `mixed`,
     /// `level` is a number, and so on. Unknown properties are ignored.
     public var properties: [String: String]
+    /// Whether any part of the node is visible in the main viewport. Nil when the engine did not check.
+    public var inViewport: Bool?
 
     public init(
         id: String,

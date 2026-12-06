@@ -50,7 +50,12 @@ enum SnapshotCollector {
         }
     }
 
-    static func collect(on page: isolated BrowserPage) async throws(ABError) -> CollectedRawSnapshot {
+    /// Reads every frame's tree. With `collectViewport` each node also gets `inViewport`; without it no
+    /// extra engine call is made.
+    static func collect(
+        on page: isolated BrowserPage,
+        collectViewport: Bool = false
+    ) async throws(ABError) -> CollectedRawSnapshot {
         let deadline = page.clock.now + .seconds(5)
         await page.waitForPendingOOPIFs(until: deadline)
 
@@ -65,8 +70,12 @@ enum SnapshotCollector {
 
         let mainFrame = try await collectFrame(mainDescriptor, owner: nil, on: page)
         let childFrames = try await collectChildFrames(state, on: page)
+        var raw = RawSnapshot(main: mainFrame, childFrames: childFrames)
+        if collectViewport {
+            raw = try await ViewportCollector.annotate(raw, on: page)
+        }
         return CollectedRawSnapshot(
-            raw: RawSnapshot(main: mainFrame, childFrames: childFrames),
+            raw: raw,
             url: summary.url,
             title: summary.title
         )

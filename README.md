@@ -4,7 +4,7 @@ A Swift-based, complete CLI/terminal agentic browser built for both autonomous A
 
 ## Status
 
-**Phase 2 in progress (M2.0 complete; Phase 1 M1.0–M1.4 complete) — multi-tab headless agentic CLI.**
+**Phase 2 in progress (M2.0–M2.1 complete; Phase 1 M1.0–M1.4 complete) — multi-tab headless agentic CLI.**
 
 The CLI auto-starts `agent-browserd`, launches headless Chrome over the DevTools pipe, and manages
 isolated ephemeral sessions or persistent named profiles (`session open --profile work`). A starting
@@ -15,6 +15,13 @@ and snapshots isolated across shadow roots and cross-site frames while keeping p
 blocked across snapshots and `get` (`eval` runs unrestricted page JavaScript; CLI `fill` takes argv until
 Phase 2 `--secret-stdin`/`--secret-env`).
 
+Targets are `@eN` refs, `css=<selector>`, `text=<text>` (case-insensitive substring; quote it for an
+exact match) or `role=<role>[name="…"][exact=false][level=N]`; text and role targets reach into closed
+shadow roots and cross-site frames. Snapshots can be cut to a budget: `--mode text` (Markdown),
+`--viewport`, `--scope @eN|@fN`, `--depth N`, `--max-tokens N` (4 bytes per token) and `--diff`. Every cut
+is counted on a `… N more (use --scope @e7)` line, and a node that was cut gets no ref until a snapshot
+delivers it.
+
 ```bash
 eyebuild swift dev -- build
 eyebuild swift dev -- test
@@ -24,6 +31,12 @@ AB="$(eyebuild swift dev -- build --show-bin-path | tail -1)/agent-browser"
 "$AB" snapshot
 "$AB" fill @e1 agent@example.test
 "$AB" click @e4 --snapshot
+"$AB" click 'role=button[name="Continue"]'
+"$AB" get count 'text=Reset'
+"$AB" snapshot --depth 1 --max-tokens 400
+"$AB" snapshot --scope @f1
+"$AB" snapshot --viewport --mode text
+"$AB" snapshot --diff
 "$AB" tab new https://example.test/docs
 "$AB" tab list
 "$AB" snapshot --tab t1

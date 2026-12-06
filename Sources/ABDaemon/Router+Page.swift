@@ -47,14 +47,7 @@ extension Router {
     func routePageQuery(_ method: RPCMethod, _ request: RPCRequest) async throws(ABError) -> Reply {
         switch method {
         case .pageSnapshot:
-            let params = try decode(PageSnapshotParams.self, from: request)
-            let mode = params.mode ?? .interactive
-            let snapshot = try await withPage(
-                of: params.session, tab: params.tab, timeout: .seconds(15)
-            ) { page async throws(ABError) in
-                try await page.snapshot(mode: mode)
-            }
-            return try reply(request, snapshot)
+            return try reply(request, try await pageSnapshot(try decode(PageSnapshotParams.self, from: request)))
         case .pageWait:
             return try reply(request, try await pageWait(try decode(PageWaitParams.self, from: request)))
         case .pageEval:
@@ -63,6 +56,23 @@ extension Router {
             return try reply(request, try await pageScreenshot(try decode(PageScreenshotParams.self, from: request)))
         default:
             return try reply(request, try await pageGet(try decode(PageGetParams.self, from: request)))
+        }
+    }
+
+    private func pageSnapshot(_ params: PageSnapshotParams) async throws(ABError) -> Snapshot {
+        try params.validated()
+        let snapshotRequest = SnapshotRequest(
+            mode: params.mode ?? .interactive,
+            scope: params.scope,
+            maxDepth: params.depth,
+            viewportOnly: params.viewport ?? false,
+            diff: params.diff ?? false,
+            maxTokens: params.maxTokens
+        )
+        return try await withPage(
+            of: params.session, tab: params.tab, timeout: .seconds(15)
+        ) { page async throws(ABError) in
+            try await page.snapshot(request: snapshotRequest)
         }
     }
 

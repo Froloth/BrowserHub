@@ -42,9 +42,7 @@ import Testing
     @Test(arguments: ["ABCore", "ABProtocol"])
     func targetIsPure(target: String) throws {
         let directory = Self.sourcesDirectory.appendingPathComponent(target)
-        let files = try FileManager.default
-            .contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            .filter { $0.pathExtension == "swift" }
+        let files = Self.swiftFiles(under: directory)
         #expect(!files.isEmpty)
         for file in files {
             let source = try String(contentsOf: file, encoding: .utf8)
