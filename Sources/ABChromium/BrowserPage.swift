@@ -62,6 +62,14 @@ public actor BrowserPage {
     var eventWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
     var nextScreenshotIndex = 0
 
+    /// The JavaScript dialog that blocks the page, and the CDP session that reported it.
+    var openDialog: OpenDialog?
+    /// Counts dialogs opened, so a command can tell whether one opened while it ran.
+    var dialogSequence = 0
+    var nextInFlightID = 0
+    /// CDP commands waiting on the renderer; a dialog that opens cancels them.
+    var inFlightSends: [Int: Task<JSONValue, any Error>] = [:]
+
     public init(tabID: TabID, targetID: String, connection: CDPConnection, process: ChildProcess) {
         self.tabID = tabID
         self.targetID = targetID
@@ -86,6 +94,57 @@ public actor BrowserPage {
 extension BrowserPage {
     public func open(_ url: PageURL, timeout: Duration = .seconds(30)) async throws(ABError) -> NavigationOutcome {
         try await ensureAttached()
+        return try await dialogAwareNavigation { () async throws(ABError) -> NavigationOutcome in
+            try await performOpen(url, timeout: timeout)
+        }
+    }
+
+    public func back(timeout: Duration = .seconds(30)) async throws(ABError) -> NavigationOutcome {
+        try await ensureAttached()
+        return try await dialogAwareNavigation { () async throws(ABError) -> NavigationOutcome in
+            try await navigateHistory(delta: -1, timeout: timeout)
+        }
+    }
+
+    public func forward(timeout: Duration = .seconds(30)) async throws(ABError) -> NavigationOutcome {
+        try await ensureAttached()
+        return try await dialogAwareNavigation { () async throws(ABError) -> NavigationOutcome in
+            try await navigateHistory(delta: 1, timeout: timeout)
+        }
+    }
+
+    public func reload(timeout: Duration = .seconds(30)) async throws(ABError) -> NavigationOutcome {
+        try await ensureAttached()
+        return try await dialogAwareNavigation { () async throws(ABError) -> NavigationOutcome in
+            let deadline = clock.now + timeout
+            let preLoad = loadCounter
+            _ = try await sendWithDeadline(deadline, what: "reload") { [self] in
+                try await self.send("Page.reload", sessionID: self.mainSessionID)
+            }
+            try await waitUntil(deadline: deadline, what: "page reload") {
+                loadCounter > preLoad && !frameLoading.contains(mainFrameID)
+            }
+            await waitForPendingOOPIFs(until: deadline)
+            return await navigationOutcome(navigated: true)
+        }
+    }
+
+    /// The URL of the history entry `delta` steps from the current one, or nil when there is none.
+    public func historyEntryURL(delta: Int) async throws(ABError) -> String? {
+        try await ensureAttached()
+        let history = try await send("Page.getNavigationHistory", sessionID: mainSessionID)
+        guard let currentIndex = history["currentIndex"]?.intValue, let entries = history["entries"]?.arrayValue,
+            entries.indices.contains(currentIndex + delta)
+        else { return nil }
+        return entries[currentIndex + delta]["url"]?.stringValue
+    }
+
+    /// The main frame URL as last reported by the browser.
+    public func lastKnownURL() -> String {
+        currentURL
+    }
+
+    private func performOpen(_ url: PageURL, timeout: Duration) async throws(ABError) -> NavigationOutcome {
         let deadline = clock.now + timeout
         let preLoad = loadCounter
         let preWithin = withinDocumentCounter
@@ -121,30 +180,7 @@ extension BrowserPage {
         )
     }
 
-    public func back(timeout: Duration = .seconds(30)) async throws(ABError) -> NavigationOutcome {
-        try await navigateHistory(delta: -1, timeout: timeout)
-    }
-
-    public func forward(timeout: Duration = .seconds(30)) async throws(ABError) -> NavigationOutcome {
-        try await navigateHistory(delta: 1, timeout: timeout)
-    }
-
-    public func reload(timeout: Duration = .seconds(30)) async throws(ABError) -> NavigationOutcome {
-        try await ensureAttached()
-        let deadline = clock.now + timeout
-        let preLoad = loadCounter
-        _ = try await sendWithDeadline(deadline, what: "reload") { [self] in
-            try await self.send("Page.reload", sessionID: self.mainSessionID)
-        }
-        try await waitUntil(deadline: deadline, what: "page reload") {
-            loadCounter > preLoad && !frameLoading.contains(mainFrameID)
-        }
-        await waitForPendingOOPIFs(until: deadline)
-        return await navigationOutcome(navigated: true)
-    }
-
     private func navigateHistory(delta: Int, timeout: Duration) async throws(ABError) -> NavigationOutcome {
-        try await ensureAttached()
         let deadline = clock.now + timeout
         let history = try await send("Page.getNavigationHistory", sessionID: mainSessionID)
         guard let currentIndex = history["currentIndex"]?.intValue,
@@ -199,6 +235,15 @@ extension BrowserPage {
 
     public func eval(expression: String, timeout: Duration = .seconds(10)) async throws(ABError) -> EvalOutcome {
         try await ensureAttached()
+        return try await runDialogAware { () async throws(ABError) -> EvalOutcome in
+            try await evaluate(expression, timeout: timeout)
+        } interrupted: { dialog in
+            EvalOutcome(
+                tab: tabID.rawValue, url: currentURL, generation: refs.generation, value: .null, dialog: dialog)
+        }
+    }
+
+    private func evaluate(_ expression: String, timeout: Duration) async throws(ABError) -> EvalOutcome {
         let deadline = clock.now + timeout
         let response = try await sendWithDeadline(deadline, what: "eval") { [self] in
             try await self.send(
@@ -298,81 +343,5 @@ extension BrowserPage {
             throw ABError(.actionFailed, "cannot write screenshot to \(destination): \(error.localizedDescription)")
         }
         return destination
-    }
-}
-
-// MARK: - Actions
-
-extension BrowserPage {
-    public func click(
-        target: ActionTarget,
-        button: MouseButton = .left,
-        doubleClick: Bool = false,
-        expectedGeneration: Int? = nil,
-        includeSnapshot: Bool = false,
-        timeout: Duration = .seconds(10)
-    ) async throws(ABError) -> ActionOutcome {
-        try await runAction(
-            .click(
-                target: target,
-                options: ClickOptions(button: button, doubleClick: doubleClick),
-                expectedGeneration: expectedGeneration
-            ),
-            includeSnapshot: includeSnapshot,
-            timeout: timeout
-        )
-    }
-
-    public func fill(
-        target: ActionTarget,
-        value: String,
-        expectedGeneration: Int? = nil,
-        includeSnapshot: Bool = false,
-        timeout: Duration = .seconds(10)
-    ) async throws(ABError) -> ActionOutcome {
-        try await runAction(
-            .fill(target: target, value: value, expectedGeneration: expectedGeneration),
-            includeSnapshot: includeSnapshot,
-            timeout: timeout
-        )
-    }
-
-    public func type(
-        target: ActionTarget,
-        text: String,
-        expectedGeneration: Int? = nil,
-        includeSnapshot: Bool = false,
-        timeout: Duration = .seconds(10)
-    ) async throws(ABError) -> ActionOutcome {
-        try await runAction(
-            .type(target: target, text: text, expectedGeneration: expectedGeneration),
-            includeSnapshot: includeSnapshot,
-            timeout: timeout
-        )
-    }
-
-    public func press(
-        key: KeyPress,
-        target: ActionTarget? = nil,
-        expectedGeneration: Int? = nil,
-        includeSnapshot: Bool = false,
-        timeout: Duration = .seconds(10)
-    ) async throws(ABError) -> ActionOutcome {
-        try await runAction(
-            .press(key: key, target: target, expectedGeneration: expectedGeneration),
-            includeSnapshot: includeSnapshot,
-            timeout: timeout
-        )
-    }
-
-    private func runAction(
-        _ command: ActionCommand,
-        includeSnapshot: Bool,
-        timeout: Duration
-    ) async throws(ABError) -> ActionOutcome {
-        try await ensureAttached()
-        let steps = ActionPlanner.plan(command)
-        return try await ActionExecutor.execute(
-            steps, includeSnapshot: includeSnapshot, timeout: timeout, on: self)
     }
 }

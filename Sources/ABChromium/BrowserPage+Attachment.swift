@@ -159,13 +159,15 @@ extension BrowserPage {
 
     // MARK: - CDP requests
 
+    /// Sends a command. While a JavaScript dialog blocks the page, renderer commands fail at once.
     func send(_ method: String, params: JSONValue? = nil, sessionID: String? = nil) async throws(ABError) -> JSONValue {
+        try checkDialog(before: method)
         do {
-            return try await connection.send(method, params: params, sessionID: sessionID)
+            return try await interruptibleSend(method, params: params, sessionID: sessionID)
         } catch let error as CDPError {
             throw Self.mapCDPError(error, method: method)
         } catch {
-            throw ABError(.engineError, "\(method) failed: \(error)")
+            throw dialogInterruption() ?? ABError(.engineError, "\(method) failed: \(error)")
         }
     }
 
@@ -174,8 +176,9 @@ extension BrowserPage {
     func sendAllowingRemoteFailure(
         _ method: String, params: JSONValue? = nil, sessionID: String? = nil
     ) async throws(ABError) -> JSONValue? {
+        try checkDialog(before: method)
         do {
-            return try await connection.send(method, params: params, sessionID: sessionID)
+            return try await interruptibleSend(method, params: params, sessionID: sessionID)
         } catch let error as CDPError {
             switch error {
             case .remote:
@@ -184,7 +187,7 @@ extension BrowserPage {
                 throw Self.mapCDPError(error, method: method)
             }
         } catch {
-            throw ABError(.engineError, "\(method) failed: \(error)")
+            throw dialogInterruption() ?? ABError(.engineError, "\(method) failed: \(error)")
         }
     }
 

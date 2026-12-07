@@ -34,6 +34,7 @@ struct Root: AsyncParsableCommand {
             ForwardCommand.self,
             ReloadCommand.self,
             TabCommand.self,
+            DialogCommand.self,
             SessionCommand.self,
             DaemonCommand.self
         ]
@@ -57,10 +58,26 @@ struct SessionCommand: AsyncParsableCommand {
             help: "Named profile that outlives the session. Without it the profile is deleted on close.")
         var profile: String?
 
+        @Option(
+            name: .customLong("allow-domain"),
+            help: "Host the session may open (example.com or *.example.com). Repeatable; others are blocked.")
+        var allowDomains: [String] = []
+
+        @Option(
+            name: .customLong("deny-domain"),
+            help: "Host the session may never open. Repeatable; deny rules win over allow rules.")
+        var denyDomains: [String] = []
+
+        @Flag(name: .long, help: "Block eval and wait --fn page scripts.")
+        var noEval = false
+
         func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
             let id = try options.sessionID(environment: context.environment)
             let profileName = try profile.map { name throws(ABError) in try ProfileName(name) }
-            let params = SessionOpenParams(session: id, profile: profileName)
+            let flags = PolicyConfig(allowDomains: allowDomains, denyDomains: denyDomains, allowEval: !noEval)
+            let policy = try PolicyConfig.fromEnvironment(context.environment).merging(flags)
+            _ = try PolicyEngine(policy)
+            let params = SessionOpenParams(session: id, profile: profileName, policy: policy)
             let result = try await context.daemon(autoStart: true) { connection throws(ABError) in
                 try await connection.call(.sessionOpen, params: params, as: SessionOpenResult.self)
             }
@@ -159,5 +176,11 @@ private func describe(_ session: SessionInfo) -> String {
     let mode = session.browser.headless ? "headless" : "headed"
     let profile = session.profile.map { " profile \($0)" } ?? ""
     let browser = session.browser
-    return "\(session.id) \(session.state.rawValue) \(browser.product) pid \(browser.pid) \(mode)\(profile)"
+    var policy = ""
+    if let config = session.policy {
+        policy += config.allowDomains.isEmpty ? "" : " allow=" + config.allowDomains.joined(separator: ",")
+        policy += config.denyDomains.isEmpty ? "" : " deny=" + config.denyDomains.joined(separator: ",")
+        policy += config.allowEval ? "" : " no-eval"
+    }
+    return "\(session.id) \(session.state.rawValue) \(browser.product) pid \(browser.pid) \(mode)\(profile)\(policy)"
 }

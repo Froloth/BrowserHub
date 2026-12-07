@@ -37,7 +37,7 @@ public enum FixturePages {
                 body: ""
             )
         default:
-            return nil
+            return phase2Response(request)
         }
     }
 
@@ -69,7 +69,7 @@ public enum FixturePages {
         return FixtureResponse(status: 303, headers: [("Location", "/login?error=1")], body: "")
     }
 
-    private static func queryParameters(_ encoded: String) -> [String: String] {
+    static func queryParameters(_ encoded: String) -> [String: String] {
         var result: [String: String] = [:]
         for pair in encoded.split(separator: "&") {
             let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)

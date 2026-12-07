@@ -1,14 +1,20 @@
 public import ABCore
 
-public struct NavigationOutcome: Sendable, Equatable {
+/// An outcome that reports a JavaScript dialog left open by the command.
+protocol DialogReporting {
+    var dialog: PendingDialog? { get set }
+}
+
+public struct NavigationOutcome: Sendable, Equatable, DialogReporting {
     public var tab: String
     public var url: String
     public var title: String
     public var generation: Int
     public var navigated: Bool
+    public var dialog: PendingDialog?
 }
 
-public struct ActionOutcome: Sendable, Equatable {
+public struct ActionOutcome: Sendable, Equatable, DialogReporting {
     public var tab: String
     public var url: String
     public var generation: Int
@@ -16,6 +22,7 @@ public struct ActionOutcome: Sendable, Equatable {
     public var domChanged: Bool
     public var snapshot: Snapshot?
     public var openedTab: TabID?
+    public var dialog: PendingDialog?
 }
 
 public struct WaitOutcome: Sendable, Equatable {
@@ -25,11 +32,23 @@ public struct WaitOutcome: Sendable, Equatable {
     public var matched: Bool
 }
 
-public struct EvalOutcome: Sendable, Equatable {
+public struct EvalOutcome: Sendable, Equatable, DialogReporting {
     public var tab: String
     public var url: String
     public var generation: Int
     public var value: JSONValue
+    public var dialog: PendingDialog?
+}
+
+/// The dialog a `dialog accept` or `dialog dismiss` answered and the page state afterwards.
+public struct DialogHandleOutcome: Sendable, Equatable {
+    public var tab: TabID
+    public var handled: PendingDialog
+    public var accepted: Bool
+    public var url: String
+    public var generation: Int
+    /// A further dialog that opened right after the answer.
+    public var dialog: PendingDialog?
 }
 
 public struct ScreenshotOutcome: Sendable, Equatable {

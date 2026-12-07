@@ -49,6 +49,8 @@ struct Router: Sendable {
             return try await routePageQuery(method, request)
         case .tabList, .tabNew, .tabSwitch, .tabClose:
             return try await routeTab(method, request)
+        case .dialogStatus, .dialogAccept, .dialogDismiss:
+            return try await routeDialog(method, request)
         }
     }
 
@@ -86,7 +88,9 @@ struct Router: Sendable {
             return result
         case .sessionOpen:
             let params = try decode(SessionOpenParams.self, from: request)
-            return try reply(request, try await sessions.open(params.session, profile: params.profile))
+            let requested = params.policy
+            let policy = requested.isPermissive ? nil : try PolicyEngine(requested)
+            return try reply(request, try await sessions.open(params.session, profile: params.profile, policy: policy))
         case .sessionList:
             return try reply(request, SessionListResult(sessions: await sessions.list()))
         default:
@@ -107,8 +111,14 @@ struct Router: Sendable {
         case .tabNew:
             let params = try decode(TabNewParams.self, from: request)
             let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(30)
+            let policy = await sessions.policy(of: params.session)
+            if let url = params.url {
+                try policy.checkNavigation(to: url.rawValue)
+            }
             let outcome = try await withTabs(of: params.session, timeout: timeout) { tabs async throws(ABError) in
-                try await tabs.newTab(url: params.url, timeout: timeout)
+                let outcome = try await tabs.newTab(url: params.url, timeout: timeout)
+                try await Self.enforce(policy, after: outcome.tab.url, on: try await tabs.page(for: outcome.tab.id))
+                return outcome
             }
             return try reply(
                 request, TabNewResult(tab: outcome.tab, navigated: outcome.navigated, generation: outcome.generation))
@@ -173,14 +183,14 @@ struct Router: Sendable {
     static func navigationResult(_ outcome: NavigationOutcome) -> PageNavigationResult {
         PageNavigationResult(
             tab: outcome.tab, url: outcome.url, title: outcome.title,
-            generation: outcome.generation, navigated: outcome.navigated)
+            generation: outcome.generation, navigated: outcome.navigated, dialog: outcome.dialog)
     }
 
     static func actionResult(_ outcome: ActionOutcome) -> ActionResult {
         ActionResult(
             tab: outcome.tab, url: outcome.url, generation: outcome.generation,
             navigated: outcome.navigated, domChanged: outcome.domChanged, snapshot: outcome.snapshot,
-            openedTab: outcome.openedTab)
+            openedTab: outcome.openedTab, dialog: outcome.dialog)
     }
 
     func decode<T: Decodable>(_ type: T.Type, from request: RPCRequest) throws(ABError) -> T {

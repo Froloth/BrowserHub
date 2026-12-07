@@ -314,7 +314,7 @@ extension ActionExecutor {
         case "done":
             return
         case "select-missing":
-            throw ABError(.actionFailed, "no option matching \"\(value)\"")
+            throw ABError(.actionFailed, "no option matches the fill value", hint: "fill with an option value or label")
         default:
             break
         }

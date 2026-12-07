@@ -9,9 +9,9 @@ extension CommandCatalog {
         case .hello: helloDescriptor
         case .daemonStatus: daemonStatusDescriptor
         case .daemonStop: daemonStopDescriptor
-        case .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageBack, .pageForward, .pageReload,
-            .pageClick, .pageFill, .pageType, .pagePress, .pageEval, .pageSnapshot, .pageWait, .pageScreenshot,
-            .pageGet, .tabList, .tabNew, .tabSwitch, .tabClose:
+        case .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageSnapshot, .pageClick, .pageFill, .pageType,
+            .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack, .pageForward, .pageReload, .tabList,
+            .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss:
             sessionDescriptor(for: method)
         }
     }
@@ -21,9 +21,9 @@ extension CommandCatalog {
         case .sessionOpen: sessionOpenDescriptor
         case .sessionList: sessionListDescriptor
         case .sessionClose: sessionCloseDescriptor
-        case .hello, .daemonStatus, .daemonStop, .pageOpen, .pageBack, .pageForward, .pageReload, .pageClick,
-            .pageFill, .pageType, .pagePress, .pageEval, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet,
-            .tabList, .tabNew, .tabSwitch, .tabClose:
+        case .hello, .daemonStatus, .daemonStop, .pageOpen, .pageSnapshot, .pageClick, .pageFill, .pageType, .pagePress,
+            .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack, .pageForward, .pageReload, .tabList, .tabNew,
+            .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss:
             pageNavigationDescriptor(for: method)
         }
     }
@@ -34,9 +34,9 @@ extension CommandCatalog {
         case .pageBack: historyDescriptor(.pageBack, "Navigate back in session history.")
         case .pageForward: historyDescriptor(.pageForward, "Navigate forward in session history.")
         case .pageReload: historyDescriptor(.pageReload, "Reload the current page.")
-        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageClick,
-            .pageFill, .pageType, .pagePress, .pageEval, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet,
-            .tabList, .tabNew, .tabSwitch, .tabClose:
+        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageSnapshot, .pageClick,
+            .pageFill, .pageType, .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .tabList, .tabNew,
+            .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss:
             pageActionDescriptor(for: method)
         }
     }
@@ -48,9 +48,9 @@ extension CommandCatalog {
         case .pageType: pageTypeDescriptor
         case .pagePress: pagePressDescriptor
         case .pageEval: pageEvalDescriptor
-        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen,
-            .pageBack, .pageForward, .pageReload, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet, .tabList,
-            .tabNew, .tabSwitch, .tabClose:
+        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageSnapshot,
+            .pageWait, .pageScreenshot, .pageGet, .pageBack, .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch,
+            .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss:
             pageQueryDescriptor(for: method)
         }
     }
@@ -61,9 +61,9 @@ extension CommandCatalog {
         case .pageWait: pageWaitDescriptor
         case .pageScreenshot: pageScreenshotDescriptor
         case .pageGet: pageGetDescriptor
-        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen,
-            .pageBack, .pageForward, .pageReload, .pageClick, .pageFill, .pageType, .pagePress, .pageEval,
-            .tabList, .tabNew, .tabSwitch, .tabClose:
+        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageClick,
+            .pageFill, .pageType, .pagePress, .pageEval, .pageBack, .pageForward, .pageReload, .tabList, .tabNew,
+            .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss:
             tabDescriptor(for: method)
         }
     }
@@ -74,10 +74,10 @@ extension CommandCatalog {
         case .tabNew: tabNewDescriptor
         case .tabSwitch: tabSwitchDescriptor
         case .tabClose: tabCloseDescriptor
-        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen,
-            .pageBack, .pageForward, .pageReload, .pageClick, .pageFill, .pageType, .pagePress, .pageEval,
-            .pageSnapshot, .pageWait, .pageScreenshot, .pageGet:
-            daemonDescriptor(for: method)
+        case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageSnapshot,
+            .pageClick, .pageFill, .pageType, .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack,
+            .pageForward, .pageReload, .dialogStatus, .dialogAccept, .dialogDismiss:
+            dialogDescriptor(for: method)
         }
     }
 
@@ -103,7 +103,15 @@ extension CommandCatalog {
             sessionParameter,
             CommandParameter(
                 "profile", .string, isRequired: false,
-                summary: "Named profile that outlives the session. Without it the profile is deleted on close.")
+                summary: "Named profile that outlives the session. Without it the profile is deleted on close."),
+            CommandParameter(
+                "allowDomains", .stringList, isRequired: false,
+                summary: "Hosts the session may open (example.com or *.example.com); others are blocked."),
+            CommandParameter(
+                "denyDomains", .stringList, isRequired: false,
+                summary: "Hosts the session may never open; deny rules win over allow rules."),
+            CommandParameter(
+                "allowEval", .boolean, isRequired: false, summary: "False blocks eval and wait --fn page scripts.")
         ])
     private static let sessionListDescriptor = CommandDescriptor(
         method: .sessionList, summary: "List live sessions.", isMutating: false, parameters: [])
@@ -279,14 +287,14 @@ extension CommandCatalog {
     /// The accepted target forms, for help text.
     static let targetForms = "@eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]"
 
-    private static let sessionParameter = CommandParameter("session", .string, summary: "Session name.")
-    private static let tabParameter = CommandParameter(
+    static let sessionParameter = CommandParameter("session", .string, summary: "Session name.")
+    static let tabParameter = CommandParameter(
         "tab", .string, isRequired: false, summary: "Target tab identifier, such as t1. Defaults to the active tab.")
-    private static let targetParameter = CommandParameter("target", .string, summary: "Target \(targetForms).")
-    private static let timeoutParameter = CommandParameter(
+    static let targetParameter = CommandParameter("target", .string, summary: "Target \(targetForms).")
+    static let timeoutParameter = CommandParameter(
         "timeoutMs", .integer, isRequired: false, summary: "Timeout in milliseconds.")
-    private static let expectedGenerationParameter = CommandParameter(
+    static let expectedGenerationParameter = CommandParameter(
         "expectedGeneration", .integer, isRequired: false, summary: "Expected snapshot generation.")
-    private static let includeSnapshotParameter = CommandParameter(
+    static let includeSnapshotParameter = CommandParameter(
         "includeSnapshot", .boolean, isRequired: false, summary: "Include the post-action snapshot.")
 }

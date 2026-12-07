@@ -130,7 +130,8 @@ struct EvalCommand: ABCommand {
                 as: PageEvalResult.self
             )
         }
-        return try CommandOutput(result, text: Self.formatValue(result.value))
+        return try CommandOutput(
+            result, text: Self.formatValue(result.value) + CLIValidation.dialogText(result.dialog))
     }
 
     private static func formatValue(_ value: JSONValue) -> String {

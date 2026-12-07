@@ -25,6 +25,9 @@ public enum RPCMethod: String, Sendable, CaseIterable {
     case tabNew = "tab.new"
     case tabSwitch = "tab.switch"
     case tabClose = "tab.close"
+    case dialogStatus = "dialog.status"
+    case dialogAccept = "dialog.accept"
+    case dialogDismiss = "dialog.dismiss"
 }
 
 public struct HelloParams: Sendable, Equatable, Codable {
@@ -78,22 +81,45 @@ public struct SessionInfo: Sendable, Equatable, Codable {
     /// The named profile the session uses. Nil for a session whose profile is deleted when it closes.
     public var profile: ProfileName?
     public var browser: BrowserInfo
+    /// The session's policy. Nil when the session allows everything.
+    public var policy: PolicyConfig?
 
-    public init(id: SessionID, state: SessionState, profile: ProfileName? = nil, browser: BrowserInfo) {
+    public init(
+        id: SessionID,
+        state: SessionState,
+        profile: ProfileName? = nil,
+        browser: BrowserInfo,
+        policy: PolicyConfig? = nil
+    ) {
         self.id = id
         self.state = state
         self.profile = profile
         self.browser = browser
+        self.policy = policy
     }
 }
 
 public struct SessionOpenParams: Sendable, Equatable, Codable {
     public var session: SessionID
     public var profile: ProfileName?
+    /// Hosts the session may open (`example.com` or `*.example.com`). Empty or nil allows every host.
+    public var allowDomains: [String]?
+    /// Hosts the session may never open. A deny rule wins over an allow rule.
+    public var denyDomains: [String]?
+    /// False blocks `eval` and `wait --fn`. Nil allows them.
+    public var allowEval: Bool?
 
-    public init(session: SessionID, profile: ProfileName? = nil) {
+    public init(session: SessionID, profile: ProfileName? = nil, policy: PolicyConfig = .permissive) {
         self.session = session
         self.profile = profile
+        self.allowDomains = policy.allowDomains.isEmpty ? nil : policy.allowDomains
+        self.denyDomains = policy.denyDomains.isEmpty ? nil : policy.denyDomains
+        self.allowEval = policy.allowEval ? nil : false
+    }
+
+    /// The policy these params ask for.
+    public var policy: PolicyConfig {
+        PolicyConfig(allowDomains: allowDomains ?? [], denyDomains: denyDomains ?? [], allowEval: allowEval ?? true)
     }
 }
 

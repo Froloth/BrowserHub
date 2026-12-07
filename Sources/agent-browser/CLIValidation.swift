@@ -82,6 +82,7 @@ enum CLIValidation {
         if result.domChanged { line += " changed" }
         if let openedTab = result.openedTab { line += " opened=\(openedTab)" }
         line += " \(result.url)"
+        line += dialogText(result.dialog)
         if let snapshot = result.snapshot {
             return line + "\n" + SnapshotRenderer.text(snapshot)
         }
@@ -90,6 +91,12 @@ enum CLIValidation {
 
     static func navigationText(_ result: PageNavigationResult) -> String {
         let state = result.navigated ? "navigated" : "unchanged"
-        return "\(state) gen=\(result.generation) \(result.url) \"\(result.title)\""
+        return "\(state) gen=\(result.generation) \(result.url) \"\(result.title)\"" + dialogText(result.dialog)
+    }
+
+    /// A second line naming a dialog that blocks the page, or nothing.
+    static func dialogText(_ dialog: PendingDialog?) -> String {
+        guard let dialog else { return "" }
+        return "\ndialog \(dialog.kind.rawValue) \"\(dialog.message)\" (run `agent-browser dialog accept` or `dismiss`)"
     }
 }

@@ -39,7 +39,7 @@ import Testing
                 includeSnapshot: true, timeoutMs: 1000)),
             for: .pageClick)
         try CommandCatalog.validate(
-            try JSONValue(encoding: PageFillParams(session: .default, target: .css("#pw"), value: "x")),
+            try JSONValue(encoding: PageFillParams(session: .default, target: .css("#pw"), value: Redacted("x"))),
             for: .pageFill)
         try CommandCatalog.validate(
             try JSONValue(encoding: PageTypeParams(session: .default, target: .elementRef(1), text: "abc")),
@@ -122,7 +122,8 @@ import Testing
 
     @Test func mutatingFlagsMatchCommandSemantics() {
         let nonMutating: Set<RPCMethod> = [
-            .hello, .daemonStatus, .sessionList, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet, .tabList
+            .hello, .daemonStatus, .sessionList, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet, .tabList,
+            .dialogStatus
         ]
         for descriptor in CommandCatalog.all {
             #expect(descriptor.isMutating == !nonMutating.contains(descriptor.method))

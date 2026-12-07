@@ -65,8 +65,14 @@ struct FillCommand: ABCommand {
     @Argument(help: "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"].")
     var target: String
 
-    @Argument(help: "Value or option to fill.")
-    var value: String
+    @Argument(help: "Value or option to fill. Use --secret-stdin or --secret-env for secrets.")
+    var value: String?
+
+    @Flag(name: .long, help: "Read the value from standard input, without one trailing line break.")
+    var secretStdin = false
+
+    @Option(name: .long, help: "Read the value from the named environment variable.")
+    var secretEnv: String?
 
     @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
     var tab: String?
@@ -86,17 +92,35 @@ struct FillCommand: ABCommand {
         let parsedTarget = try ActionTarget(parsing: target)
         let validatedGen = try CLIValidation.generation(gen)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
+        let source = try SecretSource.select(
+            argument: value, fromStandardInput: secretStdin, environmentName: secretEnv)
+        let fillValue = try Self.read(source, environment: context.environment)
         let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
             try await connection.call(
                 .pageFill,
                 params: PageFillParams(
-                    session: session, tab: parsedTab, target: parsedTarget, value: value,
+                    session: session, tab: parsedTab, target: parsedTarget, value: fillValue,
                     expectedGeneration: validatedGen, includeSnapshot: snapshot ? true : nil,
                     timeoutMs: validatedTimeout),
                 as: ActionResult.self
             )
         }
         return try CommandOutput(result, text: CLIValidation.actionText("filled", result: result))
+    }
+
+    private static func read(
+        _ source: SecretSource,
+        environment: [String: String]
+    ) throws(ABError) -> Redacted<String> {
+        switch source {
+        case .argument(let value):
+            return value
+        case .environment(let name):
+            return try SecretSource.environmentValue(name, in: environment)
+        case .standardInput:
+            let data = FileHandle.standardInput.readDataToEndOfFile()
+            return try SecretSource.standardInputValue(Array(data))
+        }
     }
 }
 

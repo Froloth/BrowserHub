@@ -5,6 +5,8 @@ public struct CommandParameter: Sendable, Equatable {
         case string
         case integer
         case boolean
+        /// An array of strings.
+        case stringList
     }
 
     public var name: String
@@ -106,6 +108,7 @@ extension CommandParameter.Kind {
         case .string: "a string"
         case .integer: "a whole number"
         case .boolean: "a boolean"
+        case .stringList: "a list of strings"
         }
     }
 
@@ -114,6 +117,7 @@ extension CommandParameter.Kind {
         case .string: value.stringValue != nil
         case .integer: value.intValue != nil
         case .boolean: value.boolValue != nil
+        case .stringList: value.arrayValue?.allSatisfy { $0.stringValue != nil } ?? false
         }
     }
 }

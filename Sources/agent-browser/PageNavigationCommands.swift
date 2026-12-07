@@ -26,8 +26,16 @@ struct OpenCommand: ABCommand {
         let parsedTab = try CLIValidation.tabID(tab)
         let parsedURL = try PageURL(parsing: url)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
+        // A policy from the environment applies when this command starts the session.
+        let policy = try PolicyConfig.fromEnvironment(context.environment)
+        _ = try PolicyEngine(policy)
         let result = try await context.daemon(autoStart: true) { connection throws(ABError) in
-            try await connection.call(
+            if !policy.isPermissive {
+                _ = try await connection.call(
+                    .sessionOpen, params: SessionOpenParams(session: session, policy: policy),
+                    as: SessionOpenResult.self)
+            }
+            return try await connection.call(
                 .pageOpen,
                 params: PageOpenParams(session: session, tab: parsedTab, url: parsedURL, timeoutMs: validatedTimeout),
                 as: PageNavigationResult.self

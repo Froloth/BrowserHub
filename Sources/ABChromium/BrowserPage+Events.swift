@@ -35,6 +35,9 @@ extension BrowserPage {
         condition: () -> Bool
     ) async throws(ABError) {
         while !condition() {
+            if let interruption = dialogInterruption() {
+                throw interruption
+            }
             if let status = process.exitStatus {
                 throw ABError(.browserCrashed, "the browser exited (\(status)) during \(what)")
             }
@@ -126,6 +129,8 @@ extension BrowserPage {
             handleTargetAttached(event, parentSessionID: eventSID)
         case "Target.detachedFromTarget":
             handleTargetDetached(event)
+        case "Page.javascriptDialogOpening", "Page.javascriptDialogClosed":
+            handleDialogEvent(event)
         default:
             break
         }
@@ -217,6 +222,7 @@ extension BrowserPage {
 
     private func handleTargetDetached(_ event: CDPEvent) {
         guard let childSID = event.params["sessionId"]?.stringValue else { return }
+        dropDialog(ofSession: childSID)
         pendingOOPIFs.removeValue(forKey: childSID)?.task.cancel()
         if let info = oopifTargets.removeValue(forKey: childSID), let rootFID = info.rootFrameID {
             isolatedWorlds[rootFID] = nil

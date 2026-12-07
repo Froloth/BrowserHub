@@ -8,25 +8,49 @@ extension Router {
         if method == .pageOpen {
             let params = try decode(PageOpenParams.self, from: request)
             let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(30)
+            let policy = await sessions.policy(of: params.session)
+            try policy.checkNavigation(to: params.url.rawValue)
             let outcome = try await withPage(
                 of: params.session, tab: params.tab, autoOpen: true, timeout: timeout
             ) { page async throws(ABError) in
-                try await page.open(params.url, timeout: timeout)
+                let outcome = try await page.open(params.url, timeout: timeout)
+                try await Self.enforce(policy, after: outcome.url, on: page)
+                return outcome
             }
             return try reply(request, Self.navigationResult(outcome))
         }
         let params = try decode(PageHistoryParams.self, from: request)
         let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(30)
+        let policy = await sessions.policy(of: params.session)
         let outcome = try await withPage(
             of: params.session, tab: params.tab, timeout: timeout
         ) { page async throws(ABError) in
-            switch method {
-            case .pageBack: return try await page.back(timeout: timeout)
-            case .pageForward: return try await page.forward(timeout: timeout)
-            default: return try await page.reload(timeout: timeout)
-            }
+            let outcome = try await Self.navigateHistory(method, policy: policy, timeout: timeout, on: page)
+            try await Self.enforce(policy, after: outcome.url, on: page)
+            return outcome
         }
         return try reply(request, Self.navigationResult(outcome))
+    }
+
+    private static func navigateHistory(
+        _ method: RPCMethod,
+        policy: PolicyEngine,
+        timeout: Duration,
+        on page: BrowserPage
+    ) async throws(ABError) -> NavigationOutcome {
+        switch method {
+        case .pageBack:
+            try await checkHistoryEntry(policy, delta: -1, on: page)
+            return try await page.back(timeout: timeout)
+        case .pageForward:
+            try await checkHistoryEntry(policy, delta: 1, on: page)
+            return try await page.forward(timeout: timeout)
+        default:
+            if !policy.config.isPermissive {
+                try policy.checkNavigation(to: await page.lastKnownURL())
+            }
+            return try await page.reload(timeout: timeout)
+        }
     }
 
     func routePageAction(_ method: RPCMethod, _ request: RPCRequest) async throws(ABError) -> Reply {
@@ -76,14 +100,23 @@ extension Router {
         }
     }
 
+    /// Runs an action. When it navigates the tab to a host the session policy blocks, the tab is left on
+    /// `about:blank` and the action fails with `policy_blocked`.
     private func performAction(
         session: SessionID,
         tab: TabID?,
         timeout: Duration,
         _ body: @escaping @Sendable (BrowserPage) async throws(ABError) -> ActionOutcome
     ) async throws(ABError) -> ActionOutcome {
-        try await withTabs(of: session, timeout: timeout) { tabs async throws(ABError) in
-            try await tabs.performAction(on: tab, timeout: timeout, body)
+        let policy = await sessions.policy(of: session)
+        return try await withTabs(of: session, timeout: timeout) { tabs async throws(ABError) in
+            try await tabs.performAction(on: tab, timeout: timeout) { page async throws(ABError) in
+                let outcome = try await body(page)
+                if outcome.navigated {
+                    try await Self.enforce(policy, after: outcome.url, on: page)
+                }
+                return outcome
+            }
         }
     }
 
@@ -112,7 +145,7 @@ extension Router {
         ) { page async throws(ABError) in
             try await page.fill(
                 target: params.target,
-                value: params.value,
+                value: params.value.expose(),
                 expectedGeneration: params.expectedGeneration,
                 includeSnapshot: params.includeSnapshot ?? false,
                 timeout: timeout
@@ -155,6 +188,9 @@ extension Router {
 
     private func pageWait(_ params: PageWaitParams) async throws(ABError) -> PageWaitResult {
         let spec = try params.waitSpec()
+        if spec.predicateJS != nil {
+            try await sessions.policy(of: params.session).checkEval()
+        }
         let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(10)
         let outcome = try await withPage(
             of: params.session, tab: params.tab, timeout: timeout
@@ -167,13 +203,15 @@ extension Router {
 
     private func pageEval(_ params: PageEvalParams) async throws(ABError) -> PageEvalResult {
         let timeout = try Self.validateTimeout(params.timeoutMs) ?? .seconds(10)
+        try await sessions.policy(of: params.session).checkEval()
         let outcome = try await withPage(
             of: params.session, tab: params.tab, timeout: timeout
         ) { page async throws(ABError) in
             try await page.eval(expression: params.expression, timeout: timeout)
         }
         return PageEvalResult(
-            tab: outcome.tab, url: outcome.url, generation: outcome.generation, value: outcome.value)
+            tab: outcome.tab, url: outcome.url, generation: outcome.generation, value: outcome.value,
+            dialog: outcome.dialog)
     }
 
     private func pageScreenshot(_ params: PageScreenshotParams) async throws(ABError) -> PageScreenshotResult {

@@ -14,22 +14,6 @@ public struct PageOpenParams: Sendable, Equatable, Codable {
     }
 }
 
-public struct PageNavigationResult: Sendable, Equatable, Codable {
-    public var tab: String
-    public var url: String
-    public var title: String
-    public var generation: Int
-    public var navigated: Bool
-
-    public init(tab: String, url: String, title: String, generation: Int, navigated: Bool) {
-        self.tab = tab
-        self.url = url
-        self.title = title
-        self.generation = generation
-        self.navigated = navigated
-    }
-}
-
 public struct PageSnapshotParams: Sendable, Equatable, Codable {
     public var session: SessionID
     public var tab: TabID?
@@ -110,7 +94,8 @@ public struct PageFillParams: Sendable, Equatable, Codable {
     public var session: SessionID
     public var tab: TabID?
     public var target: ActionTarget
-    public var value: String
+    /// The value to fill. Redacted so it never reaches a log or an error message.
+    public var value: Redacted<String>
     public var expectedGeneration: Int?
     public var includeSnapshot: Bool?
     public var timeoutMs: Int?
@@ -119,7 +104,7 @@ public struct PageFillParams: Sendable, Equatable, Codable {
         session: SessionID,
         tab: TabID? = nil,
         target: ActionTarget,
-        value: String,
+        value: Redacted<String>,
         expectedGeneration: Int? = nil,
         includeSnapshot: Bool? = nil,
         timeoutMs: Int? = nil
@@ -187,34 +172,6 @@ public struct PagePressParams: Sendable, Equatable, Codable {
         self.expectedGeneration = expectedGeneration
         self.includeSnapshot = includeSnapshot
         self.timeoutMs = timeoutMs
-    }
-}
-
-public struct ActionResult: Sendable, Equatable, Codable {
-    public var tab: String
-    public var url: String
-    public var generation: Int
-    public var navigated: Bool
-    public var domChanged: Bool
-    public var snapshot: Snapshot?
-    public var openedTab: TabID?
-
-    public init(
-        tab: String,
-        url: String,
-        generation: Int,
-        navigated: Bool,
-        domChanged: Bool,
-        snapshot: Snapshot? = nil,
-        openedTab: TabID? = nil
-    ) {
-        self.tab = tab
-        self.url = url
-        self.generation = generation
-        self.navigated = navigated
-        self.domChanged = domChanged
-        self.snapshot = snapshot
-        self.openedTab = openedTab
     }
 }
 
@@ -288,20 +245,6 @@ public struct PageEvalParams: Sendable, Equatable, Codable {
         self.tab = tab
         self.expression = expression
         self.timeoutMs = timeoutMs
-    }
-}
-
-public struct PageEvalResult: Sendable, Equatable, Codable {
-    public var tab: String
-    public var url: String
-    public var generation: Int
-    public var value: JSONValue
-
-    public init(tab: String, url: String, generation: Int, value: JSONValue) {
-        self.tab = tab
-        self.url = url
-        self.generation = generation
-        self.value = value
     }
 }
 

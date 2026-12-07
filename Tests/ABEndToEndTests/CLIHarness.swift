@@ -23,6 +23,7 @@ enum ProcessRunner {
         arguments: [String],
         environment: [String: String]? = nil,
         currentDirectory: URL? = nil,
+        standardInput: Data? = nil,
         timeout: DispatchTimeInterval = .seconds(60)
     ) throws -> ProcessOutput? {
         let process = Process()
@@ -38,11 +39,19 @@ enum ProcessRunner {
         let stderr = Pipe()
         process.standardOutput = stdout
         process.standardError = stderr
+        let input = standardInput.map { _ in Pipe() }
+        if let input {
+            process.standardInput = input
+        }
         let exited = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in
             exited.signal()
         }
         try process.run()
+        if let input, let standardInput {
+            input.fileHandleForWriting.write(standardInput)
+            try input.fileHandleForWriting.close()
+        }
         let outputBuffer = Mutex<Data>(Data())
         let errorBuffer = Mutex<Data>(Data())
         let ioGroup = DispatchGroup()
@@ -124,11 +133,12 @@ struct CLI: Sendable {
         try run(arguments)
     }
 
-    func run(_ arguments: [String]) throws -> Result {
+    func run(_ arguments: [String], standardInput: Data? = nil) throws -> Result {
         let output = try ProcessRunner.run(
             Self.productsDirectory.appendingPathComponent("agent-browser"),
             arguments: arguments,
-            environment: buildEnvironment()
+            environment: buildEnvironment(),
+            standardInput: standardInput
         )
         guard let output else {
             throw ABError(.timeout, "agent-browser \(arguments.joined(separator: " ")) timed out")
