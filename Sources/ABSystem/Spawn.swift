@@ -150,17 +150,22 @@ public enum ProcessSpawner {
         try check(posix_spawnattr_setsigdefault(&attributes, &allSignals), "posix_spawnattr_setsigdefault")
         try check(posix_spawnattr_setsigmask(&attributes, &noSignals), "posix_spawnattr_setsigmask")
 
-        var flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK
+        var flags = Int32(POSIX_SPAWN_SETSIGDEF) | Int32(POSIX_SPAWN_SETSIGMASK)
         switch detachment {
         case .processGroup:
-            flags |= POSIX_SPAWN_SETPGROUP
+            flags |= Int32(POSIX_SPAWN_SETPGROUP)
             try check(posix_spawnattr_setpgroup(&attributes, 0), "posix_spawnattr_setpgroup")
         case .session:
-            flags |= POSIX_SPAWN_SETSID
+            #if canImport(Glibc)
+            // glibc (<spawn.h> >= 2.26) gates POSIX_SPAWN_SETSID (0x80) behind _GNU_SOURCE.
+            flags |= 0x80
+            #else
+            flags |= Int32(POSIX_SPAWN_SETSID)
+            #endif
         }
         #if canImport(Darwin)
         // Close every descriptor that the file actions did not create.
-        flags |= POSIX_SPAWN_CLOEXEC_DEFAULT
+        flags |= Int32(POSIX_SPAWN_CLOEXEC_DEFAULT)
         #endif
         try check(posix_spawnattr_setflags(&attributes, Int16(flags)), "posix_spawnattr_setflags")
     }

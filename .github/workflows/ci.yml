@@ -28,7 +28,7 @@ jobs:
       - name: Resolve TerminalUI sibling dependency
         run: |
           if [ ! -f ../TerminalUI/Package.swift ] && [ -n "${TERMINAL_UI_GIT_URL:-}" ]; then
-            git clone --depth 1 --branch v0.2.0 "$TERMINAL_UI_GIT_URL" ../TerminalUI
+            git clone --depth 1 --branch v0.2.1 "$TERMINAL_UI_GIT_URL" ../TerminalUI
           fi
       - name: Install installer test tools
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip zip
@@ -45,7 +45,7 @@ jobs:
       - name: Resolve TerminalUI sibling dependency
         run: |
           if [ ! -f ../TerminalUI/Package.swift ] && [ -n "${TERMINAL_UI_GIT_URL:-}" ]; then
-            git clone --depth 1 --branch v0.2.0 "$TERMINAL_UI_GIT_URL" ../TerminalUI
+            git clone --depth 1 --branch v0.2.1 "$TERMINAL_UI_GIT_URL" ../TerminalUI
           fi
       - uses: swift-actions/setup-swift@v2
         with:
@@ -72,7 +72,7 @@ jobs:
       - name: Resolve TerminalUI sibling dependency
         run: |
           if [ ! -f ../TerminalUI/Package.swift ] && [ -n "${TERMINAL_UI_GIT_URL:-}" ]; then
-            git clone --depth 1 --branch v0.2.0 "$TERMINAL_UI_GIT_URL" ../TerminalUI
+            git clone --depth 1 --branch v0.2.1 "$TERMINAL_UI_GIT_URL" ../TerminalUI
           fi
       - uses: swift-actions/setup-swift@v2
         with:
@@ -97,5 +97,7 @@ jobs:
           echo "FROLOTH_BROWSER_CHROME=$(jq -er '.data.record.executablePath' "$RUNNER_TEMP/install.json")" >> "$GITHUB_ENV"
       - name: Browser version
         run: '"$FROLOTH_BROWSER_CHROME" --version'
-      - name: Test everything
-        run: swift test --skip-build
+      - name: Test fast layers in parallel
+        run: swift test --skip-build --filter "$FAST_TESTS"
+      - name: Test Chrome integration and CLI end-to-end suites
+        run: swift test --skip-build --no-parallel --filter "ABChromiumTests|ABEndToEndTests"

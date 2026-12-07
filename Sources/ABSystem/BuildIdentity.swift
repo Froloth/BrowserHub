@@ -5,7 +5,7 @@ internal import Foundation
 /// A client compares the identity of the daemon binary on disk with the one the running
 /// daemon reports, so a daemon left over from an older build is replaced instead of reused.
 public enum BuildIdentity {
-    public static let version = "0.2.0"
+    public static let version = "0.2.1"
 
     public static func ofExecutable(atPath path: String) -> String {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),

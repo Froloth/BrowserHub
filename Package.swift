@@ -19,9 +19,6 @@ let terminalUIDependency: Package.Dependency = {
     if let overridePath = Context.environment["TERMINAL_UI_PATH"], !overridePath.isEmpty {
         return .package(path: overridePath)
     }
-    if let gitURL = Context.environment["TERMINAL_UI_GIT_URL"], !gitURL.isEmpty {
-        return .package(url: gitURL, branch: "main")
-    }
     let sibling = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()
         .deletingLastPathComponent()
@@ -29,11 +26,14 @@ let terminalUIDependency: Package.Dependency = {
     if FileManager.default.fileExists(atPath: sibling.appendingPathComponent("Package.swift").path) {
         return .package(path: sibling.path)
     }
+    if let gitURL = Context.environment["TERMINAL_UI_GIT_URL"], !gitURL.isEmpty {
+        return .package(url: gitURL, branch: "main")
+    }
     let localToolsPath = "/Volumes/eyedisk/develop/tools/TerminalUI"
     if FileManager.default.fileExists(atPath: localToolsPath + "/Package.swift") {
         return .package(path: localToolsPath)
     }
-    return .package(url: "https://github.com/Froloth/TerminalUI.git", from: "0.2.0")
+    return .package(url: "https://github.com/Froloth/TerminalUI.git", from: "0.2.1")
 }()
 
 let package = Package(

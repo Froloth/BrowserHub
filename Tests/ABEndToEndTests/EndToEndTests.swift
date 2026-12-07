@@ -14,7 +14,7 @@ struct CommandLineContractTests {
     @Test func versionExitsZero() throws {
         let result = try CLI().run("--version")
         #expect(result.status == 0)
-        #expect(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "0.2.0")
+        #expect(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "0.2.1")
     }
 
     @Test func unknownCommandIsAUsageError() throws {

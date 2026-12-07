@@ -130,10 +130,19 @@ final class TUITerminal {
 
     /// Reads until the screen shows `text`, or with nil until the process ended. Returns the screen.
     @discardableResult
-    func waitFor(_ text: String?) throws -> String {
+    func waitFor(_ text: String?) async throws -> String {
         let deadline = ContinuousClock.now + .seconds(45)
         while true {
-            let read = try pty.readPrimary(timeoutMs: 50)
+            let read = try pty.readPrimaryNonBlocking()
+            if read.isEmpty {
+                let current = screen.text
+                if text.map(current.contains) ?? !process.isRunning { return current }
+                guard ContinuousClock.now < deadline else {
+                    throw ABError(.timeout, "the TUI never showed \(text ?? "its end"):\n\(current)")
+                }
+                try? await Task.sleep(for: .milliseconds(10))
+                continue
+            }
             output += read
             screen.feed(read)
             let current = screen.text
@@ -162,25 +171,25 @@ struct StandaloneTUIEndToEndTests {
         let tui = try TUITerminal(cli: cli, arguments: [server.url("/login")])
         defer { if tui.process.isRunning { tui.process.terminate() } }
 
-        let opened = try tui.waitFor("Reset it [e")
+        let opened = try await tui.waitFor("Reset it [e")
         #expect(opened.contains("[Reader]"))
         #expect(opened.contains("HUMAN CONTROL: you drive this session"))
         #expect(opened.contains("┌─ Page (reader) "))
         #expect(opened.contains("Forgot your password? Reset it [e"))
         try tui.type("/")
-        try tui.waitFor("find in page")
+        try await tui.waitFor("find in page")
         try tui.type("reset\r")
-        try tui.waitFor("for \"reset\" · n next, N prev")
+        try await tui.waitFor("for \"reset\" · n next, N prev")
         try tui.type("f")
-        let hinted = try tui.waitFor("follow hint ▸")
+        let hinted = try await tui.waitFor("follow hint ▸")
         let line = try #require(hinted.split(separator: "\n").first { $0.contains("Forgot your password? Reset it") })
         let badge = try #require(line.firstRange(of: /\[([asdfghjkl]+)\] Forgot/)?.lowerBound)
         let code = line[line.index(after: badge)...].prefix { $0 != "]" }
         try tui.type(String(code))
-        let followed = try tui.waitFor("# Reset password")
+        let followed = try await tui.waitFor("# Reset password")
         #expect(followed.contains("/reset"))
         try tui.type("q")
-        try tui.waitFor(nil)
+        try await tui.waitFor(nil)
         #expect(tui.process.terminationStatus == 0)
         // Quitting handed the session back to the agent, which finds the page the person left it on.
         #expect(try cli.run("wait", "--for", "human-done").stdout == "the agent already controls default\n")
@@ -201,27 +210,27 @@ struct StandaloneTUIEndToEndTests {
             cli: cli, arguments: [server.url("/login"), "--mode", "pixel", "--graphics", "half-block"])
         defer { if tui.process.isRunning { tui.process.terminate() } }
 
-        let drawn = try tui.waitFor("▀")
+        let drawn = try await tui.waitFor("▀")
         #expect(drawn.contains("[Pixel]") && drawn.contains("┌─ Page (pixel) "))
         let cells = try Self.cells(of: fields, cli: cli)
         try tui.click(column: cells[0].x, row: cells[0].y)
-        try tui.waitFor("human clicked viewport")
+        try await tui.waitFor("human clicked viewport")
         try tui.type("i")
-        try tui.waitFor("PIXEL INSERT ▸ keys go straight to page [redacted]")
+        try await tui.waitFor("PIXEL INSERT ▸ keys go straight to page [redacted]")
         try tui.type("agent@example.test")
         try tui.type("\u{1B}")
-        try tui.waitFor("left pixel insert mode")
+        try await tui.waitFor("left pixel insert mode")
         try tui.click(column: cells[1].x, row: cells[1].y)
         try tui.type("i")
-        try tui.waitFor("PIXEL INSERT")
+        try await tui.waitFor("PIXEL INSERT")
         try tui.type(Self.secret)
         try tui.type("\r")
-        let signedIn = try tui.waitFor("/dashboard")
+        let signedIn = try await tui.waitFor("/dashboard")
         // In insert mode q is a key of the page; Escape gives the keyboard back to the TUI first.
         try tui.type("\u{1B}")
-        try tui.waitFor("left pixel insert mode")
+        try await tui.waitFor("left pixel insert mode")
         try tui.type("q")
-        try tui.waitFor(nil)
+        try await tui.waitFor(nil)
         #expect(tui.process.terminationStatus == 0)
         #expect(try cli.run("get", "text", "css=#welcome").stdout == "Welcome, agent@example.test\n")
         let events = try cli.run("events").stdout
