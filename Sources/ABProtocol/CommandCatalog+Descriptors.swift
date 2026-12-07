@@ -11,7 +11,9 @@ extension CommandCatalog {
         case .daemonStop: daemonStopDescriptor
         case .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageSnapshot, .pageClick, .pageFill, .pageType,
             .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack, .pageForward, .pageReload, .tabList,
-            .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss:
+            .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet,
+            .cookieDelete, .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear,
+            .downloadList, .downloadWait, .pageUpload, .pagePDF:
             sessionDescriptor(for: method)
         }
     }
@@ -23,7 +25,9 @@ extension CommandCatalog {
         case .sessionClose: sessionCloseDescriptor
         case .hello, .daemonStatus, .daemonStop, .pageOpen, .pageSnapshot, .pageClick, .pageFill, .pageType, .pagePress,
             .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack, .pageForward, .pageReload, .tabList, .tabNew,
-            .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss:
+            .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
+            .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
+            .downloadWait, .pageUpload, .pagePDF:
             pageNavigationDescriptor(for: method)
         }
     }
@@ -36,7 +40,9 @@ extension CommandCatalog {
         case .pageReload: historyDescriptor(.pageReload, "Reload the current page.")
         case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageSnapshot, .pageClick,
             .pageFill, .pageType, .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .tabList, .tabNew,
-            .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss:
+            .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
+            .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
+            .downloadWait, .pageUpload, .pagePDF:
             pageActionDescriptor(for: method)
         }
     }
@@ -50,7 +56,9 @@ extension CommandCatalog {
         case .pageEval: pageEvalDescriptor
         case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageSnapshot,
             .pageWait, .pageScreenshot, .pageGet, .pageBack, .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch,
-            .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss:
+            .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
+            .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
+            .downloadWait, .pageUpload, .pagePDF:
             pageQueryDescriptor(for: method)
         }
     }
@@ -63,7 +71,9 @@ extension CommandCatalog {
         case .pageGet: pageGetDescriptor
         case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageClick,
             .pageFill, .pageType, .pagePress, .pageEval, .pageBack, .pageForward, .pageReload, .tabList, .tabNew,
-            .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss:
+            .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
+            .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
+            .downloadWait, .pageUpload, .pagePDF:
             tabDescriptor(for: method)
         }
     }
@@ -76,7 +86,9 @@ extension CommandCatalog {
         case .tabClose: tabCloseDescriptor
         case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageSnapshot,
             .pageClick, .pageFill, .pageType, .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack,
-            .pageForward, .pageReload, .dialogStatus, .dialogAccept, .dialogDismiss:
+            .pageForward, .pageReload, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet,
+            .cookieDelete, .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear,
+            .downloadList, .downloadWait, .pageUpload, .pagePDF:
             dialogDescriptor(for: method)
         }
     }

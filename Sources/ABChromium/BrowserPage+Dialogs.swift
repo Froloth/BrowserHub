@@ -91,7 +91,7 @@ extension BrowserPage {
     /// Commands the browser process answers while a dialog blocks the renderer.
     static func isDialogSafe(_ method: String) -> Bool {
         method == "Page.handleJavaScriptDialog" || method.hasPrefix("Target.") || method.hasPrefix("Browser.")
-            || method.hasPrefix("Network.")
+            || method.hasPrefix("Network.") || method.hasPrefix("Storage.")
     }
 
     /// Fails at once when a dialog blocks the renderer that would answer `method`.

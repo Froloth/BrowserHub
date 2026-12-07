@@ -28,6 +28,19 @@ public enum RPCMethod: String, Sendable, CaseIterable {
     case dialogStatus = "dialog.status"
     case dialogAccept = "dialog.accept"
     case dialogDismiss = "dialog.dismiss"
+    case cookieList = "cookie.list"
+    case cookieSet = "cookie.set"
+    case cookieDelete = "cookie.delete"
+    case cookieClear = "cookie.clear"
+    case storageList = "storage.list"
+    case storageGet = "storage.get"
+    case storageSet = "storage.set"
+    case storageDelete = "storage.delete"
+    case storageClear = "storage.clear"
+    case downloadList = "download.list"
+    case downloadWait = "download.wait"
+    case pageUpload = "page.upload"
+    case pagePDF = "page.pdf"
 }
 
 public struct HelloParams: Sendable, Equatable, Codable {

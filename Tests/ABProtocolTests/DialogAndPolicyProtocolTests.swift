@@ -53,3 +53,45 @@ import Testing
         #expect(try JSONValue(encoding: navigation)["dialog"] == nil)
     }
 }
+
+@Suite struct StorageAndTransferProtocolTests {
+    @Test func typedParamsPassTheCatalogCheck() throws {
+        var cookie = CookieSetParams(session: .default, tab: .first, name: "sid", value: Redacted("v"))
+        cookie.url = "https://example.test/"
+        cookie.sameSite = .noRestriction
+        cookie.secure = true
+        let encodedCookie = try JSONValue(encoding: cookie)
+        try CommandCatalog.validate(encodedCookie, for: .cookieSet)
+        #expect(encodedCookie["sameSite"] == .string("None"))
+        try CommandCatalog.validate(
+            try JSONValue(encoding: CookieListParams(session: .default, domain: "example.test", showValues: true)),
+            for: .cookieList)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: CookieDeleteParams(session: .default, name: "sid", path: "/")), for: .cookieDelete)
+        try CommandCatalog.validate(try JSONValue(encoding: PageTabParams(session: .default)), for: .cookieClear)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: StorageParams(
+                session: .default, sessionStorage: true, key: "k", value: Redacted("v"))),
+            for: .storageSet)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: StorageParams(session: .default, key: "k")), for: .storageGet)
+        try CommandCatalog.validate(try JSONValue(encoding: StorageParams(session: .default)), for: .storageList)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: DownloadWaitParams(session: .default, timeoutMs: 100, saveAs: "/tmp/r.txt")),
+            for: .downloadWait)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PageUploadParams(session: .default, target: .css("#f"), files: ["/tmp/a"])),
+            for: .pageUpload)
+        try CommandCatalog.validate(
+            try JSONValue(encoding: PagePDFParams(session: .default, outputPath: "/tmp/p.pdf", landscape: true)),
+            for: .pagePDF)
+    }
+
+    @Test func storageKeysAreRequiredOnlyWhereTheyAreUsed() {
+        #expect(throws: ABError.self) { try CommandCatalog.validate(["session": "s"], for: .storageGet) }
+        #expect(throws: ABError.self) { try CommandCatalog.validate(["session": "s", "key": "k"], for: .storageSet) }
+        #expect(throws: ABError.self) { try CommandCatalog.validate(["session": "s", "key": "k"], for: .storageList) }
+        #expect(StorageParams(session: .default).scope == .local)
+        #expect(StorageParams(session: .default, sessionStorage: true).scope == .session)
+    }
+}

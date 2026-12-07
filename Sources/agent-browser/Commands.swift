@@ -35,6 +35,11 @@ struct Root: AsyncParsableCommand {
             ReloadCommand.self,
             TabCommand.self,
             DialogCommand.self,
+            CookieCommand.self,
+            StorageCommand.self,
+            DownloadCommand.self,
+            UploadCommand.self,
+            PDFCommand.self,
             SessionCommand.self,
             DaemonCommand.self
         ]

@@ -81,12 +81,21 @@ struct WaitCommand: ABCommand {
     @Option(name: .long, help: "JavaScript predicate expression.")
     var fn: String?
 
+    @Flag(name: .long, help: "Wait for the next download to finish instead of a page condition.")
+    var download = false
+
+    @Option(name: .long, help: "With --download: move the finished file to this path.")
+    var saveAs: String?
+
     @Option(name: .long, help: "Timeout in milliseconds.")
     var timeoutMs: Int?
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
         let parsedTab = try CLIValidation.tabID(tab)
+        if download || saveAs != nil {
+            return try await waitForDownload(session: session, tab: parsedTab, context: context)
+        }
         let parsedTarget = try target.map { raw throws(ABError) in try ActionTarget(parsing: raw) }
         let parsedState = try CLIValidation.waitState(state)
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
@@ -98,6 +107,26 @@ struct WaitCommand: ABCommand {
             try await connection.call(.pageWait, params: params, as: PageWaitResult.self)
         }
         return try CommandOutput(result, text: "matched gen=\(result.generation) \(result.url)")
+    }
+
+    private func waitForDownload(
+        session: SessionID,
+        tab: TabID?,
+        context: CommandContext
+    ) async throws(ABError) -> CommandOutput {
+        guard download else {
+            throw ABError(.invalidArguments, "--save-as needs --download")
+        }
+        guard target == nil, state == nil, text == nil, url == nil, !load, fn == nil else {
+            throw ABError(.invalidArguments, "--download cannot be combined with page conditions")
+        }
+        let params = DownloadWaitParams(
+            session: session, tab: tab, timeoutMs: try CLIValidation.timeoutMs(timeoutMs),
+            saveAs: try saveAs.map { path throws(ABError) in try CLIPaths.absolute(path, purpose: "--save-as") })
+        let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
+            try await connection.call(.downloadWait, params: params, as: DownloadWaitResult.self)
+        }
+        return try CommandOutput(result, text: DownloadCommand.describe(result.download))
     }
 }
 

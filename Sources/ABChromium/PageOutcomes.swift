@@ -80,3 +80,25 @@ struct PageSummary: Sendable, Equatable {
     var url: String
     var title: String
 }
+
+/// The files a file input holds after `page.upload`.
+public struct UploadOutcome: Sendable, Equatable {
+    public var tab: String
+    public var url: String
+    public var generation: Int
+    public var files: [String]
+}
+
+/// How `printPDF` lays out the page.
+public struct PDFOptions: Sendable, Equatable {
+    public var landscape: Bool
+    public var background: Bool
+    /// Also return the bytes in base64.
+    public var inline: Bool
+
+    public init(landscape: Bool = false, background: Bool = false, inline: Bool = false) {
+        self.landscape = landscape
+        self.background = background
+        self.inline = inline
+    }
+}

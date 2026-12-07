@@ -61,6 +61,7 @@ public actor BrowserPage {
     var nextWaiterID = 0
     var eventWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
     var nextScreenshotIndex = 0
+    var nextPDFIndex = 0
 
     /// The JavaScript dialog that blocks the page, and the CDP session that reported it.
     var openDialog: OpenDialog?

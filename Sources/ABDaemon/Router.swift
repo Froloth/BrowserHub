@@ -49,8 +49,10 @@ struct Router: Sendable {
             return try await routePageQuery(method, request)
         case .tabList, .tabNew, .tabSwitch, .tabClose:
             return try await routeTab(method, request)
-        case .dialogStatus, .dialogAccept, .dialogDismiss:
-            return try await routeDialog(method, request)
+        case .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete, .cookieClear,
+            .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList, .downloadWait,
+            .pageUpload, .pagePDF:
+            return try await routeBrowserState(method, request)
         }
     }
 

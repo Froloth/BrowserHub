@@ -231,6 +231,7 @@ public actor SessionManager {
             ),
             group: group
         )
+        try await enableDownloads(of: browser, session: id)
         let pid = browser.process.pid
         // Lets the next daemon find this browser if this daemon dies without closing it.
         if let startToken = ProcessTable.startToken(of: pid) {
@@ -319,5 +320,22 @@ extension SessionManager {
     private func holder(of profile: ProfileName, except id: SessionID) -> SessionID? {
         let live = sessions.values.first { $0.info.profile == profile && $0.info.id != id }?.info.id
         return live ?? launching.first { $0.value.profile == profile && $0.key != id }?.key
+    }
+
+    /// Sends the browser's downloads into the session's downloads directory. On failure the browser is closed.
+    private func enableDownloads(of browser: ChromiumBrowser, session id: SessionID) async throws(ABError) {
+        let directory = paths.sessionDownloadsDirectory(id)
+        do {
+            try PrivateDirectory.ensure(directory)
+        } catch {
+            await browser.close(gracePeriod: .seconds(1))
+            throw ABError(.internalError, "cannot create the downloads directory: \(error)")
+        }
+        do throws(ABError) {
+            try await browser.tabs.enableDownloads(into: directory)
+        } catch {
+            await browser.close(gracePeriod: .seconds(1))
+            throw error
+        }
     }
 }

@@ -123,7 +123,7 @@ import Testing
     @Test func mutatingFlagsMatchCommandSemantics() {
         let nonMutating: Set<RPCMethod> = [
             .hello, .daemonStatus, .sessionList, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet, .tabList,
-            .dialogStatus
+            .dialogStatus, .cookieList, .storageList, .storageGet, .downloadList, .pagePDF
         ]
         for descriptor in CommandCatalog.all {
             #expect(descriptor.isMutating == !nonMutating.contains(descriptor.method))

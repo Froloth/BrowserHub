@@ -24,6 +24,8 @@ public actor BrowserTabs {
     let connection: CDPConnection
     let process: ChildProcess
     let clock = ContinuousClock()
+    /// The downloads of the whole browser; `download list --tab` filters them by the tab's frames.
+    let downloads: BrowserDownloads
 
     var initialized = false
     var eventTask: Task<Void, Never>?
@@ -37,11 +39,13 @@ public actor BrowserTabs {
     public init(connection: CDPConnection, process: ChildProcess) {
         self.connection = connection
         self.process = process
+        self.downloads = BrowserDownloads(connection: connection)
     }
 
     public func stopAll() async {
         eventTask?.cancel()
         eventTask = nil
+        await downloads.stop()
         let pages = entries.values.map(\.page)
         entries.removeAll()
         tabByTargetID.removeAll()

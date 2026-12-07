@@ -48,6 +48,11 @@ public struct AppPaths: Sendable, Equatable {
         artifactsDirectory + "/" + session.rawValue
     }
 
+    /// Where the browser of a session saves downloads.
+    public func sessionDownloadsDirectory(_ session: SessionID) -> String {
+        sessionArtifactsDirectory(session) + "/downloads"
+    }
+
     public func profileDirectory(_ profile: ProfileName) -> String {
         profilesDirectory + "/" + profile.rawValue
     }
