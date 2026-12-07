@@ -22,16 +22,9 @@ enum JournalStore {
         else {
             throw ABError(.internalError, "cannot write the session journal of \(journal.session)")
         }
-        do {
-            let destination = URL(fileURLWithPath: path)
-            if manager.fileExists(atPath: path) {
-                _ = try manager.replaceItemAt(destination, withItemAt: URL(fileURLWithPath: temporary))
-            } else {
-                try manager.moveItem(atPath: temporary, toPath: path)
-            }
-        } catch {
+        guard rename(temporary, path) == 0 else {
             try? manager.removeItem(atPath: temporary)
-            throw ABError(.internalError, "cannot replace the session journal of \(journal.session): \(error)")
+            throw ABError(.internalError, "cannot replace the session journal of \(journal.session)")
         }
     }
 
