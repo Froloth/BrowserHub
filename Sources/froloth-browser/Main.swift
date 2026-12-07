@@ -92,7 +92,7 @@ struct CommandContext {
         }
         // The daemon is always the sibling of this binary; PATH is never searched.
         let daemonExecutable = URL(fileURLWithPath: executable).deletingLastPathComponent()
-            .appendingPathComponent("agent-browserd").path
+            .appendingPathComponent("froloth-browserd").path
         return Self(
             environment: processEnvironment,
             client: DaemonClient(

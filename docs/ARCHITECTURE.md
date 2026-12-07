@@ -1,6 +1,6 @@
 # Architecture
 
-This document is the approved architecture of `agent-browser`. It resolves the open decisions listed in
+This document is the approved architecture of `froloth-browser`. It resolves the open decisions listed in
 [VISION.md](VISION.md). The decisions themselves are recorded in [adr/](adr/).
 
 Each section says what is **implemented** (Phase 1, milestones M1.0 to M1.4, and Phase 2 milestones M2.0 and M2.1) and what is **planned**.
@@ -12,7 +12,7 @@ Statements about Chrome are either measured (see [Measurements](#measurements)) 
 | --- | --- |
 | Engine | Chromium over CDP is the only backend. Core models contain no CDP types. A `BrowserEngine` protocol is extracted only when a second adapter is built. |
 | CDP transport | `--remote-debugging-pipe` (descriptors 3 and 4) by default. WebSocket is used only to attach to an external browser (Phase 3). |
-| Topology | Thin CLI `agent-browser` and daemon `agent-browserd`, JSON-RPC 2.0 over a Unix domain socket, one JSON document per line. One session owns one Chrome process and one profile directory. |
+| Topology | Thin CLI `froloth-browser` and daemon `froloth-browserd`, JSON-RPC 2.0 over a Unix domain socket, one JSON document per line. One session owns one Chrome process and one profile directory. |
 | Snapshot | CDP accessibility tree, a pure normalizer, then `@eN` refs. A ref is keyed by frame document and `backendDOMNodeId`, is issued only when a snapshot is delivered, and dies on main-frame navigation. |
 | TUI | Native Swift 6 `@TUIBuilder` declarative views over a Loom-style reactive `SlotStore`, LIS list anchoring, and an off-thread `TUIRenderActor` pipeline ([ADR 0006](adr/0006-loom-inspired-async-declarative-tui.md)). Human takeover works inside the terminal first; relaunching a headed window is the fallback. |
 | Dependencies | `swift-argument-parser` and `swift-nio`. |
@@ -44,13 +44,13 @@ needed for tests from the start.
 
 ### Browser binary and profile
 
-- Lookup order: explicit path, `AGENT_BROWSER_CHROME`, then system locations (Chrome for Testing, Chrome,
+- Lookup order: explicit path, `FROLOTH_BROWSER_CHROME`, then system locations (Chrome for Testing, Chrome,
   Chromium, Edge on macOS; `google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` on
   `PATH` on Linux). An explicit or environment path that is not executable is an error and does not fall
   through. **Implemented.**
 - The daemon always passes its own `--user-data-dir`. It must not drive the user's everyday browser profile.
 - No flag hides automation from web pages. `--no-sandbox` is never added by default. **Implemented, tested.**
-- Managed download of a pinned Chrome for Testing (`agent-browser install`) is planned for Phase 2.
+- Managed download of a pinned Chrome for Testing (`froloth-browser install`) is planned for Phase 2.
 
 ### Headless and headed
 
@@ -62,14 +62,14 @@ In-page script state and half-filled forms are lost. For that reason human takeo
 ## 2. Process and session topology
 
 ```
-agent-browser (CLI) ─┐
-agent-browser tui   ─┼─ Unix socket · JSON-RPC 2.0 · NDJSON ─▶ agent-browserd ─┬─ pipe ─▶ Chrome (session A)
-agent-browser mcp   ─┘                                                         └─ pipe ─▶ Chrome (session B)
+froloth-browser (CLI) ─┐
+froloth-browser tui   ─┼─ Unix socket · JSON-RPC 2.0 · NDJSON ─▶ froloth-browserd ─┬─ pipe ─▶ Chrome (session A)
+froloth-browser mcp   ─┘                                                         └─ pipe ─▶ Chrome (session B)
 ```
 
 ### Daemon lifecycle (implemented)
 
-- Two executables. The client starts only the `agent-browserd` that sits next to it; `PATH` is not searched.
+- Two executables. The client starts only the `froloth-browserd` that sits next to it; `PATH` is not searched.
 - One daemon per home directory. It holds `run/daemon.instance.lock` (`flock`) for its whole life.
 - Auto-start: a failed connect makes the client take `run/daemon.start.lock`, spawn the daemon in a new
   session with stdio redirected to `logs/daemon.log`, and poll the socket. Only one client starts it.
@@ -80,12 +80,12 @@ agent-browser mcp   ─┘                                                      
   the command fails with `protocol_mismatch` (exit code 10).
 - `daemon stop` returns only after the daemon has closed every browser and released its instance lock.
 - Shutdown: `SIGTERM`, `SIGINT`, `daemon.stop`, or five minutes with no session and no client
-  (`AGENT_BROWSER_DAEMON_IDLE_SECONDS`, 1 to 86400). The daemon closes every session, then removes the socket.
+  (`FROLOTH_BROWSER_DAEMON_IDLE_SECONDS`, 1 to 86400). The daemon closes every session, then removes the socket.
 - A client that starts a daemon watches it: if the daemon exits before its socket answers, the command
   fails at once with `daemon_unreachable` and points at `logs/daemon.log`.
 - A starting daemon waits up to ten seconds for the instance lock, so it can follow one that is shutting down.
 - A starting daemon runs the janitor before it listens (see Crash recovery).
-- A session is closed after 30 minutes without a command (`AGENT_BROWSER_SESSION_IDLE_SECONDS`, 1 to
+- A session is closed after 30 minutes without a command (`FROLOTH_BROWSER_SESSION_IDLE_SECONDS`, 1 to
   86400). `session open` and every `page.*` and `tab.*` command reset the session idle timer; `open`
   auto-starts the daemon and opens the session if needed, while other `page.*` and `tab.*` commands require
   an open session (`session_not_found`, exit code 8).
@@ -94,7 +94,7 @@ agent-browser mcp   ─┘                                                      
 
 | Concept | Definition | State |
 | --- | --- | --- |
-| Session | A live automation context, named by `--session` (default `default`, or `AGENT_BROWSER_SESSION`) | Implemented |
+| Session | A live automation context, named by `--session` (default `default`, or `FROLOTH_BROWSER_SESSION`) | Implemented |
 | Ephemeral session | Uses `sessions/<id>/profile`; the directory is deleted when the session closes | Implemented |
 | Profile | A persistent identity in `profiles/<name>/`, selected with `session open --profile`. It stays when its session closes. | Implemented |
 
@@ -110,14 +110,14 @@ agent-browser mcp   ─┘                                                      
 
 ### Directories and socket
 
-- Home: `AGENT_BROWSER_HOME`, else `~/Library/Application Support/agent-browser` on macOS and
-  `$XDG_STATE_HOME/agent-browser` (or `~/.local/state/agent-browser`) on Linux.
+- Home: `FROLOTH_BROWSER_HOME`, else `~/Library/Application Support/froloth-browser` on macOS and
+  `$XDG_STATE_HOME/froloth-browser` (or `~/.local/state/froloth-browser`) on Linux.
 - Layout: `run/` (socket and locks), `logs/`, `artifacts/<id>/` (default screenshots that survive session
   close), `sessions/<id>/` (`browser.json`, `browser.log`, and the profile of a session without a named
   one), `profiles/<name>/`.
 - Every directory is created with mode `0700`; the socket has mode `0600`. **Implemented.**
 - The socket path is checked against the platform limit (103 bytes on macOS, 107 on Linux) and can be
-  overridden with `AGENT_BROWSER_SOCKET`. **Implemented, tested.**
+  overridden with `FROLOTH_BROWSER_SOCKET`. **Implemented, tested.**
 - Checking the peer uid of each connection is planned. NIO exposes no option for it, so it needs the raw
   descriptor.
 
@@ -355,12 +355,12 @@ Password values are never emitted by snapshots or `get`.
 
 ### CLI contract (implemented)
 
-- Form: `agent-browser <command> [--session id] [--json]`.
+- Form: `froloth-browser <command> [--session id] [--json]`.
 - With `--json` stdout is exactly one JSON object. Diagnostics go to stderr.
 
 ```json
 {"command":"session open","data":{"created":true,"session":{"browser":{"headless":true,"pid":10756,"product":"Chrome/159.0.8154.58","protocolVersion":"1.3"},"id":"default","state":"running"}},"ok":true,"v":1}
-{"command":"session close","error":{"code":"session_not_found","details":{"session":"nope"},"hint":"run `agent-browser session list`","message":"no session named nope","retryable":false},"ok":false,"v":1}
+{"command":"session close","error":{"code":"session_not_found","details":{"session":"nope"},"hint":"run `froloth-browser session list`","message":"no session named nope","retryable":false},"ok":false,"v":1}
 ```
 
 - `v` is the schema major version. Within one major version fields are only added. `error.code` is a
@@ -407,7 +407,7 @@ from it. Planned: MCP tool schemas and generated documentation from the same tab
 
 ### MCP bridge (planned, Phase 3)
 
-`agent-browser mcp` is a stdio MCP server in the same binary and a daemon client like the CLI. Tools map
+`froloth-browser mcp` is a stdio MCP server in the same binary and a daemon client like the CLI. Tools map
 one to one to catalog commands. It is implemented on the existing JSON-RPC codec; adopting the official
 Swift SDK and the protocol revision to pin are evaluated when Phase 3 starts (not measured).
 
@@ -424,7 +424,7 @@ Swift SDK and the protocol revision to pin are evaluated when Phase 3 starts (no
 
 ## 4. Terminal UI and human takeover (Phase 3 and Phase 4)
 
-`agent-browser tui` is a daemon client over the Unix domain socket, not part of the daemon ([ADR 0006](adr/0006-loom-inspired-async-declarative-tui.md)). Several TUIs may watch one session concurrently. No third-party TUI library or `@MainActor` code is used. Instead, the generic declarative framework (`TerminalUI`) and POSIX/PTY driver (`TerminalDriver`) live in the sibling `TerminalUI` Swift package, while `ABTUI` holds the browser domain views on top of `TerminalUI`.
+`froloth-browser tui` is a daemon client over the Unix domain socket, not part of the daemon ([ADR 0006](adr/0006-loom-inspired-async-declarative-tui.md)). Several TUIs may watch one session concurrently. No third-party TUI library or `@MainActor` code is used. Instead, the generic declarative framework (`TerminalUI`) and POSIX/PTY driver (`TerminalDriver`) live in the sibling `TerminalUI` Swift package, while `ABTUI` holds the browser domain views on top of `TerminalUI`.
 
 ```
 Input Reader (TerminalDriver) raw termios, SIGWINCH, SGR mouse (never blocks on layout or RPC)
@@ -495,10 +495,10 @@ the same flow.
 ## 5. Package and concurrency
 
 ```
-agent-browser (exe) ──▶ ABClient ──▶ ABProtocol ──▶ ABCore
+froloth-browser (exe) ──▶ ABClient ──▶ ABProtocol ──▶ ABCore
         ├──▶ ArgumentParser, ABSystem, ABTransport, ABChromium (install), TerminalDriver
         └──▶ ABTUI (──▶ TerminalUI), ABMCP ──▶ ABProtocol, ABCore
-agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ──▶ ABTransport ──▶ NIO
+froloth-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ──▶ ABTransport ──▶ NIO
                              └──▶ ABProtocol, ABSystem, ABTransport
 ```
 
@@ -506,7 +506,7 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 | --- | --- | --- |
 | `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `ProfileName`, `TabID`, `TabInfo`, `AppPaths`, `withDeadline`, `PageURL`, `ActionTarget`, `KeyPress`, `ActionPlanner`, `WaitSpec`, `PageProperty`, `Ref`, `RefTable`, raw accessibility input types, `SnapshotNormalizer`, `SnapshotRenderer`. Later: policy engine, control lease. |
 | `ABProtocol` | Pure | JSON-RPC messages and codec, method DTOs, `CLIEnvelope`, protocol version, `CommandCatalog`. |
-| `ABSystem` | Boundary | The target that imports the platform libc for `agent-browser`: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity, and process start times. Raw `termios`, `TIOCGWINSZ`, `SIGWINCH`, and `PtyPair` live in standalone `TerminalDriver`. |
+| `ABSystem` | Boundary | The target that imports the platform libc for `froloth-browser`: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity, and process start times. Raw `termios`, `TIOCGWINSZ`, `SIGWINCH`, and `PtyPair` live in standalone `TerminalDriver`. |
 | `ABTransport` | Boundary | Adapts the pure framer to NIO: framed channels over pipes and Unix sockets. |
 | `ABCDP` | Pure codec and one actor | CDP codec, `CDPConnection`, `CDPTransport`, `PipeTransport`, `ScriptedTransport`. Hand-written domain types are added as they are needed. |
 | `ABChromium` | Boundary | Browser lookup, launch arguments, `ChromiumLauncher`, `ChromiumBrowser`, `BrowserTabs`, `BrowserPage`, `SnapshotCollector`, `ActionExecutor`. |
@@ -515,7 +515,7 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 | `ABFixtureServer` | Test support | Local HTTP server (`NIOHTTP1`) and fixture pages. |
 | `ab-fake-browser` | Test support | An executable that answers on the DevTools pipe like a browser (`Browser.getVersion`, `Browser.close`, an empty result for anything else). Daemon and session tests run with it where no browser can start. |
 | `ABTUI` | Pure views | Browser TUI views, `@Bindable` stores, and semantic/pixel takeover helpers built on standalone `TerminalUI`. Imports only `Foundation`, `Observation`, `Synchronization`, `ABCore`, `ABProtocol`, and `TerminalUI`. |
-| `ABMCP` | Boundary (Phase 3) | Stdio MCP server generated from `CommandCatalog`, driving `agent-browserd` through `ABClient`. |
+| `ABMCP` | Boundary (Phase 3) | Stdio MCP server generated from `CommandCatalog`, driving `froloth-browserd` through `ABClient`. |
 
 `ABTransport` was added during M1.0: three targets need the same NIO framing code.
 
@@ -525,7 +525,7 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
   `Codable`, `Data`) and each other. `ABTUI` is verified by `PurityTests`, importing only
   `Foundation`, `Observation`, `Synchronization`, `ABCore`, `ABProtocol`, and `TerminalUI` while keeping raw
   `termios`, `TIOCGWINSZ`, `SIGWINCH`, and PTY I/O in `TerminalDriver`.
-- Within `agent-browser`, only `ABSystem` may import `Darwin`, `Glibc` or `Musl`.
+- Within `froloth-browser`, only `ABSystem` may import `Darwin`, `Glibc` or `Musl`.
 - State that lives across suspension points is owned by an actor: `CDPConnection`, `SessionManager`,
   `BrowserTabs`, `BrowserPage`, and in standalone `TerminalUI`, `SceneHostActor` and `RenderPipelineActor`. Neither
   the daemon, `ABTUI`, nor `TerminalUI` uses `@MainActor` code; `TerminalUI` coalesces frames by latest generation
@@ -545,14 +545,14 @@ Swift tools 6.2, language mode 6, macOS 15 as the Apple minimum. Every target, i
 `treatAllWarnings(as: .error)`, `ExistentialAny`, `InternalImportsByDefault` and `MemberImportVisibility`.
 
 Dependencies: `swift-nio` 2.105.3 or later (`NIOCore`, `NIOPosix`, `NIOHTTP1` for the fixture server) and
-`swift-argument-parser` 1.8.2 or later (only in the `agent-browser` executable). Not used: swift-nio-extras,
+`swift-argument-parser` 1.8.2 or later (only in the `froloth-browser` executable). Not used: swift-nio-extras,
 swift-nio-ssl, swift-log, Network.framework, `URLSession`, any TUI library.
 
 ### Build and test
 
 ```bash
-eyebuild xcode-check AgentBrowser.xcworkspace
-eyebuild xcodebuild dev-ws -- -workspace AgentBrowser.xcworkspace -scheme AgentBrowser -destination 'platform=macOS' test
+eyebuild xcode-check FrolothBrowser.xcworkspace
+eyebuild xcodebuild dev-ws -- -workspace FrolothBrowser.xcworkspace -scheme FrolothBrowser -destination 'platform=macOS' test
 eyebuild swift dev -- build
 eyebuild swift dev -- test
 eyebuild swift dev -- test --filter 'ABCoreTests|ABProtocolTests|ABCDPTests'   # no browser needed
@@ -590,7 +590,7 @@ killed daemon once the janitor has run.
 | M2.3 Cookies, storage, downloads, uploads, and PDF | `Storage.*` cookies and storage, sandboxed downloads and uploads, PDF export | Done |
 | M2.4 Network, console, emulation, and event streaming | Network and console inspection, interception, viewport emulation, sequenced NDJSON `events --watch` deltas for `ABTUI` `Source` slots | Done |
 | M2.5 Session journal, resume, and headed relaunch | `state.json`, `session resume`, headed relaunch carrying cookies and tabs | Done |
-| M2.6 Managed browser install and Linux CI | `agent-browser install` (pinned Chrome for Testing), Linux CI (`ProcessTable`, unit and browser suites) | Done |
+| M2.6 Managed browser install and Linux CI | `froloth-browser install` (pinned Chrome for Testing), Linux CI (`ProcessTable`, unit and browser suites) | Done |
 
 Additional Phase 2 targets (covered in M2.1–M2.6): cross-site frame scoping (`snapshot --scope`),
 readable `--mode text` extraction, and Linux verification.
@@ -607,7 +607,7 @@ the Linux branch of `ABSystem` is unverified until that CI exists.
 | M3.0 Declarative `ABTUI` core and layout | `TUIView`, `@TUIBuilder`, `SlotStore` (`SlotMask`), `VStack`/`HStack`/`ZStack`/`Grid`/`ViewThatFits`, relayout boundaries, grapheme width table and 4,096-entry LRU `TextShaper`, `CellBuffer`, `ANSIDiffEncoder` (`DECSET 2026`), `TUITestDriver`, and `PurityTests` gate | Done |
 | M3.1 Off-thread render pipeline, `List` stability, and raw terminal | `TUISessionActor`, `TUIRenderActor` (`withTaskGroup` shaping, latest-wins backpressure, zero idle timers), `ScrollView(anchor: .bottom)`, keyed `List` (`lazyMargin`, `lazyKeep`, LIS anchor), `exclusive` async actions, `ABSystem` raw `termios`/`TIOCGWINSZ`/`SIGWINCH`, seeded `ListStabilityTests`, and a `pty` smoke test | Done |
 | M3.2 Control lease, gate detection, and CLI takeover | `ControlLease` in `ABCore`, auth and CAPTCHA gate detection, `takeover`, `handback`, `wait --for human-done`, exit code 7, and redacted human input logging | Done |
-| M3.3 Interactive `agent-browser tui` screens and Level 1 takeover | Session and tab bar, URL bar, semantic `@eN` tree with focus and `SecureField` masked input, bottom-pinned action, console, and network panes over `events.subscribe`, command bar, and `PtyPair` plus Chrome takeover tests | Done |
+| M3.3 Interactive `froloth-browser tui` screens and Level 1 takeover | Session and tab bar, URL bar, semantic `@eN` tree with focus and `SecureField` masked input, bottom-pinned action, console, and network panes over `events.subscribe`, command bar, and `PtyPair` plus Chrome takeover tests | Done |
 | M3.4 `ABMCP` stdio bridge and external `connect` | One-to-one MCP tools generated from `CommandCatalog` (including `takeover` and `handback`), plus WebSocket `connect` to an externally started browser | Done |
 
 ### Phase 4 — completeness and hardening
@@ -626,7 +626,7 @@ the Linux branch of `ABSystem` is unverified until that CI exists.
 | 1. Pure units | Framer, codecs, error and exit codes, paths, refs, normalizer, renderers, command catalog, target/key/URL parsers, selector grammar and matcher, budgeter, Markdown, differ, ref commit rule, action planner | Parameterized `swift-testing`; the framer is cut at every byte boundary; normalized login snapshots match recorded Chrome 159 goldens byte for byte | Implemented |
 | 2. Scripted CDP | `CDPConnection`; the request router without a browser | `ScriptedTransport`, no browser | Implemented |
 | 3. Real Chrome | Launch, multi-frame/shadow-root/OOPIF snapshot collection, action execution, navigation/history/wait, multi-tab and popup isolation, `text=`/`role=` across shadow roots and frames, viewport, budgets, text mode and diffs | `ABFixtureServer` and headless Chrome | Implemented |
-| 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor, all 13 page commands, `tab list/new/switch/close`, `--tab`, concurrent FIFO queue, login E2E | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` against both `ab-fake-browser` and real Chrome | Implemented |
+| 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor, all 13 page commands, `tab list/new/switch/close`, `--tab`, concurrent FIFO queue, login E2E | Private `FROLOTH_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` against both `ab-fake-browser` and real Chrome | Implemented |
 | 5. TUI | Declarative views, layout, list stability, off-thread frame coalescing, and raw terminal | Headless `TestRenderer` (6-state matrix at `120x40` and `80x24`, frame-budget assertions, Level 2 pixel mouse forwarding) and `PtyPair` (`TerminalDriver`) + real Chrome takeover E2E | Implemented |
 
 The fixture server listens on `127.0.0.1` with a system-chosen port. The same server answers for
@@ -642,7 +642,7 @@ CLI process, release build.
 | --- | --- |
 | Clean release build (dependencies fetched from the local cache) | 27 s |
 | Process spawn baseline (`/usr/bin/true`), n=50 | p50 2.1 ms |
-| `agent-browser --help`, n=50 | p50 7.2 ms |
+| `froloth-browser --help`, n=50 | p50 7.2 ms |
 | `daemon status` with no daemon (NIO start and failed connect), n=50 | p50 9.9 ms |
 | `session list` with a running daemon (connect, hello, one call), n=50 | p50 10.7 ms, max 23.7 ms |
 | `session open`, existing session, n=50 | p50 10.7 ms |
@@ -721,7 +721,7 @@ changes and usage errors for `--diff --mode text` and `--diff --scope`.
 ## Open items
 
 - Running on macOS without a desktop session (SSH-only hosts, CI): Chrome 159 cannot start there. Evaluate
-  `chrome-headless-shell` when `agent-browser install` is built; this may change ADR 0005.
+  `chrome-headless-shell` when `froloth-browser install` is built; this may change ADR 0005.
 - Lifeline: a supervisor process per browser that kills it when the daemon dies. Decision for now:
   janitor only. The janitor runs before a new daemon opens any session, so a profile is never used by two
   browsers, and a leftover Chrome exited by itself within about 40 seconds in every measurement. Review if

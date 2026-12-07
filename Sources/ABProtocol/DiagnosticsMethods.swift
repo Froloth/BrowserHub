@@ -195,7 +195,7 @@ public enum HARBuilder {
         [
             "log": [
                 "version": "1.2",
-                "creator": ["name": "agent-browser", "version": .string(creatorVersion)],
+                "creator": ["name": "froloth-browser", "version": .string(creatorVersion)],
                 "pages": [],
                 "entries": .array(records.map { entry($0, showSensitive: showSensitive) })
             ]

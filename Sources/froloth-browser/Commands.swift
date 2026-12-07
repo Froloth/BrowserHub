@@ -4,20 +4,20 @@ import ABProtocol
 import ArgumentParser
 
 struct GlobalOptions: ParsableArguments {
-    @Option(name: .long, help: "Session name. Defaults to $AGENT_BROWSER_SESSION, then \"default\".")
+    @Option(name: .long, help: "Session name. Defaults to $FROLOTH_BROWSER_SESSION, then \"default\".")
     var session: String?
 
     @Flag(name: .long, help: "Print exactly one JSON object on stdout.")
     var json = false
 
     func sessionID(environment: [String: String]) throws(ABError) -> SessionID {
-        try SessionID(session ?? environment["AGENT_BROWSER_SESSION"] ?? SessionID.default.rawValue)
+        try SessionID(session ?? environment["FROLOTH_BROWSER_SESSION"] ?? SessionID.default.rawValue)
     }
 }
 
 struct Root: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "agent-browser",
+        commandName: "froloth-browser",
         abstract: "A terminal browser for AI agents and people.",
         subcommands: [
             OpenCommand.self,
@@ -138,7 +138,7 @@ struct SessionCommand: AsyncParsableCommand {
             }
             guard closed != nil else {
                 throw ABError(
-                    .sessionNotFound, "no session named \(id)", hint: "run `agent-browser session list`",
+                    .sessionNotFound, "no session named \(id)", hint: "run `froloth-browser session list`",
                     details: ["session": .string(id.rawValue)])
             }
             return try CommandOutput(SessionParams(session: id), text: "closed \(id)")

@@ -114,13 +114,13 @@ struct TelemetryIntegrationTests {
             #expect(try await page.eval(expression: "screen.width").value == .number(390))
             #expect(try await page.eval(expression: "window.devicePixelRatio").value == .number(3))
 
-            _ = try await page.emulateUserAgent("AgentBrowserTest/1.0")
-            #expect(try await page.eval(expression: "navigator.userAgent").value == .string("AgentBrowserTest/1.0"))
+            _ = try await page.emulateUserAgent("FrolothBrowserTest/1.0")
+            #expect(try await page.eval(expression: "navigator.userAgent").value == .string("FrolothBrowserTest/1.0"))
             let echoed = try await page.eval(
                 expression: "fetch('/api/data').then(r => r.text()).then(() => 'sent')")
             #expect(echoed.value == .string("sent"))
             let sent = try await Self.finishedRecord(of: page, containing: "/api/data")
-            #expect(Self.header("user-agent", in: sent.requestHeaders) == "AgentBrowserTest/1.0")
+            #expect(Self.header("user-agent", in: sent.requestHeaders) == "FrolothBrowserTest/1.0")
 
             #expect(try await page.resetEmulation() == 2)
             // The renderer applies the cleared override on its next frame.

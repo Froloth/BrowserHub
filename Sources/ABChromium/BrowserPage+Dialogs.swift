@@ -30,7 +30,7 @@ extension BrowserPage {
         guard let open = openDialog else {
             throw ABError(
                 .targetNotFound, "no JavaScript dialog is open in \(tabID)",
-                hint: "run `agent-browser dialog status`", details: ["tab": .string(tabID.rawValue)])
+                hint: "run `froloth-browser dialog status`", details: ["tab": .string(tabID.rawValue)])
         }
         try response.validate(for: open.dialog)
         let deadline = clock.now + timeout
@@ -157,7 +157,7 @@ extension BrowserPage {
     private func dialogBlockedError(_ dialog: PendingDialog) -> ABError {
         ABError(
             .actionFailed, "a JavaScript \(dialog.kind.rawValue) dialog is open in \(tabID) and blocks the page",
-            hint: "run `agent-browser dialog accept` or `agent-browser dialog dismiss`",
+            hint: "run `froloth-browser dialog accept` or `froloth-browser dialog dismiss`",
             details: ["tab": .string(tabID.rawValue), "dialog": .string(dialog.kind.rawValue)])
     }
 }

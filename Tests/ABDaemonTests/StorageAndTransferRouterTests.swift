@@ -10,7 +10,7 @@ import Testing
 @Suite struct StorageAndTransferRouterTests {
     private static func failure(_ method: String, _ params: JSONValue) async throws -> ABError? {
         let paths = try AppPaths.resolve(
-            environment: ["AGENT_BROWSER_HOME": "/nonexistent/agent-browser-tests"], userHome: "/nonexistent")
+            environment: ["FROLOTH_BROWSER_HOME": "/nonexistent/froloth-browser-tests"], userHome: "/nonexistent")
         let router = Router(
             configuration: try DaemonConfiguration(paths: paths, buildID: "test-build", environment: [:]),
             sessions: SessionManager(paths: paths, environment: [:], group: .singleton),
@@ -36,7 +36,7 @@ import Testing
             "page.upload", ["session": "s", "target": "css=#f", "files": ["/tmp/../etc/passwd"]])
         #expect(traversal?.code == .policyBlocked)
         let missing = try await Self.failure(
-            "page.upload", ["session": "s", "target": "css=#f", "files": ["/nonexistent/agent-browser/file.txt"]])
+            "page.upload", ["session": "s", "target": "css=#f", "files": ["/nonexistent/froloth-browser/file.txt"]])
         #expect(missing?.code == .invalidArguments)
         let directory = try await Self.failure(
             "page.upload", ["session": "s", "target": "css=#f", "files": [.string(NSTemporaryDirectory())]])

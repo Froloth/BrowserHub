@@ -1,4 +1,4 @@
-# agent-browser
+# froloth-browser
 
 A Swift command-line browser for AI agents and people. It drives a real Chrome over the DevTools
 protocol, gives agents compact accessibility snapshots with stable `@eN` refs, and hands control to a
@@ -18,7 +18,7 @@ Phases 1–4 are complete, covering headless/headed Chromium driving over CDP, i
 | People | `request-human`, `takeover`, `handback`, `wait --for human-done`, `tui` |
 | Integration | `mcp`, `schema`, `daemon status/stop`, `install` |
 
-Every command takes `--session <name>` (default `$AGENT_BROWSER_SESSION`, then `default`) and `--json`.
+Every command takes `--session <name>` (default `$FROLOTH_BROWSER_SESSION`, then `default`) and `--json`.
 
 ## Build and install
 
@@ -27,26 +27,26 @@ Requirements: macOS 15 or later with Xcode (Swift 6.2), and the sibling `Termina
 inside the repository.
 
 ```bash
-# Xcode (primary): shared scheme "AgentBrowser" builds agent-browser, agent-browserd, and ab-fake-browser
-eyebuild xcode-check AgentBrowser.xcworkspace
-xed AgentBrowser.xcworkspace
+# Xcode (primary): shared scheme "FrolothBrowser" builds froloth-browser, froloth-browserd, and ab-fake-browser
+eyebuild xcode-check FrolothBrowser.xcworkspace
+xed FrolothBrowser.xcworkspace
 
 # Command line
 TMPDIR=/Volumes/eyedisk/tmp eyebuild swift dev -- build
-AB="$(TMPDIR=/Volumes/eyedisk/tmp eyebuild swift dev -- build --show-bin-path | tail -1)/agent-browser"
+AB="$(TMPDIR=/Volumes/eyedisk/tmp eyebuild swift dev -- build --show-bin-path | tail -1)/froloth-browser"
 
 # Release tarball and SHA-256 manifest (see docs/adr/0008-distribution-and-binary-name.md)
 scripts/package-release.sh [--version X.Y.Z] [--output DIR] [--keep-build]
 ```
 
-Keep `agent-browser` and `agent-browserd` in the same directory: the CLI starts the daemon from its own
-directory and never searches `PATH`. Another project also ships an `agent-browser` executable through npm
+Keep `froloth-browser` and `froloth-browserd` in the same directory: the CLI starts the daemon from its own
+directory and never searches `PATH`. Another project also ships an `froloth-browser` executable through npm
 and Homebrew; [ADR 0008](docs/adr/0008-distribution-and-binary-name.md) explains the collision.
 
 ## Browser
 
-The daemon looks for a browser in this order: `AGENT_BROWSER_CHROME`, the Chrome for Testing that
-`agent-browser install` manages, then Chrome for Testing, Chrome, Chromium, and Edge in `/Applications`
+The daemon looks for a browser in this order: `FROLOTH_BROWSER_CHROME`, the Chrome for Testing that
+`froloth-browser install` manages, then Chrome for Testing, Chrome, Chromium, and Edge in `/Applications`
 (on Linux: `google-chrome`, `chromium`, and similar names on `PATH`). Each session gets its own profile
 directory; your everyday profile is never used.
 
@@ -86,7 +86,7 @@ Exit codes: 0 success, 1 action failed, 2 usage, 3 timeout, 4 target not found, 
 - Password values never appear in snapshots or `get`. `fill --secret-env` and `--secret-stdin` keep
   secrets off the command line, out of logs, and out of recordings.
 - Session policy: `session open --allow-domain`, `--deny-domain`, and `--no-eval` (also from
-  `AGENT_BROWSER_*` environment variables) block navigation and page scripts before they run.
+  `FROLOTH_BROWSER_*` environment variables) block navigation and page scripts before they run.
 - Credential headers (`Authorization`, `Cookie`, `Set-Cookie`, `X-API-Key`, and others) show as
   `[REDACTED]` in `network list` and `network har` unless you pass `--show-sensitive`.
 - Logins, 2FA, and CAPTCHAs are never bypassed. When a page shows an auth or CAPTCHA gate, the agent's
@@ -109,11 +109,11 @@ Takeover levels (see [ADR 0004](docs/adr/0004-terminal-first-human-takeover.md))
 
 ## MCP
 
-`agent-browser mcp` serves every catalog command as a Model Context Protocol tool over stdio
+`froloth-browser mcp` serves every catalog command as a Model Context Protocol tool over stdio
 (`page.open` becomes `page_open`; `hello` and `events.subscribe` are not tools). Example client entry:
 
 ```json
-{ "mcpServers": { "agent-browser": { "command": "/absolute/path/to/agent-browser", "args": ["mcp"] } } }
+{ "mcpServers": { "froloth-browser": { "command": "/absolute/path/to/froloth-browser", "args": ["mcp"] } } }
 ```
 
 ## Recording and replay
@@ -153,11 +153,11 @@ reliably.
 
 Output files are written atomically with mode 0600. An explicit path must be absolute after resolving it
 against the current directory and must not contain `..`. Default paths are under
-`$AGENT_BROWSER_HOME/artifacts/<session>/`.
+`$FROLOTH_BROWSER_HOME/artifacts/<session>/`.
 
 ## Schema
 
-`agent-browser schema` prints the frozen v1 contract: `schemaVersion`, `protocolVersion`, exit codes,
+`froloth-browser schema` prints the frozen v1 contract: `schemaVersion`, `protocolVersion`, exit codes,
 error codes, the JSON envelope, every daemon method with its parameters, and every MCP tool. The output
 is canonical JSON (sorted keys, two-space indent) and must match
 [`Tests/Fixtures/schema-v1.json`](Tests/Fixtures/schema-v1.json) byte for byte. Within schema v1, fields
@@ -175,7 +175,7 @@ swiftlint lint --strict --config .swiftlint.yml
 | Pure units | Codecs, framer, snapshots, selectors, policy, control lease, HAR builder, recordings, schema freeze | `swift-testing`, no I/O |
 | Scripted CDP | `CDPConnection`, router | In-memory transport, no browser |
 | Real Chrome | Launch, snapshots, actions, frames, tabs, telemetry, gates | `ABFixtureServer` and headless Chrome |
-| CLI black box | Built binaries, daemon lifecycle, JSON envelope, exit codes, login, recording and replay, HAR, trace, schema | Private `AGENT_BROWSER_HOME`; `ab-fake-browser` and real Chrome |
+| CLI black box | Built binaries, daemon lifecycle, JSON envelope, exit codes, login, recording and replay, HAR, trace, schema | Private `FROLOTH_BROWSER_HOME`; `ab-fake-browser` and real Chrome |
 | TUI | Declarative views, frame budgets, pixel takeover, and PTY I/O | Headless `TestRenderer`, frame budget profiler, `PtyPair` + real Chrome takeover E2E |
 
 Tests that need Chrome are skipped when no Chromium-family browser is installed.

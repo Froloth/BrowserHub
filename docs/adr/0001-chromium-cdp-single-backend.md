@@ -23,7 +23,7 @@ lives in `ABCDP` and `ABChromium`.
 
 ## Consequences
 
-- A Chromium-family browser must be installed (or, from Phase 2, downloaded by `agent-browser install`).
+- A Chromium-family browser must be installed (or, from Phase 2, downloaded by `froloth-browser install`).
 - A second engine requires extracting a protocol from the public surface of `ABChromium`. The candidates
   are WebDriver BiDi first, then `WKWebView`.
 - The daemon needs no AppKit and no main-actor code, which keeps it portable to Linux.

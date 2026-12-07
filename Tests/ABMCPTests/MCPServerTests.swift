@@ -63,7 +63,7 @@ final class RecordingBackend: MCPBackend {
         let result = try #require(reply?["result"])
         #expect(result["protocolVersion"]?.stringValue == version)
         #expect(result["capabilities"] == ["tools": [:]])
-        #expect(result["serverInfo"] == ["name": "agent-browser", "version": "9.9.9"])
+        #expect(result["serverInfo"] == ["name": "froloth-browser", "version": "9.9.9"])
     }
 
     @Test func initializeOffersTheNewestRevisionForAnUnknownOneAndNeedsAVersion() async throws {
@@ -167,7 +167,7 @@ final class RecordingBackend: MCPBackend {
 
     @Test func daemonErrorsBecomeToolErrorsWithTheABErrorJSON() async throws {
         let failure = ABError(
-            .sessionNotFound, "no session named s", hint: "run `agent-browser session list`",
+            .sessionNotFound, "no session named s", hint: "run `froloth-browser session list`",
             details: ["session": "s"])
         let backend = RecordingBackend(.failure(failure))
         let params: JSONValue = ["name": "session_close", "arguments": ["session": "s"]]

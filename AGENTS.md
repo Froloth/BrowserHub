@@ -1,6 +1,6 @@
-# agent-browser Working Rules
+# froloth-browser Working Rules
 
-`agent-browser` is a Swift-based, full-featured CLI/terminal agentic browser. See `docs/VISION.md` for scope and architectural axes.
+`froloth-browser` is a Swift-based, full-featured CLI/terminal agentic browser. See `docs/VISION.md` for scope and architectural axes.
 
 ## Engineering Standards
 
@@ -12,10 +12,10 @@
 
 ## Build & Test Workflow
 
-- `Package.swift` is the single source of truth for targets, dependencies, and Swift 6 `strict` flags (preserving Linux CI), while `AgentBrowser.xcworkspace` (shared scheme `AgentBrowser`) is the macOS Xcode container.
+- `Package.swift` is the single source of truth for targets, dependencies, and Swift 6 `strict` flags (preserving Linux CI), while `FrolothBrowser.xcworkspace` (shared scheme `FrolothBrowser`) is the macOS Xcode container.
 - Follow the global `build-run` skill:
-  - **Primary path on macOS**: verify `eyebuild xcode-check AgentBrowser.xcworkspace`, open `AgentBrowser.xcworkspace` in Xcode (`xed AgentBrowser.xcworkspace` or Xcode MCP), and build/test the `AgentBrowser` shared scheme through Xcode MCP (`BuildProject`, `RunAllTests`, `RunSomeTests`). Always use the `AgentBrowser` composite scheme so `agent-browser`, `agent-browserd`, and `ab-fake-browser` stay synchronized in `BUILT_PRODUCTS_DIR`.
-  - **Local CLI fallback** (when Xcode MCP is unavailable, inside isolated worktrees, or for Linux-parity SwiftPM checks): run `eyebuild xcodebuild <purpose> -- -workspace AgentBrowser.xcworkspace -scheme AgentBrowser -destination 'platform=macOS' test` or `TMPDIR=/Volumes/eyedisk/tmp eyebuild swift <purpose> -- test` so build artifacts stay under `/Volumes/eyedisk/build` instead of creating `.build/` or `Build/` inside the repository. For agent-created worktrees built via Xcode MCP, run `eyebuild xcode-pin AgentBrowser.xcworkspace` first.
+  - **Primary path on macOS**: verify `eyebuild xcode-check FrolothBrowser.xcworkspace`, open `FrolothBrowser.xcworkspace` in Xcode (`xed FrolothBrowser.xcworkspace` or Xcode MCP), and build/test the `FrolothBrowser` shared scheme through Xcode MCP (`BuildProject`, `RunAllTests`, `RunSomeTests`). Always use the `FrolothBrowser` composite scheme so `froloth-browser`, `froloth-browserd`, and `ab-fake-browser` stay synchronized in `BUILT_PRODUCTS_DIR`.
+  - **Local CLI fallback** (when Xcode MCP is unavailable, inside isolated worktrees, or for Linux-parity SwiftPM checks): run `eyebuild xcodebuild <purpose> -- -workspace FrolothBrowser.xcworkspace -scheme FrolothBrowser -destination 'platform=macOS' test` or `TMPDIR=/Volumes/eyedisk/tmp eyebuild swift <purpose> -- test` so build artifacts stay under `/Volumes/eyedisk/build` instead of creating `.build/` or `Build/` inside the repository. For agent-created worktrees built via Xcode MCP, run `eyebuild xcode-pin FrolothBrowser.xcworkspace` first.
   - Remove temporary `eyebuild` purpose directories with `eyebuild rm <purpose>` when finished.
 
 ## Language & Security Hygiene

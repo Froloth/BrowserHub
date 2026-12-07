@@ -15,6 +15,7 @@ concurrency:
 env:
   # Every layer that needs no real browser. The installer tests use a local HTTP server, `zip`, `unzip` and `curl`.
   FAST_TESTS: 'ABCoreTests|ABProtocolTests|ABCDPTests|ABTUITests|ABDaemonTests|ABMCPTests|BrowserLocatorTests|BrowserInstallerTests'
+  TERMINAL_UI_GIT_URL: 'https://github.com/Froloth/TerminalUI.git'
 
 jobs:
   # Strict build (warnings are errors in Package.swift) and the browser-free test layers on both platforms.
@@ -27,7 +28,7 @@ jobs:
       - name: Resolve TerminalUI sibling dependency
         run: |
           if [ ! -f ../TerminalUI/Package.swift ] && [ -n "${TERMINAL_UI_GIT_URL:-}" ]; then
-            git clone --depth 1 "$TERMINAL_UI_GIT_URL" ../TerminalUI
+            git clone --depth 1 --branch v0.1.0 "$TERMINAL_UI_GIT_URL" ../TerminalUI
           fi
       - name: Install installer test tools
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip zip
@@ -44,7 +45,7 @@ jobs:
       - name: Resolve TerminalUI sibling dependency
         run: |
           if [ ! -f ../TerminalUI/Package.swift ] && [ -n "${TERMINAL_UI_GIT_URL:-}" ]; then
-            git clone --depth 1 "$TERMINAL_UI_GIT_URL" ../TerminalUI
+            git clone --depth 1 --branch v0.1.0 "$TERMINAL_UI_GIT_URL" ../TerminalUI
           fi
       - uses: swift-actions/setup-swift@v2
         with:
@@ -60,7 +61,7 @@ jobs:
 
   # Real Chrome for Testing on Linux: the full suite, including the Chrome and CLI end-to-end layers.
   # It runs on the host runner, not in a container: Chrome refuses to start its sandbox as root, and
-  # `--no-sandbox` is never added by agent-browser.
+  # `--no-sandbox` is never added by froloth-browser.
   browser-linux:
     name: Browser tests (Linux, Chrome for Testing)
     runs-on: ubuntu-24.04
@@ -71,7 +72,7 @@ jobs:
       - name: Resolve TerminalUI sibling dependency
         run: |
           if [ ! -f ../TerminalUI/Package.swift ] && [ -n "${TERMINAL_UI_GIT_URL:-}" ]; then
-            git clone --depth 1 "$TERMINAL_UI_GIT_URL" ../TerminalUI
+            git clone --depth 1 --branch v0.1.0 "$TERMINAL_UI_GIT_URL" ../TerminalUI
           fi
       - uses: swift-actions/setup-swift@v2
         with:
@@ -88,13 +89,13 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Build everything, tests included (warnings are errors)
         run: swift build --build-tests
-      - name: Install Chrome for Testing with agent-browser
+      - name: Install Chrome for Testing with froloth-browser
         run: |
           set -euo pipefail
-          export AGENT_BROWSER_HOME="$RUNNER_TEMP/ab-home"
-          "$(swift build --show-bin-path)/agent-browser" install --json | tee "$RUNNER_TEMP/install.json"
-          echo "AGENT_BROWSER_CHROME=$(jq -er '.data.record.executablePath' "$RUNNER_TEMP/install.json")" >> "$GITHUB_ENV"
+          export FROLOTH_BROWSER_HOME="$RUNNER_TEMP/ab-home"
+          "$(swift build --show-bin-path)/froloth-browser" install --json | tee "$RUNNER_TEMP/install.json"
+          echo "FROLOTH_BROWSER_CHROME=$(jq -er '.data.record.executablePath' "$RUNNER_TEMP/install.json")" >> "$GITHUB_ENV"
       - name: Browser version
-        run: '"$AGENT_BROWSER_CHROME" --version'
+        run: '"$FROLOTH_BROWSER_CHROME" --version'
       - name: Test everything
         run: swift test --skip-build

@@ -1,4 +1,4 @@
-# Vision: `agent-browser`
+# Vision: `froloth-browser`
 
 ## Objective
 
@@ -28,12 +28,12 @@ The initial planning pass should analyze trade-offs and produce a concrete recom
    - **Option B — Native WebKit (`WKWebView` / WebKitGTK / WebDriver)**: zero external Chromium dependency on macOS, native macOS Keychain/rendering integration, but weaker headless/network-interception/CDP-equivalent automation ergonomics and AppKit main-thread constraints.
    - **Option C — Engine-agnostic `BrowserEngine` protocol with CDP first (and optional WebKit adapter later)**.
 2. **Process & Session Topology**
-   - Stateless CLI thin client talking to a long-lived `agent-browserd` daemon over Unix domain socket, supporting isolated named profiles/sessions (`--session <id>`), clean crash recovery, and idle/explicit teardown.
+   - Stateless CLI thin client talking to a long-lived `froloth-browserd` daemon over Unix domain socket, supporting isolated named profiles/sessions (`--session <id>`), clean crash recovery, and idle/explicit teardown.
 3. **Snapshot & Ref Model**
    - How interactive elements are indexed, deduplicated, scoped across iframes/Shadow DOM, and invalidated on navigation/DOM mutations.
    - Token budget controls (compact/full/diff snapshots, viewport filtering, readable text extraction).
 4. **CLI + TUI + MCP Surface**
-   - Command grammar, exit codes, `--json` schema stability, streaming events (`--watch` / NDJSON), interactive TUI rendering approach in Swift, and whether MCP server mode lives in the same binary (`agent-browser mcp`).
+   - Command grammar, exit codes, `--json` schema stability, streaming events (`--watch` / NDJSON), interactive TUI rendering approach in Swift, and whether MCP server mode lives in the same binary (`froloth-browser mcp`).
 5. **Security & Isolation**
    - Per-profile data directories, secret-safe logging, domain allow/block policies, download sandboxing, and human-in-the-loop pause points (never bypassing CAPTCHAs/auth gates).
 6. **Phased Delivery & Verification**

@@ -7,7 +7,7 @@
 
 The generic declarative terminal UI engine and POSIX/PTY terminal driver live in the standalone Swift 6 package
 `TerminalUI` (exposing two library products: pure `TerminalUI` and boundary `TerminalDriver`), while `ABTUI` in
-`agent-browser` contains only browser-specific views, view models, and key/mouse bindings built on `TerminalUI`.
+`froloth-browser` contains only browser-specific views, view models, and key/mouse bindings built on `TerminalUI`.
 
 ### Rationale
 

@@ -51,7 +51,7 @@ public struct TabID: Sendable, Hashable, Codable, CustomStringConvertible, Compa
         ABError(
             .invalidArguments,
             "invalid tab id",
-            hint: "a tab id looks like t1 or t2; run `agent-browser tab list`",
+            hint: "a tab id looks like t1 or t2; run `froloth-browser tab list`",
             details: ["tab": .string(String(text.prefix(32)))]
         )
     }

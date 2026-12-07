@@ -21,7 +21,7 @@ enum DaemonMain {
                 environment: environment
             )
         } catch {
-            FileHandle.standardError.write(Data("agent-browserd: \(error.message)\n".utf8))
+            FileHandle.standardError.write(Data("froloth-browserd: \(error.message)\n".utf8))
             exit(ExitCode.usage.rawValue)
         }
         let shutdown = ShutdownRequest()

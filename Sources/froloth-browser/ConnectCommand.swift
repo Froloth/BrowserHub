@@ -3,7 +3,7 @@ import ABCore
 import ABProtocol
 import ArgumentParser
 
-/// `agent-browser connect <endpoint>`: attach the session to a browser started elsewhere.
+/// `froloth-browser connect <endpoint>`: attach the session to a browser started elsewhere.
 struct ConnectCommand: ABCommand {
     static let configuration = CommandConfiguration(
         commandName: "connect",

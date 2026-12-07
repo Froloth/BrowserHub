@@ -216,7 +216,7 @@ public struct ControlLease: Sendable, Equatable {
         case .agentControl:
             throw ABError(
                 .invalidArguments, "the agent already controls the session",
-                hint: "run `agent-browser takeover` first")
+                hint: "run `froloth-browser takeover` first")
         case .handoffRequested:
             state = .agentControl
             return ControlRelease(preTakeoverURL: nil, forced: false)
@@ -271,12 +271,13 @@ public struct ControlLease: Sendable, Equatable {
             details["marker"] = .string(gate.marker)
             return ABError(
                 .humanRequired, "a \(gate.kind.rawValue) gate needs a person; the agent is paused",
-                hint: "ask a person to run `agent-browser takeover`, then run `agent-browser wait --for human-done`",
+                hint: "ask a person to run `froloth-browser takeover`, " +
+                    "then run `froloth-browser wait --for human-done`",
                 details: details)
         default:
             return ABError(
                 .humanRequired, "a person controls session \(session)",
-                hint: "wait with `agent-browser wait --for human-done`, or ask for `agent-browser handback`",
+                hint: "wait with `froloth-browser wait --for human-done`, or ask for `froloth-browser handback`",
                 retryable: true, details: details)
         }
     }
@@ -284,6 +285,6 @@ public struct ControlLease: Sendable, Equatable {
     private static func heldByAnother() -> ABError {
         ABError(
             .humanRequired, "another owner holds the control lease",
-            hint: "hand back with the owner that took over, or recover with `agent-browser handback --force`")
+            hint: "hand back with the owner that took over, or recover with `froloth-browser handback --force`")
     }
 }

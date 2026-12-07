@@ -84,7 +84,7 @@ import Testing
 @Suite struct AppPathsTests {
     @Test func macOSDefault() throws {
         let paths = try AppPaths.resolve(environment: [:], userHome: "/home/u", platform: .macOS)
-        #expect(paths.home == "/home/u/Library/Application Support/agent-browser")
+        #expect(paths.home == "/home/u/Library/Application Support/froloth-browser")
         #expect(paths.socketPath == paths.home + "/run/daemon.sock")
         #expect(paths.sessionDirectory(.default) == paths.home + "/sessions/default")
     }
@@ -92,14 +92,14 @@ import Testing
     @Test func linuxUsesXDGStateHome() throws {
         let withXDG = try AppPaths.resolve(
             environment: ["XDG_STATE_HOME": "/state"], userHome: "/home/u", platform: .linux)
-        #expect(withXDG.home == "/state/agent-browser")
+        #expect(withXDG.home == "/state/froloth-browser")
         let fallback = try AppPaths.resolve(environment: [:], userHome: "/home/u", platform: .linux)
-        #expect(fallback.home == "/home/u/.local/state/agent-browser")
+        #expect(fallback.home == "/home/u/.local/state/froloth-browser")
     }
 
     @Test func overrides() throws {
         let paths = try AppPaths.resolve(
-            environment: ["AGENT_BROWSER_HOME": "/data/ab", "AGENT_BROWSER_SOCKET": "/run/ab.sock"],
+            environment: ["FROLOTH_BROWSER_HOME": "/data/ab", "FROLOTH_BROWSER_SOCKET": "/run/ab.sock"],
             userHome: "/home/u", platform: .macOS)
         #expect(paths.home == "/data/ab")
         #expect(paths.socketPath == "/run/ab.sock")
@@ -107,10 +107,10 @@ import Testing
 
     @Test func relativeOverridesAreRejected() {
         #expect(throws: ABError.self) {
-            try AppPaths.resolve(environment: ["AGENT_BROWSER_HOME": "relative"], userHome: "/home/u")
+            try AppPaths.resolve(environment: ["FROLOTH_BROWSER_HOME": "relative"], userHome: "/home/u")
         }
         #expect(throws: ABError.self) {
-            try AppPaths.resolve(environment: ["AGENT_BROWSER_SOCKET": "relative.sock"], userHome: "/home/u")
+            try AppPaths.resolve(environment: ["FROLOTH_BROWSER_SOCKET": "relative.sock"], userHome: "/home/u")
         }
     }
 
@@ -118,15 +118,15 @@ import Testing
         // "/" + 98 bytes + "/run/daemon.sock" (16 bytes) = 115 bytes: too long everywhere.
         let longHome = "/" + String(repeating: "h", count: 98)
         #expect(throws: ABError.self) {
-            try AppPaths.resolve(environment: ["AGENT_BROWSER_HOME": longHome], userHome: "/home/u", platform: .linux)
+            try AppPaths.resolve(environment: ["FROLOTH_BROWSER_HOME": longHome], userHome: "/home/u", platform: .linux)
         }
         // 105 bytes: fits Linux (107), not macOS (103).
         let socket = "/" + String(repeating: "s", count: 104)
         #expect(throws: ABError.self) {
-            try AppPaths.resolve(environment: ["AGENT_BROWSER_SOCKET": socket], userHome: "/home/u", platform: .macOS)
+            try AppPaths.resolve(environment: ["FROLOTH_BROWSER_SOCKET": socket], userHome: "/home/u", platform: .macOS)
         }
         #expect(
-            try AppPaths.resolve(environment: ["AGENT_BROWSER_SOCKET": socket], userHome: "/home/u", platform: .linux)
+            try AppPaths.resolve(environment: ["FROLOTH_BROWSER_SOCKET": socket], userHome: "/home/u", platform: .linux)
                 .socketPath == socket)
     }
 }

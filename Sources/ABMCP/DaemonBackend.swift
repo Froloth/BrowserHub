@@ -2,7 +2,7 @@ public import ABClient
 public import ABCore
 public import ABProtocol
 
-/// Runs tool calls against `agent-browserd` through `DaemonClient`, one connection per call.
+/// Runs tool calls against `froloth-browserd` through `DaemonClient`, one connection per call.
 public struct DaemonBackend: MCPBackend {
     /// Commands that do not start a daemon: without one there is nothing to show or stop.
     public static let methodsWithoutAutoStart: Set<RPCMethod> = [.daemonStatus, .daemonStop, .sessionList]
@@ -22,7 +22,7 @@ public struct DaemonBackend: MCPBackend {
             return try await connection.call(method, as: JSONValue.self)
         }
         if method == .daemonStop, result != nil {
-            // Answer only once the daemon and its browsers are gone, as `agent-browser daemon stop` does.
+            // Answer only once the daemon and its browsers are gone, as `froloth-browser daemon stop` does.
             try await client.waitUntilStopped()
         }
         return Self.shape(result, of: method)

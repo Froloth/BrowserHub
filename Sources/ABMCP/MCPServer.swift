@@ -11,7 +11,7 @@ public struct MCPServerInfo: Sendable, Equatable {
     public var name: String
     public var version: String
 
-    public init(name: String = "agent-browser", version: String) {
+    public init(name: String = "froloth-browser", version: String) {
         self.name = name
         self.version = version
     }
@@ -129,7 +129,7 @@ public struct MCPServer: Sendable {
             "capabilities": ["tools": [:]],
             "serverInfo": ["name": .string(info.name), "version": .string(info.version)],
             "instructions": """
-                Each tool runs one agent-browser command. Name a session in every call: session_open starts \
+                Each tool runs one froloth-browser command. Name a session in every call: session_open starts \
                 its browser, page_snapshot lists element refs (@eN) that page_click and page_fill accept.
                 """
         ]

@@ -9,7 +9,7 @@ import Testing
     private static func makeHome() throws -> AppPaths {
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("ab-journal-\(UUID().uuidString.prefix(8))").path
-        let paths = try AppPaths.resolve(environment: ["AGENT_BROWSER_HOME": home], userHome: "/nonexistent")
+        let paths = try AppPaths.resolve(environment: ["FROLOTH_BROWSER_HOME": home], userHome: "/nonexistent")
         try FileManager.default.createDirectory(atPath: paths.sessionsDirectory, withIntermediateDirectories: true)
         return paths
     }

@@ -1,4 +1,4 @@
-/// Process exit codes of the `agent-browser` CLI. The table is part of the public contract.
+/// Process exit codes of the `froloth-browser` CLI. The table is part of the public contract.
 public enum ExitCode: Int32, Sendable, CaseIterable {
     case success = 0
     case actionFailed = 1

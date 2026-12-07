@@ -156,7 +156,7 @@ public struct RouteTable: Sendable, Equatable {
     public mutating func remove(id: String) throws(ABError) -> RouteRule {
         guard let index = rules.firstIndex(where: { $0.id == id }) else {
             throw ABError(
-                .targetNotFound, "no route \(String(id.prefix(32)))", hint: "run `agent-browser route list`",
+                .targetNotFound, "no route \(String(id.prefix(32)))", hint: "run `froloth-browser route list`",
                 details: ["route": .string(String(id.prefix(32)))])
         }
         return rules.remove(at: index)

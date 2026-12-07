@@ -46,7 +46,7 @@ extension BrowserTabs {
             guard clock.now < deadline else {
                 throw ABError(
                     .timeout, "no download finished within \(timeout)",
-                    hint: "start the download first, for example with `agent-browser click`", retryable: true)
+                    hint: "start the download first, for example with `froloth-browser click`", retryable: true)
             }
             await downloads.waitForChange(until: deadline)
         }

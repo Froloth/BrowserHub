@@ -15,9 +15,9 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "agent-browser"
-               BuildableName = "agent-browser"
-               BlueprintName = "agent-browser"
+               BlueprintIdentifier = "froloth-browser"
+               BuildableName = "froloth-browser"
+               BlueprintName = "froloth-browser"
                ReferencedContainer = "container:">
             </BuildableReference>
          </BuildActionEntry>
@@ -29,9 +29,9 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "agent-browserd"
-               BuildableName = "agent-browserd"
-               BlueprintName = "agent-browserd"
+               BlueprintIdentifier = "froloth-browserd"
+               BuildableName = "froloth-browserd"
+               BlueprintName = "froloth-browserd"
                ReferencedContainer = "container:">
             </BuildableReference>
          </BuildActionEntry>
@@ -162,9 +162,9 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "agent-browser"
-            BuildableName = "agent-browser"
-            BlueprintName = "agent-browser"
+            BlueprintIdentifier = "froloth-browser"
+            BuildableName = "froloth-browser"
+            BlueprintName = "froloth-browser"
             ReferencedContainer = "container:">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -186,9 +186,9 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "agent-browser"
-            BuildableName = "agent-browser"
-            BlueprintName = "agent-browser"
+            BlueprintIdentifier = "froloth-browser"
+            BuildableName = "froloth-browser"
+            BlueprintName = "froloth-browser"
             ReferencedContainer = "container:">
          </BuildableReference>
       </BuildableProductRunnable>

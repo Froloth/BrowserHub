@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds release agent-browser and agent-browserd and packs them, with README.md and the frozen
+# Builds release froloth-browser and froloth-browserd and packs them, with README.md and the frozen
 # schema-v1.json, into a versioned tarball plus a SHA-256 manifest.
 #
 # Build products stay under /Volumes/eyedisk/build (eyebuild); nothing is written inside the repository.
@@ -44,7 +44,7 @@ fi
 [[ "$version" =~ ^[0-9A-Za-z.+-]+$ ]] || fail "invalid version: '$version'"
 
 platform="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
-name="agent-browser-${version}-${platform}"
+name="froloth-browser-${version}-${platform}"
 schema="$repo_root/Tests/Fixtures/schema-v1.json"
 [[ -f "$schema" ]] || fail "missing $schema"
 
@@ -61,21 +61,21 @@ cleanup() {
 trap cleanup EXIT
 
 cd "$repo_root"
-eyebuild swift "$BUILD_PURPOSE" -- build -c release --product agent-browser
-eyebuild swift "$BUILD_PURPOSE" -- build -c release --product agent-browserd
+eyebuild swift "$BUILD_PURPOSE" -- build -c release --product froloth-browser
+eyebuild swift "$BUILD_PURPOSE" -- build -c release --product froloth-browserd
 bin_dir="$(eyebuild swift "$BUILD_PURPOSE" -- build -c release --show-bin-path | tail -1)"
-for binary in agent-browser agent-browserd; do
+for binary in froloth-browser froloth-browserd; do
     [[ -x "$bin_dir/$binary" ]] || fail "missing release binary $bin_dir/$binary"
 done
 [[ ! -e "$repo_root/.build" ]] || fail "a .build directory appeared inside the repository"
 
 # The packed binary must print exactly the frozen schema.
-"$bin_dir/agent-browser" schema | cmp -s - "$schema" \
-    || fail "agent-browser schema differs from Tests/Fixtures/schema-v1.json"
+"$bin_dir/froloth-browser" schema | cmp -s - "$schema" \
+    || fail "froloth-browser schema differs from Tests/Fixtures/schema-v1.json"
 
 package="$staging/$name"
 mkdir -p "$package"
-install -m 0755 "$bin_dir/agent-browser" "$bin_dir/agent-browserd" "$package/"
+install -m 0755 "$bin_dir/froloth-browser" "$bin_dir/froloth-browserd" "$package/"
 install -m 0644 "$repo_root/README.md" "$schema" "$package/"
 
 if [[ -z "$output" ]]; then
@@ -97,7 +97,7 @@ fi
 # One manifest for the archive and every file in it; check with `shasum -a 256 -c` next to the
 # archive after extracting it there.
 {
-    (cd "$staging" && "${sha256[@]}" "$name/agent-browser" "$name/agent-browserd" "$name/README.md" \
+    (cd "$staging" && "${sha256[@]}" "$name/froloth-browser" "$name/froloth-browserd" "$name/README.md" \
         "$name/schema-v1.json")
     (cd "$output" && "${sha256[@]}" "$name.tar.gz")
 } > "$manifest"

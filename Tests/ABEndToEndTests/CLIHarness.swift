@@ -88,7 +88,7 @@ extension String {
     }
 }
 
-/// Runs the built `agent-browser` binary against a private home directory.
+/// Runs the built `froloth-browser` binary against a private home directory.
 struct CLI: Sendable {
     struct Result {
         var status: Int32
@@ -115,7 +115,7 @@ struct CLI: Sendable {
     }
 
     static var isBrowserAvailable: Bool {
-        if let override = ProcessInfo.processInfo.environment["AGENT_BROWSER_CHROME"] {
+        if let override = ProcessInfo.processInfo.environment["FROLOTH_BROWSER_CHROME"] {
             return FileManager.default.isExecutableFile(atPath: override)
         }
         return ["Google Chrome for Testing", "Google Chrome", "Chromium", "Microsoft Edge"].contains { name in
@@ -135,13 +135,13 @@ struct CLI: Sendable {
 
     func run(_ arguments: [String], standardInput: Data? = nil) throws -> Result {
         let output = try ProcessRunner.run(
-            Self.productsDirectory.appendingPathComponent("agent-browser"),
+            Self.productsDirectory.appendingPathComponent("froloth-browser"),
             arguments: arguments,
             environment: buildEnvironment(),
             standardInput: standardInput
         )
         guard let output else {
-            throw ABError(.timeout, "agent-browser \(arguments.joined(separator: " ")) timed out")
+            throw ABError(.timeout, "froloth-browser \(arguments.joined(separator: " ")) timed out")
         }
         return Result(
             status: output.status,
@@ -160,10 +160,10 @@ struct CLI: Sendable {
 
     private func buildEnvironment() -> [String: String] {
         var environment = ProcessInfo.processInfo.environment
-        environment["AGENT_BROWSER_HOME"] = home
-        environment["AGENT_BROWSER_SOCKET"] = nil
-        environment["AGENT_BROWSER_SESSION"] = nil
-        environment["AGENT_BROWSER_DAEMON_IDLE_SECONDS"] = nil
+        environment["FROLOTH_BROWSER_HOME"] = home
+        environment["FROLOTH_BROWSER_SOCKET"] = nil
+        environment["FROLOTH_BROWSER_SESSION"] = nil
+        environment["FROLOTH_BROWSER_DAEMON_IDLE_SECONDS"] = nil
         environment.merge(extraEnvironment) { _, extra in extra }
         return environment
     }
@@ -214,7 +214,7 @@ enum TestBrowser: String, CaseIterable, CustomTestStringConvertible {
 
     var environment: [String: String] {
         switch self {
-        case .fake: ["AGENT_BROWSER_CHROME": CLI.productsDirectory.appendingPathComponent("ab-fake-browser").path]
+        case .fake: ["FROLOTH_BROWSER_CHROME": CLI.productsDirectory.appendingPathComponent("ab-fake-browser").path]
         case .real: [:]
         }
     }

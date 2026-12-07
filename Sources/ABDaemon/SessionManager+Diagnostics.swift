@@ -32,7 +32,7 @@ extension SessionManager {
             guard await coordinator.beginTrace(id, browser: browser) else {
                 throw ABError(
                     .invalidArguments, "a trace is already running in session \(id)",
-                    hint: "run `agent-browser trace stop` first", details: ["session": .string(id.rawValue)])
+                    hint: "run `froloth-browser trace stop` first", details: ["session": .string(id.rawValue)])
             }
             do throws(ABError) {
                 return try await browser.startTracing(categories: categories)
@@ -50,7 +50,7 @@ extension SessionManager {
             guard await coordinator.endTrace(id, browser: browser) else {
                 throw ABError(
                     .invalidArguments, "no trace is running in session \(id)",
-                    hint: "run `agent-browser trace start` first", details: ["session": .string(id.rawValue)])
+                    hint: "run `froloth-browser trace start` first", details: ["session": .string(id.rawValue)])
             }
             return try await browser.stopTracing(writingTo: path, timeout: .seconds(55))
         }
@@ -74,7 +74,7 @@ extension SessionManager {
         guard let steps = await diagnostics.recordedSteps(id) else {
             throw ABError(
                 .invalidArguments, "no recording is running in session \(id)",
-                hint: "run `agent-browser record start` first", details: ["session": .string(id.rawValue)])
+                hint: "run `froloth-browser record start` first", details: ["session": .string(id.rawValue)])
         }
         let recording = ActionRecording(steps: steps)
         let bytes: [UInt8]

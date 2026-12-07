@@ -83,6 +83,6 @@ public enum MCPStdio {
 
     /// Writes a diagnostic line to standard error.
     public static func log(_ message: String) {
-        FileHandle.standardError.write(Data("agent-browser mcp: \(message)\n".utf8))
+        FileHandle.standardError.write(Data("froloth-browser mcp: \(message)\n".utf8))
     }
 }

@@ -3,7 +3,7 @@ import ABMCP
 import ABSystem
 import ArgumentParser
 
-/// `agent-browser mcp`: a Model Context Protocol server on stdio whose tools are the catalog's commands.
+/// `froloth-browser mcp`: a Model Context Protocol server on stdio whose tools are the catalog's commands.
 struct MCPCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "mcp",

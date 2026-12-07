@@ -86,7 +86,7 @@ struct Router: Sendable {
             throw ABError(
                 .protocolMismatch,
                 "client speaks protocol \(params.protocolVersion), daemon speaks \(ProtocolVersion.current)",
-                hint: "run `agent-browser daemon stop` and retry")
+                hint: "run `froloth-browser daemon stop` and retry")
         }
         greeted = true
         return try reply(

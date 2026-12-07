@@ -168,7 +168,7 @@ import Testing
 @Suite struct EventRouterTests {
     private static func greetedRouter() throws -> Router {
         let paths = try AppPaths.resolve(
-            environment: ["AGENT_BROWSER_HOME": "/nonexistent/agent-browser-tests"], userHome: "/nonexistent")
+            environment: ["FROLOTH_BROWSER_HOME": "/nonexistent/froloth-browser-tests"], userHome: "/nonexistent")
         return Router(
             configuration: try DaemonConfiguration(paths: paths, buildID: "test-build", environment: [:]),
             sessions: SessionManager(paths: paths, environment: [:], group: .singleton),

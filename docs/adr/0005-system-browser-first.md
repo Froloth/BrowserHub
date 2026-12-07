@@ -10,8 +10,8 @@ management to Phase 1.
 
 ## Decision
 
-Phase 1 uses an installed browser: explicit path, then `AGENT_BROWSER_CHROME`, then system locations.
-Phase 2 adds `agent-browser install`, which downloads a pinned Chrome for Testing and takes precedence.
+Phase 1 uses an installed browser: explicit path, then `FROLOTH_BROWSER_CHROME`, then system locations.
+Phase 2 adds `froloth-browser install`, which downloads a pinned Chrome for Testing and takes precedence.
 
 ## Consequences
 

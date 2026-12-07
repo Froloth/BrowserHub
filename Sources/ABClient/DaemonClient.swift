@@ -8,7 +8,7 @@ public import NIOPosix
 
 public struct DaemonClientConfiguration: Sendable {
     public var paths: AppPaths
-    /// Absolute path of the `agent-browserd` binary that belongs to this client.
+    /// Absolute path of the `froloth-browserd` binary that belongs to this client.
     public var daemonExecutable: String
     public var environment: [String: String]
     public var startTimeout: Duration
@@ -152,7 +152,7 @@ public struct DaemonClient: Sendable {
                             throw ABError(
                                 .protocolMismatch,
                                 "the running daemon is from another build and has \(hello.sessionCount) session(s)",
-                                hint: "close the sessions, then run `agent-browser daemon stop`")
+                                hint: "close the sessions, then run `froloth-browser daemon stop`")
                         }
                         _ = try await connection.call(.daemonStop, as: Acknowledgement.self)
                         return .staleDaemonStopped

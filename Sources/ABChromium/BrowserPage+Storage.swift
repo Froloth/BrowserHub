@@ -36,7 +36,7 @@ public struct WebStorageOutcome: Sendable, Equatable {
 }
 
 /// Cookies (`Storage.getCookies`, `Network.setCookie`, `Network.deleteCookies`, `Network.clearBrowserCookies`)
-/// and Web Storage through one parameterized function in the agent-browser isolated world.
+/// and Web Storage through one parameterized function in the froloth-browser isolated world.
 extension BrowserPage {
     private static let webStorageScript = """
         function(scope, op, key, value) {
@@ -215,7 +215,7 @@ extension BrowserPage {
         if result["missing"]?.boolValue == true {
             throw ABError(
                 .targetNotFound, "no storage key \(key?.prefix(128) ?? "")",
-                hint: "run `agent-browser storage list`")
+                hint: "run `froloth-browser storage list`")
         }
     }
 }

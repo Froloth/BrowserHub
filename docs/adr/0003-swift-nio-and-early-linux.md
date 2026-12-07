@@ -25,5 +25,5 @@ code reaches NIO through `NIOAsyncChannel`.
   7.2 ms for `--help`, which opens no socket. A clean release build takes 27 seconds.
 - Linux cannot be verified on the development machine. Until Linux CI exists, the Linux branches of
   `ABSystem` are unverified.
-- `agent-browser install` (pinned Chrome for Testing) becomes a prerequisite of Linux CI and moves to the
+- `froloth-browser install` (pinned Chrome for Testing) becomes a prerequisite of Linux CI and moves to the
   front of Phase 2.

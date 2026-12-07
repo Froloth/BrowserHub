@@ -174,7 +174,7 @@ public actor SessionManager {
             throw ABError(
                 .sessionNotFound,
                 "no session named \(id)",
-                hint: "run `agent-browser open <url>` or `agent-browser session open`",
+                hint: "run `froloth-browser open <url>` or `froloth-browser session open`",
                 details: ["session": .string(id.rawValue)]
             )
         }
@@ -182,7 +182,7 @@ public actor SessionManager {
             throw ABError(
                 .browserCrashed,
                 "the browser of session \(id) has crashed",
-                hint: "run `agent-browser session open` to start a new browser",
+                hint: "run `froloth-browser session open` to start a new browser",
                 details: ["session": .string(id.rawValue)]
             )
         }
@@ -192,7 +192,7 @@ public actor SessionManager {
     public func close(_ id: SessionID) async throws(ABError) {
         guard let entry = sessions.removeValue(forKey: id) else {
             throw ABError(
-                .sessionNotFound, "no session named \(id)", hint: "run `agent-browser session list`",
+                .sessionNotFound, "no session named \(id)", hint: "run `froloth-browser session list`",
                 details: ["session": .string(id.rawValue)])
         }
         await retire(entry)
@@ -303,7 +303,7 @@ extension SessionManager {
         guard let requested, requested != current else { return }
         throw ABError(
             .invalidArguments, "session \(session) is running \(current ? "headless" : "headed")",
-            hint: "run `agent-browser session relaunch --\(requested ? "headless" : "headed")` to switch modes",
+            hint: "run `froloth-browser session relaunch --\(requested ? "headless" : "headed")` to switch modes",
             details: ["session": .string(session.rawValue)])
     }
 

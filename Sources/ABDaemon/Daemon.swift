@@ -17,9 +17,9 @@ public struct DaemonConfiguration: Sendable {
     /// A session is closed after this long without a command.
     public var sessionIdleAfter: Duration
 
-    public static let idleEnvironmentKey = "AGENT_BROWSER_DAEMON_IDLE_SECONDS"
+    public static let idleEnvironmentKey = "FROLOTH_BROWSER_DAEMON_IDLE_SECONDS"
     public static let defaultIdleExit: Duration = .seconds(300)
-    public static let sessionIdleEnvironmentKey = "AGENT_BROWSER_SESSION_IDLE_SECONDS"
+    public static let sessionIdleEnvironmentKey = "FROLOTH_BROWSER_SESSION_IDLE_SECONDS"
     public static let defaultSessionIdle: Duration = .seconds(1800)
 
     public init(paths: AppPaths, buildID: String, environment: [String: String]) throws(ABError) {

@@ -1,4 +1,4 @@
-/// Filesystem layout of one agent-browser installation. Pure: every input is passed in.
+/// Filesystem layout of one froloth-browser installation. Pure: every input is passed in.
 public struct AppPaths: Sendable, Equatable {
     public enum Platform: Sendable, Equatable {
         case macOS
@@ -21,8 +21,8 @@ public struct AppPaths: Sendable, Equatable {
         }
     }
 
-    public static let homeEnvironmentKey = "AGENT_BROWSER_HOME"
-    public static let socketEnvironmentKey = "AGENT_BROWSER_SOCKET"
+    public static let homeEnvironmentKey = "FROLOTH_BROWSER_HOME"
+    public static let socketEnvironmentKey = "FROLOTH_BROWSER_SOCKET"
 
     public var home: String
     public var socketPath: String
@@ -95,12 +95,12 @@ public struct AppPaths: Sendable, Equatable {
         }
         switch platform {
         case .macOS:
-            return userHome + "/Library/Application Support/agent-browser"
+            return userHome + "/Library/Application Support/froloth-browser"
         case .linux:
             if let state = environment["XDG_STATE_HOME"], state.hasPrefix("/") {
-                return state + "/agent-browser"
+                return state + "/froloth-browser"
             }
-            return userHome + "/.local/state/agent-browser"
+            return userHome + "/.local/state/froloth-browser"
         }
     }
 }

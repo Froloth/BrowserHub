@@ -4,7 +4,7 @@ import ABProtocol
 import ArgumentParser
 import Foundation
 
-/// `agent-browser schema`: the frozen v1 contract of the CLI, the daemon methods, and the MCP tools.
+/// `froloth-browser schema`: the frozen v1 contract of the CLI, the daemon methods, and the MCP tools.
 ///
 /// The text form is canonical JSON (sorted keys, two-space indent, one trailing line break) and is
 /// committed as `Tests/Fixtures/schema-v1.json`; a change to it is a contract change.

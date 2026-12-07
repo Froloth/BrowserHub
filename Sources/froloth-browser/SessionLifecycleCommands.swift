@@ -66,7 +66,7 @@ extension SessionCommand {
             }
             guard let result = relaunched else {
                 throw ABError(
-                    .sessionNotFound, "no session named \(session)", hint: "run `agent-browser session list`",
+                    .sessionNotFound, "no session named \(session)", hint: "run `froloth-browser session list`",
                     details: ["session": .string(session.rawValue)])
             }
             return try CommandOutput(result, text: SessionCommand.restoredText("relaunched", result))

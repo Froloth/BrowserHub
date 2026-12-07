@@ -33,15 +33,15 @@ let terminalUIDependency: Package.Dependency = {
     if FileManager.default.fileExists(atPath: localToolsPath + "/Package.swift") {
         return .package(path: localToolsPath)
     }
-    return .package(path: "../TerminalUI")
+    return .package(url: "https://github.com/Froloth/TerminalUI.git", from: "0.1.0")
 }()
 
 let package = Package(
-    name: "agent-browser",
+    name: "FrolothBrowser",
     platforms: [.macOS(.v15)],
     products: [
-        .executable(name: "agent-browser", targets: ["agent-browser"]),
-        .executable(name: "agent-browserd", targets: ["agent-browserd"])
+        .executable(name: "froloth-browser", targets: ["froloth-browser"]),
+        .executable(name: "froloth-browserd", targets: ["froloth-browserd"])
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.3"),
@@ -86,7 +86,7 @@ let package = Package(
         ),
 
         .executableTarget(
-            name: "agent-browser",
+            name: "froloth-browser",
             dependencies: [
                 "ABChromium", "ABClient", "ABCore", "ABMCP", "ABProtocol", "ABSystem", "ABTUI", nioPosix,
                 terminalUILib, terminalDriverLib,
@@ -95,7 +95,7 @@ let package = Package(
             swiftSettings: strict
         ),
         .executableTarget(
-            name: "agent-browserd",
+            name: "froloth-browserd",
             dependencies: ["ABCore", "ABDaemon", "ABSystem"],
             swiftSettings: strict
         ),
@@ -127,7 +127,7 @@ let package = Package(
         .testTarget(
             name: "ABEndToEndTests",
             dependencies: [
-                "agent-browser", "agent-browserd", "ab-fake-browser", "ABCore", "ABProtocol",
+                "froloth-browser", "froloth-browserd", "ab-fake-browser", "ABCore", "ABProtocol",
                 "ABSystem", "ABTUI", "ABFixtureServer", nioPosix, terminalUILib, terminalDriverLib
             ],
             swiftSettings: strict

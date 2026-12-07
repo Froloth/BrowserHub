@@ -10,7 +10,7 @@ extension BrowserTabs {
                 throw ABError(
                     .browserCrashed,
                     "the browser exited (\(status))",
-                    hint: "run `agent-browser session open` to start a new browser"
+                    hint: "run `froloth-browser session open` to start a new browser"
                 )
             }
             return

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Measures how long everyday agent-browser commands take, from process start to exit.
+# Measures how long everyday froloth-browser commands take, from process start to exit.
 #
 # It builds the release binary with eyebuild (purpose `latency-bench`, so nothing lands in the
-# repository), then runs each command several times against its own AGENT_BROWSER_HOME and a
+# repository), then runs each command several times against its own FROLOTH_BROWSER_HOME and a
 # small local fixture page, and prints the median (p50) and the slowest run of each.
 #
-# The browser is the one the CLI finds. Set AGENT_BROWSER_CHROME to measure with another one.
+# The browser is the one the CLI finds. Set FROLOTH_BROWSER_CHROME to measure with another one.
 #
 # usage: scripts/measure-cli-latency.sh [--runs N] [--keep-build]
 set -euo pipefail
@@ -57,13 +57,13 @@ trap cleanup EXIT
 
 echo "building the release binary (eyebuild purpose: $purpose)" >&2
 eyebuild swift "$purpose" -- build -c release >&2
-cli="$(eyebuild swift "$purpose" -- build -c release --show-bin-path 2> /dev/null | tail -n 1)/agent-browser"
+cli="$(eyebuild swift "$purpose" -- build -c release --show-bin-path 2> /dev/null | tail -n 1)/froloth-browser"
 [[ -x "$cli" ]] || { echo "the release binary was not built: $cli" >&2; exit 70; }
 
 # Its own home: the daemon, the sessions and the browser profile of this run touch nothing else.
 work="$(mktemp -d "$TMPDIR/ab-latency.XXXXXX")"
-export AGENT_BROWSER_HOME="$work/home"
-unset AGENT_BROWSER_SOCKET AGENT_BROWSER_SESSION
+export FROLOTH_BROWSER_HOME="$work/home"
+unset FROLOTH_BROWSER_SOCKET FROLOTH_BROWSER_SESSION
 
 # The fixture: one page with a form, served on a free loopback port. The port is its first line.
 perl -MIO::Socket::INET -e '
@@ -114,12 +114,12 @@ measure() {
     ' -- "$@"
 }
 
-echo "agent-browser CLI latency (release build, $(uname -sm))"
+echo "froloth-browser CLI latency (release build, $(uname -sm))"
 measure "--help" "$runs" "$cli" --help
 measure "daemon status (stopped)" "$runs" "$cli" daemon status
 # The first open starts the daemon and the browser. It is one run, and every later one is warm.
 measure "open (cold start)" 1 "$cli" open "$fixture" || {
-    echo "the first open failed: set AGENT_BROWSER_CHROME to a Chromium-family browser" >&2
+    echo "the first open failed: set FROLOTH_BROWSER_CHROME to a Chromium-family browser" >&2
     exit 69
 }
 measure "daemon status" "$runs" "$cli" daemon status

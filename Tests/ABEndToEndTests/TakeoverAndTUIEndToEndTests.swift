@@ -259,7 +259,7 @@ private enum TerminalScreen {
     }
 }
 
-/// `agent-browser tui` on a pseudo-terminal: what a person types and every byte that comes back.
+/// `froloth-browser tui` on a pseudo-terminal: what a person types and every byte that comes back.
 private final class TUITerminal {
     let process = Process()
     private let pty: PtyPair
@@ -268,10 +268,10 @@ private final class TUITerminal {
     init(cli: CLI) throws {
         pty = try PtyPair(cols: 120, rows: 40)
         var environment = ProcessInfo.processInfo.environment.merging(cli.extraEnvironment) { _, extra in extra }
-        environment["AGENT_BROWSER_HOME"] = cli.home
-        for name in ["AGENT_BROWSER_SOCKET", "AGENT_BROWSER_SESSION"] { environment[name] = nil }
+        environment["FROLOTH_BROWSER_HOME"] = cli.home
+        for name in ["FROLOTH_BROWSER_SOCKET", "FROLOTH_BROWSER_SESSION"] { environment[name] = nil }
         let terminal = FileHandle(fileDescriptor: pty.ttyFD, closeOnDealloc: false)
-        process.executableURL = CLI.productsDirectory.appendingPathComponent("agent-browser")
+        process.executableURL = CLI.productsDirectory.appendingPathComponent("froloth-browser")
         process.arguments = ["tui"]
         process.environment = environment
         process.standardInput = terminal
@@ -303,7 +303,7 @@ struct TUIEndToEndTests {
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
     private static let secret = "correct-horse-battery-staple"
 
-    /// Calls one MCP tool through `agent-browser mcp` and returns its decoded answer.
+    /// Calls one MCP tool through `froloth-browser mcp` and returns its decoded answer.
     private static func tool(_ name: String, _ arguments: JSONValue, cli: CLI) throws -> JSONValue {
         let call: JSONValue = [
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",

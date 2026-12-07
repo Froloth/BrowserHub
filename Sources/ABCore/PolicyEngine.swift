@@ -51,9 +51,9 @@ public struct DomainPattern: Sendable, Hashable, CustomStringConvertible {
 
 /// The rules a session is opened with. Pure configuration; `PolicyEngine` validates and applies it.
 public struct PolicyConfig: Sendable, Equatable, Codable {
-    public static let allowDomainsEnvironmentKey = "AGENT_BROWSER_ALLOW_DOMAINS"
-    public static let denyDomainsEnvironmentKey = "AGENT_BROWSER_DENY_DOMAINS"
-    public static let noEvalEnvironmentKey = "AGENT_BROWSER_NO_EVAL"
+    public static let allowDomainsEnvironmentKey = "FROLOTH_BROWSER_ALLOW_DOMAINS"
+    public static let denyDomainsEnvironmentKey = "FROLOTH_BROWSER_DENY_DOMAINS"
+    public static let noEvalEnvironmentKey = "FROLOTH_BROWSER_NO_EVAL"
 
     /// When not empty, only these hosts may be opened.
     public var allowDomains: [String]

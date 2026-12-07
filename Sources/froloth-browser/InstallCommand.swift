@@ -3,7 +3,7 @@ import ABCore
 import ABSystem
 import ArgumentParser
 
-/// `agent-browser install`: manages the pinned Chrome for Testing that `BrowserLocator` prefers.
+/// `froloth-browser install`: manages the pinned Chrome for Testing that `BrowserLocator` prefers.
 /// It never talks to the daemon.
 struct InstallCommand: ABCommand {
     static let configuration = CommandConfiguration(
@@ -22,7 +22,7 @@ struct InstallCommand: ABCommand {
 
     @Option(
         name: .customLong("manifest-url"),
-        help: "Manifest to read instead of Google's. Defaults to $AGENT_BROWSER_CFT_MANIFEST_URL.")
+        help: "Manifest to read instead of Google's. Defaults to $FROLOTH_BROWSER_CFT_MANIFEST_URL.")
     var manifestURL: String?
 
     @Option(name: .long, help: "Expected SHA-256 of the archive. The install fails when it differs.")
@@ -56,7 +56,7 @@ struct InstallCommand: ABCommand {
         guard let record = status.record else {
             return try CommandOutput(status, text: "no managed browser installed")
         }
-        let suffix = status.executable ? "" : " (binary missing; run `agent-browser install`)"
+        let suffix = status.executable ? "" : " (binary missing; run `froloth-browser install`)"
         let summary = "Chrome for Testing \(record.version) \(record.platform.rawValue) at \(record.executablePath)"
         return try CommandOutput(status, text: summary + suffix)
     }

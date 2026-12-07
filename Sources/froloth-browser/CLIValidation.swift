@@ -69,7 +69,7 @@ enum CLIValidation {
             throw ABError(
                 .sessionNotFound,
                 "no session named \(session)",
-                hint: "run `agent-browser open <url>` or `agent-browser session open`",
+                hint: "run `froloth-browser open <url>` or `froloth-browser session open`",
                 details: ["session": .string(session.rawValue)]
             )
         }
@@ -97,6 +97,7 @@ enum CLIValidation {
     /// A second line naming a dialog that blocks the page, or nothing.
     static func dialogText(_ dialog: PendingDialog?) -> String {
         guard let dialog else { return "" }
-        return "\ndialog \(dialog.kind.rawValue) \"\(dialog.message)\" (run `agent-browser dialog accept` or `dismiss`)"
+        let prefix = "\ndialog \(dialog.kind.rawValue) \"\(dialog.message)\""
+        return prefix + " (run `froloth-browser dialog accept` or `dismiss`)"
     }
 }

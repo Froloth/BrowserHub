@@ -35,7 +35,7 @@ import Testing
         let document = HARBuilder.document([Self.record()], showSensitive: false, creatorVersion: "test")
         let log = try #require(document["log"])
         #expect(log["version"] == "1.2")
-        #expect(log["creator"]?["name"] == "agent-browser")
+        #expect(log["creator"]?["name"] == "froloth-browser")
         #expect(log["creator"]?["version"] == "test")
         let entries = try #require(log["entries"]?.arrayValue)
         #expect(entries.count == 1)

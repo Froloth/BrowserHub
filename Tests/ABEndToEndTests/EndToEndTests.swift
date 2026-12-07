@@ -8,7 +8,7 @@ struct CommandLineContractTests {
     @Test func helpExitsZero() throws {
         let result = try CLI().run("--help")
         #expect(result.status == 0)
-        #expect(result.stdout.contains("USAGE: agent-browser"))
+        #expect(result.stdout.contains("USAGE: froloth-browser"))
     }
 
     @Test func unknownCommandIsAUsageError() throws {
@@ -57,7 +57,7 @@ struct CommandLineContractTests {
 struct DaemonLifecycleTests {
     @Test func aMissingBrowserIsReportedWithExitCode9() throws {
         var cli = CLI()
-        cli.extraEnvironment = ["AGENT_BROWSER_CHROME": cli.home + "/no-such-browser"]
+        cli.extraEnvironment = ["FROLOTH_BROWSER_CHROME": cli.home + "/no-such-browser"]
         defer { cli.cleanUp() }
         let result = try cli.run("session", "open", "--json")
         #expect(result.status == ExitCode.browser.rawValue)
@@ -70,7 +70,7 @@ struct DaemonLifecycleTests {
     @Test func anIdleDaemonExitsOnItsOwn() async throws {
         var cli = CLI()
         cli.extraEnvironment = [
-            "AGENT_BROWSER_CHROME": cli.home + "/no-such-browser", "AGENT_BROWSER_DAEMON_IDLE_SECONDS": "1"
+            "FROLOTH_BROWSER_CHROME": cli.home + "/no-such-browser", "FROLOTH_BROWSER_DAEMON_IDLE_SECONDS": "1"
         ]
         defer { cli.cleanUp() }
         // Starts the daemon without needing a browser.
@@ -84,7 +84,7 @@ struct DaemonLifecycleTests {
 
     @Test func anInvalidIdleSettingKeepsTheDaemonFromStarting() throws {
         var cli = CLI()
-        cli.extraEnvironment = ["AGENT_BROWSER_DAEMON_IDLE_SECONDS": "soon"]
+        cli.extraEnvironment = ["FROLOTH_BROWSER_DAEMON_IDLE_SECONDS": "soon"]
         defer { cli.cleanUp() }
         let result = try cli.run("session", "open", "--json")
         #expect(result.status == ExitCode.daemon.rawValue)
@@ -234,7 +234,7 @@ struct SessionManagementTests {
 
     @Test func aSessionNobodyUsesIsClosed() async throws {
         var cli = CLI(browser: .fake)
-        cli.extraEnvironment["AGENT_BROWSER_SESSION_IDLE_SECONDS"] = "1"
+        cli.extraEnvironment["FROLOTH_BROWSER_SESSION_IDLE_SECONDS"] = "1"
         defer { cli.cleanUp() }
         let opened = try Self.session(try Self.open(cli))
         #expect(await CLI.waitUntilGone(pid: Int(opened.session.browser.pid), within: .seconds(10)) != nil)

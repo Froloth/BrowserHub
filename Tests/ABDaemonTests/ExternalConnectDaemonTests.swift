@@ -18,7 +18,7 @@ import Testing
     ) async throws {
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("abext-\(UUID().uuidString.prefix(8))")
-        let paths = try AppPaths.resolve(environment: ["AGENT_BROWSER_HOME": home.path], userHome: home.path)
+        let paths = try AppPaths.resolve(environment: ["FROLOTH_BROWSER_HOME": home.path], userHome: home.path)
         let manager = SessionManager(paths: paths, environment: [:], group: group)
         let endpoint = try await FakeBrowserEndpoint.start(group: group)
         do {

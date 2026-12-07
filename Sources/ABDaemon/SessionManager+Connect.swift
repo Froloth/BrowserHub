@@ -27,7 +27,7 @@ extension SessionManager {
         guard launching[id] == nil, sessions[id]?.info.state != .running else {
             throw ABError(
                 .invalidArguments, "session \(id) is already open",
-                hint: "run `agent-browser session close` first, or connect with another --session",
+                hint: "run `froloth-browser session close` first, or connect with another --session",
                 details: ["session": .string(id.rawValue)])
         }
         let task = Task { try await self.attachExternal(id, endpoint: endpoint, policy: policy) }

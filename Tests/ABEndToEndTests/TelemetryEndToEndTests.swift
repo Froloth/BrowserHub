@@ -133,8 +133,8 @@ struct TelemetryEndToEndTests {
             #expect(try cli.run("emulate", "viewport", "400", "300", "--scale", "2").stdout
                 == "viewport 400x300 scale=2.0 on t1\n")
             #expect(try cli.run("eval", "window.innerWidth + 'x' + devicePixelRatio").stdout == "400x2\n")
-            #expect(try cli.run("emulate", "ua", "AgentBrowserE2E/1.0").status == 0)
-            #expect(try cli.run("eval", "navigator.userAgent").stdout == "AgentBrowserE2E/1.0\n")
+            #expect(try cli.run("emulate", "ua", "FrolothBrowserE2E/1.0").status == 0)
+            #expect(try cli.run("eval", "navigator.userAgent").stdout == "FrolothBrowserE2E/1.0\n")
             #expect(try cli.run("emulate", "reset").stdout == "removed 2 overrides from t1\n")
             let restored = try cli.run("wait", "--fn", "window.innerWidth === \(originalWidth)", "--timeout-ms", "5000")
             #expect(restored.status == 0, "stderr: \(restored.stderr)")
