@@ -161,6 +161,10 @@ public enum HumanAction: String, Sendable, Codable, CaseIterable {
     case forward
     case reload
     case tabSwitch
+    /// A left click at a viewport point, for the pixel view.
+    case mouseClick
+    /// A turn of the wheel at a viewport point, for the pixel view.
+    case mouseScroll
 }
 
 /// Params of `control.humanInput`: one semantic action of the person who holds the lease.
@@ -174,6 +178,12 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
     public var text: Redacted<String>?
     public var key: String?
     public var url: PageURL?
+    /// Viewport X in CSS pixels, for `mouseClick` and `mouseScroll`.
+    public var x: Double?
+    /// Viewport Y in CSS pixels, for `mouseClick` and `mouseScroll`.
+    public var y: Double?
+    /// Vertical wheel distance in CSS pixels, for `mouseScroll`. Positive scrolls toward the end of the page.
+    public var deltaY: Double?
     public var timeoutMs: Int?
 
     public init(session: SessionID, owner: ControlOwner, action: HumanAction, tab: TabID? = nil) {
@@ -196,7 +206,22 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
         if let surplus = present.subtracting(allowed).min() {
             throw ABError(.invalidArguments, "the human action \(action.rawValue) takes no \(surplus)")
         }
+        try validateCoordinates()
         return self
+    }
+
+    /// A click needs a finite point inside the viewport quadrant; a wheel turn needs finite numbers.
+    private func validateCoordinates() throws(ABError) {
+        let fields = [("x", x), ("y", y), ("deltaY", deltaY)]
+        for (name, value) in fields {
+            guard let value else { continue }
+            guard value.isFinite else {
+                throw ABError(.invalidArguments, "the human action \(action.rawValue) needs a finite \(name)")
+            }
+            if action == .mouseClick, value < 0 {
+                throw ABError(.invalidArguments, "the human action \(action.rawValue) needs \(name) of 0 or more")
+            }
+        }
     }
 
     private var requiredFields: Set<String> {
@@ -207,6 +232,8 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
         case .navigate: ["url"]
         case .back, .forward, .reload: []
         case .tabSwitch: ["tab"]
+        case .mouseClick: ["x", "y"]
+        case .mouseScroll: ["x", "y", "deltaY"]
         }
     }
 
@@ -217,13 +244,16 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
         if key != nil { fields.insert("key") }
         if url != nil { fields.insert("url") }
         if tab != nil { fields.insert("tab") }
+        if x != nil { fields.insert("x") }
+        if y != nil { fields.insert("y") }
+        if deltaY != nil { fields.insert("deltaY") }
         return fields
     }
 
     /// The only form in which a human action is logged or broadcast.
     ///
-    /// It holds the kind of action, a ref and a character count. Typed text, key characters, selectors
-    /// and URLs are never part of it: `human typed 12 chars into @e2 [redacted]`.
+    /// It holds the kind of action, a ref and a character count. Typed text, key characters, selectors,
+    /// URLs and pointer coordinates are never part of it: `human typed 12 chars into @e2 [redacted]`.
     public var redactedSummary: String {
         let place = Self.label(of: target)
         switch action {
@@ -235,16 +265,22 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
             // A single character is typing, so it is counted and not named.
             guard let key, key.count > 1 else { return "human typed 1 chars into \(place) [redacted]" }
             return "human pressed \(Self.keyLabel(key))"
-        case .navigate:
-            return "human navigated [redacted]"
-        case .back:
-            return "human went back"
-        case .forward:
-            return "human went forward"
-        case .reload:
-            return "human reloaded the page"
-        case .tabSwitch:
-            return "human switched to \(tab?.rawValue ?? "a tab")"
+        case .navigate, .back, .forward, .reload, .tabSwitch, .mouseClick, .mouseScroll:
+            return placelessSummary
+        }
+    }
+
+    /// The summary of an action that names no element.
+    private var placelessSummary: String {
+        switch action {
+        case .navigate: "human navigated [redacted]"
+        case .back: "human went back"
+        case .forward: "human went forward"
+        case .reload: "human reloaded the page"
+        case .tabSwitch: "human switched to \(tab?.rawValue ?? "a tab")"
+        case .mouseClick: "human clicked viewport"
+        case .mouseScroll: "human scrolled viewport"
+        case .click, .fill, .type, .press: "human acted on \(Self.label(of: target))"
         }
     }
 

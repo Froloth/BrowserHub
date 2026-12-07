@@ -11,6 +11,7 @@ extension BrowserPage {
             entry.task.cancel()
         }
         pendingOOPIFs.removeAll()
+        resetScreencast()
         wakeEventWaiters()
     }
 
@@ -132,6 +133,8 @@ extension BrowserPage {
         case "Page.javascriptDialogOpening", "Page.javascriptDialogClosed":
             handleDialogEvent(event)
             emitDialogSignal(event)
+        case "Page.screencastFrame":
+            handleScreencastFrame(event)
         default:
             handleTelemetryEvent(event)
         }

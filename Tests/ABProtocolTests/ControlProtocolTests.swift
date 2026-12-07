@@ -197,3 +197,121 @@ import Testing
             == [.controlReleased, .controlRequested])
     }
 }
+
+/// The Level 2 pixel view on the wire: pointer actions of `control.humanInput` and `page.screencast`.
+@Suite struct PixelProtocolTests {
+    private static func pointer(_ action: HumanAction, _ change: (inout HumanInputParams) -> Void = { _ in })
+    -> HumanInputParams {
+        var params = HumanInputParams(session: .default, owner: .cli, action: action)
+        change(&params)
+        return params
+    }
+
+    @Test func pointerActionsNeedAPointInsideTheViewport() throws {
+        let click = Self.pointer(.mouseClick) { $0.x = 12.5; $0.y = 0 }
+        let wheel = Self.pointer(.mouseScroll) { $0.x = 640; $0.y = 360; $0.deltaY = -120 }
+        for params in [click, wheel, Self.pointer(.mouseScroll) { $0.x = -1; $0.y = -1; $0.deltaY = 0 }] {
+            #expect(throws: Never.self) { try params.validated() }
+            let encoded = try JSONValue(encoding: params)
+            try CommandCatalog.validate(encoded, for: .controlHumanInput)
+            #expect(try encoded.decode(HumanInputParams.self) == params)
+        }
+        #expect(try JSONValue(encoding: click)["action"] == "mouseClick")
+        #expect(try JSONValue(encoding: wheel)["deltaY"] == -120)
+
+        let invalid: [(HumanInputParams, String)] = [
+            (Self.pointer(.mouseClick), "the human action mouseClick requires x"),
+            (Self.pointer(.mouseClick) { $0.x = 1 }, "the human action mouseClick requires y"),
+            (Self.pointer(.mouseScroll) { $0.x = 1; $0.y = 1 }, "the human action mouseScroll requires deltaY"),
+            (Self.pointer(.mouseClick) { $0.x = 1; $0.y = 1; $0.deltaY = 1 },
+             "the human action mouseClick takes no deltaY"),
+            (Self.pointer(.mouseClick) { $0.x = 1; $0.y = 1; $0.target = .elementRef(1) },
+             "the human action mouseClick takes no target"),
+            (Self.pointer(.click) { $0.target = .elementRef(1); $0.x = 1 }, "the human action click takes no x"),
+            (Self.pointer(.mouseClick) { $0.x = -0.5; $0.y = 1 }, "the human action mouseClick needs x of 0 or more"),
+            (Self.pointer(.mouseClick) { $0.x = 1; $0.y = -1 }, "the human action mouseClick needs y of 0 or more"),
+            (Self.pointer(.mouseClick) { $0.x = .infinity; $0.y = 1 }, "the human action mouseClick needs a finite x"),
+            (Self.pointer(.mouseScroll) { $0.x = 1; $0.y = .nan; $0.deltaY = 1 },
+             "the human action mouseScroll needs a finite y"),
+            (Self.pointer(.mouseScroll) { $0.x = 1; $0.y = 1; $0.deltaY = -.infinity },
+             "the human action mouseScroll needs a finite deltaY")
+        ]
+        for (params, message) in invalid {
+            let error = #expect(throws: ABError.self) { try params.validated() }
+            #expect(error?.code == .invalidArguments)
+            #expect(error?.message == message)
+        }
+    }
+
+    /// A point of the viewport can sit on anything, so the summary names no place.
+    @Test func pointerSummariesNameNoPlace() {
+        let click = Self.pointer(.mouseClick) { $0.x = 417; $0.y = 233 }
+        let wheel = Self.pointer(.mouseScroll) { $0.x = 417; $0.y = 233; $0.deltaY = 960 }
+        #expect(click.redactedSummary == "human clicked viewport")
+        #expect(wheel.redactedSummary == "human scrolled viewport")
+        for summary in [click.redactedSummary, wheel.redactedSummary] {
+            #expect(!summary.contains("417") && !summary.contains("233") && !summary.contains("960"))
+        }
+        #expect(HumanAction.allCases.count == 11)
+        #expect(HumanAction.allCases.suffix(2) == [.mouseClick, .mouseScroll])
+    }
+
+    @Test func screencastParamsMatchTheCatalogAndCheckTheirRanges() throws {
+        let descriptor = CommandCatalog.descriptor(for: .pageScreencast)
+        #expect(RPCMethod.pageScreencast.rawValue == "page.screencast")
+        #expect(!descriptor.isMutating)
+        #expect(descriptor.parameters.map(\.name) == ["session", "action", "tab", "maxWidth", "maxHeight", "quality"])
+        #expect(ScreencastAction.allCases.map(\.rawValue) == ["start", "stop", "frame"])
+
+        var start = ScreencastParams(session: .default, action: .start, tab: .first)
+        start.maxWidth = 1200
+        start.maxHeight = 16
+        start.quality = 100
+        for params in [start, ScreencastParams(session: .default, action: .frame),
+                       ScreencastParams(session: .default, action: .stop, tab: .first)] {
+            #expect(throws: Never.self) { try params.validated() }
+            let encoded = try JSONValue(encoding: params)
+            try CommandCatalog.validate(encoded, for: .pageScreencast)
+            #expect(try encoded.decode(ScreencastParams.self) == params)
+        }
+
+        var hinted = ScreencastParams(session: .default, action: .frame)
+        hinted.maxWidth = 800
+        var narrow = start
+        narrow.maxWidth = 15
+        var tall = start
+        tall.maxHeight = 4097
+        var dull = start
+        dull.quality = 0
+        let invalid: [(ScreencastParams, String)] = [
+            (hinted, "the screencast action frame takes no maxWidth"),
+            (narrow, "maxWidth must be between 16 and 4096"),
+            (tall, "maxHeight must be between 16 and 4096"),
+            (dull, "quality must be between 1 and 100")
+        ]
+        for (params, message) in invalid {
+            let error = #expect(throws: ABError.self) { try params.validated() }
+            #expect(error?.code == .invalidArguments)
+            #expect(error?.message == message)
+        }
+        let unknown: JSONValue = ["session": "default", "action": "rewind"]
+        #expect(throws: (any Error).self) { try unknown.decode(ScreencastParams.self) }
+    }
+
+    @Test func aScreencastResultCarriesAFrameOnlyWhenThereIsOne() throws {
+        let idle = ScreencastResult(tab: .first, active: false, sequence: 0)
+        let encodedIdle = try JSONValue(encoding: idle)
+        #expect(encodedIdle == ["tab": "t1", "active": false, "sequence": 0])
+
+        var frame = ScreencastResult(tab: .first, active: true, sequence: 7)
+        frame.imageBase64 = "iVBORw0KGgo="
+        frame.pixelWidth = 800
+        frame.pixelHeight = 600
+        frame.viewportWidth = 1280
+        frame.viewportHeight = 960
+        let encoded = try JSONValue(encoding: frame)
+        #expect(encoded["imageBase64"] == "iVBORw0KGgo=")
+        #expect(encoded["pixelWidth"] == 800 && encoded["viewportHeight"] == 960)
+        #expect(try encoded.decode(ScreencastResult.self) == frame)
+    }
+}

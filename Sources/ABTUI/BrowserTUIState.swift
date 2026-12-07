@@ -1,0 +1,208 @@
+public import ABCore
+import ABProtocol
+
+/// What the main pane shows: the semantic `@eN` tree, or the page as pixels.
+public enum BrowserTUIMode: String, Sendable, Equatable, CaseIterable {
+    case semantic
+    case pixel
+}
+
+/// Whether the TUI has the daemon and the session.
+public enum TUIConnection: Sendable, Equatable {
+    /// The first load is under way.
+    case connecting
+    case connected
+    /// The daemon or the session is gone. The text says why.
+    case disconnected(String)
+}
+
+/// Who controls the session, as this TUI sees it.
+public struct TUILease: Sendable, Equatable {
+    public var state: ControlStateName
+    /// True when the person at this TUI holds the lease.
+    public var isHeldHere: Bool
+    /// Why a person was asked for, such as `gateDetected: captcha`.
+    public var reason: String?
+    public var gate: GateInfo?
+
+    public init(
+        state: ControlStateName = .agentControl, isHeldHere: Bool = false, reason: String? = nil, gate: GateInfo? = nil
+    ) {
+        self.state = state
+        self.isHeldHere = isHeldHere
+        self.reason = reason
+        self.gate = gate
+    }
+}
+
+/// How a line is colored.
+public enum TUITone: Sendable, Equatable {
+    case normal
+    case human
+    case warning
+    case failure
+}
+
+/// One line of the action, console or network pane.
+public struct TUILogLine: Sendable, Equatable, Identifiable {
+    public var id: UInt64
+    public var text: String
+    public var tone: TUITone
+
+    public init(id: UInt64, text: String, tone: TUITone = .normal) {
+        self.id = id
+        self.text = text
+        self.tone = tone
+    }
+}
+
+/// What the line at the bottom is for.
+public enum TUIPrompt: Sendable, Equatable {
+    /// Key hints and the status text.
+    case idle
+    /// The `:` command line.
+    case command
+    /// The input for one element. A protected element is edited masked.
+    case editor(TUIEditor)
+}
+
+/// The input that is open for one element.
+public struct TUIEditor: Sendable, Equatable {
+    public enum Kind: String, Sendable, Equatable {
+        /// Replace the content of the element.
+        case fill
+        /// Type key by key into the element.
+        case type
+    }
+
+    public var ref: Int
+    public var label: String
+    public var kind: Kind
+    /// True for a password field: the text is shown as bullets and never echoed.
+    public var isSecure: Bool
+
+    public init(ref: Int, label: String, kind: Kind, isSecure: Bool) {
+        self.ref = ref
+        self.label = label
+        self.kind = kind
+        self.isSecure = isSecure
+    }
+}
+
+/// The fields of the scene that take keyboard focus.
+public enum TUIFocusField: Hashable, Sendable {
+    case command
+    case editor
+}
+
+/// The line above the panes that says what needs attention.
+public struct TUIBanner: Sendable, Equatable {
+    public var text: String
+    public var tone: TUITone
+
+    public init(text: String, tone: TUITone) {
+        self.text = text
+        self.tone = tone
+    }
+}
+
+/// Everything the browser TUI shows. A pure value: the views read it from an `ObservableStore`, the
+/// command that owns the daemon connection writes what the daemon reports, and key presses change it
+/// through the functions in `BrowserTUIState+Input`.
+public struct BrowserTUIState: Sendable, Equatable {
+    /// Lines kept per log pane.
+    public static let logCapacity = 200
+
+    public var session: SessionID
+    public var connection = TUIConnection.connecting
+    /// True while a snapshot or an action is under way.
+    public var isBusy = false
+    public var headless: Bool?
+    public var lease = TUILease()
+    public var tabs: [TabInfo] = []
+    public var url = ""
+    public var title = ""
+    public var generation = 0
+    public var mode = BrowserTUIMode.semantic
+    public var rows: [TreeRow] = []
+    /// The row keyboard focus is on. Only rows with an element ref take focus.
+    public var focusedRowID: String?
+    public var prompt = TUIPrompt.idle
+    /// The text of the open prompt. While a protected element is edited this is a secret: it is bound
+    /// to a `SecureField`, handed over inside `Redacted`, and cleared when the prompt closes.
+    public var promptText = ""
+    /// Counts the edits of `promptText` that did not come from its field. The field is made anew for
+    /// each, so its cursor is at the end of the text again.
+    public var promptEdits = 0
+    /// One line of feedback: what the last action did, or why it could not run.
+    public var status = ""
+    public var actionLog: [TUILogLine] = []
+    public var consoleLog: [TUILogLine] = []
+    public var networkLog: [TUILogLine] = []
+    public var pixel: PixelFrame?
+    /// Seconds east of UTC used to print event times.
+    public var utcOffsetSeconds = 0
+
+    public init(session: SessionID) {
+        self.session = session
+    }
+
+    /// The row with keyboard focus, when it is still in the tree.
+    public var focusedRow: TreeRow? {
+        guard let focusedRowID else { return nil }
+        return rows.first { $0.id == focusedRowID }
+    }
+
+    /// The active tab, or nil before the first tab list arrived.
+    public var activeTab: TabInfo? {
+        tabs.first(where: \.active)
+    }
+
+    /// The banner above the panes, most urgent first. Nil when there is nothing to say.
+    public var banner: TUIBanner? {
+        Self.banner(connection: connection, lease: lease)
+    }
+
+    public static func banner(connection: TUIConnection, lease: TUILease) -> TUIBanner? {
+        if case .disconnected(let reason) = connection {
+            return TUIBanner(text: "disconnected: \(reason) · r retries, q quits", tone: .failure)
+        }
+        switch lease.state {
+        case .handoffRequested:
+            let why = lease.gate.map { "\($0.kind.rawValue) gate" } ?? lease.reason ?? "a person was asked for"
+            return TUIBanner(text: "human_required: \(why) · press t to take over", tone: .warning)
+        case .humanControl where lease.isHeldHere:
+            return TUIBanner(text: "HUMAN CONTROL: you drive this session · h hands back", tone: .human)
+        case .humanControl:
+            return TUIBanner(text: "another person controls this session", tone: .warning)
+        case .agentControl:
+            return nil
+        }
+    }
+}
+
+/// Cleaning of text that comes from a page or from the daemon before it reaches a terminal cell.
+public enum TUIText {
+    /// Replaces control characters with spaces, so page content cannot drive the terminal or break a line.
+    public static func sanitized(_ text: String) -> String {
+        var result = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars {
+            result.append(scalar.properties.generalCategory == .control ? " " : scalar)
+        }
+        return String(result)
+    }
+
+    /// `text` cut to `limit` characters, the last one an ellipsis.
+    public static func clipped(_ text: String, to limit: Int) -> String {
+        guard limit > 0, text.count > limit else { return text }
+        return String(text.prefix(max(1, limit - 1))) + "…"
+    }
+
+    /// `HH:MM:SS` of a time in milliseconds since 1970, `offset` seconds east of UTC.
+    public static func clock(_ timestampMs: Int64, utcOffsetSeconds offset: Int) -> String {
+        let day: Int64 = 86_400
+        let seconds = Int(((timestampMs / 1000 + Int64(offset)) % day + day) % day)
+        let parts = [seconds / 3600, seconds / 60 % 60, seconds % 60]
+        return parts.map { $0 < 10 ? "0\($0)" : "\($0)" }.joined(separator: ":")
+    }
+}

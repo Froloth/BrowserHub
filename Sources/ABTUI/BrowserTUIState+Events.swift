@@ -1,0 +1,212 @@
+public import ABCore
+public import ABProtocol
+
+/// What the daemon side has to read again after an event.
+public struct TUIRefresh: OptionSet, Sendable, Hashable {
+    public var rawValue: UInt8
+
+    public static let snapshot = Self(rawValue: 1 << 0)
+    public static let tabs = Self(rawValue: 1 << 1)
+    public static let lease = Self(rawValue: 1 << 2)
+    /// The newest screencast frame, when the pixel view is on.
+    public static let frame = Self(rawValue: 1 << 3)
+    public static let page: Self = [.snapshot, .tabs, .frame]
+    public static let everything: Self = [.snapshot, .tabs, .lease, .frame]
+
+    public init(rawValue: UInt8) {
+        self.rawValue = rawValue
+    }
+}
+
+/// What the daemon reports, applied to the state. Pure: every function only changes the value.
+extension BrowserTUIState {
+    static let lineLimit = 240
+
+    // MARK: - Results
+
+    public mutating func apply(snapshot: Snapshot) {
+        rows = SemanticTree.rows(of: snapshot)
+        url = TUIText.sanitized(snapshot.url)
+        title = TUIText.sanitized(snapshot.title)
+        generation = snapshot.generation
+        if focusedRow?.elementNumber == nil { focusedRowID = nil }
+        // The element an open input belongs to is gone with its page.
+        if case .editor(let editor) = prompt, !rows.contains(where: { $0.elementNumber == editor.ref }) {
+            cancelPrompt()
+        }
+    }
+
+    public mutating func apply(tabs listed: [TabInfo]) {
+        tabs = listed.map { tab in
+            TabInfo(
+                id: tab.id, url: TUIText.sanitized(tab.url), title: TUIText.sanitized(tab.title),
+                active: tab.active, opener: tab.opener)
+        }
+        if let active = activeTab, rows.isEmpty {
+            url = active.url
+            title = active.title
+        }
+    }
+
+    public mutating func apply(control: ControlStatusResult) {
+        lease = TUILease(
+            state: control.state, isHeldHere: control.held ?? false,
+            reason: (control.reasonText ?? control.reason).map(TUIText.sanitized), gate: control.gate)
+        closeEditorWithoutLease()
+    }
+
+    /// Takes a screencast answer: the newest frame, or nothing when the stream is off or has no frame.
+    public mutating func apply(screencast: ScreencastResult) {
+        guard mode == .pixel, screencast.active else {
+            pixel = nil
+            return
+        }
+        if let frame = PixelFrame(screencast), frame != pixel {
+            pixel = frame
+        }
+    }
+
+    /// Fills the console and network panes with what happened before the TUI opened.
+    public mutating func seed(console entries: [ConsoleEntry], network records: [NetworkRecord]) {
+        consoleLog = []
+        networkLog = []
+        for entry in entries { append(console: entry) }
+        for record in records { append(network: record) }
+    }
+
+    /// Shows why something failed. A lost daemon or session becomes the disconnected banner.
+    public mutating func apply(failure error: ABError) {
+        isBusy = false
+        status = "\(error.code.rawValue): \(TUIText.clipped(TUIText.sanitized(error.message), to: Self.lineLimit))"
+        if error.code == .daemonUnreachable || error.code == .sessionNotFound || error.code == .browserCrashed {
+            connection = .disconnected(TUIText.clipped(TUIText.sanitized(error.message), to: 80))
+        }
+    }
+
+    private mutating func closeEditorWithoutLease() {
+        if case .editor = prompt, !lease.isHeldHere { cancelPrompt() }
+    }
+
+    // MARK: - Events
+
+    /// Applies one session event and says what has to be read again because of it.
+    public mutating func apply(event: SessionEvent) -> TUIRefresh {
+        switch event.kind {
+        case .consoleAdded:
+            if let entry = event.console { append(console: entry) }
+            return []
+        case .networkRecorded:
+            if let record = event.network { append(network: record) }
+            return []
+        case .controlRequested, .controlTaken, .controlReleased, .humanInput:
+            return applyControl(event)
+        case .sessionOpened, .sessionClosed, .sessionRelaunched:
+            return applySession(event)
+        case .tabOpened, .tabSwitched, .tabClosed, .navigated, .dialogOpened, .dialogClosed, .actionCompleted:
+            return applyPage(event)
+        }
+    }
+
+    private mutating func applyControl(_ event: SessionEvent) -> TUIRefresh {
+        switch event.kind {
+        case .controlRequested:
+            let reason = event.text.map(TUIText.sanitized)
+            lease = TUILease(state: .handoffRequested, isHeldHere: false, reason: reason, gate: event.gate)
+            log(event, "⚠ human_required: \(reason ?? "a person was asked for")", tone: .warning)
+            return .lease
+        case .controlTaken:
+            lease.state = .humanControl
+            log(event, "a person took control", tone: .human)
+            return .lease
+        case .controlReleased:
+            lease = TUILease()
+            closeEditorWithoutLease()
+            let moved = event.urlChanged == true ? "url changed" : "url unchanged"
+            log(event, "control returned to the agent (\(moved))", tone: .human)
+            return .everything
+        default:
+            log(event, event.text.map(TUIText.sanitized) ?? "human acted", tone: .human)
+            return .page
+        }
+    }
+
+    private mutating func applySession(_ event: SessionEvent) -> TUIRefresh {
+        if let mode = event.headless { headless = mode }
+        switch event.kind {
+        case .sessionClosed:
+            connection = .disconnected("the session was closed")
+            log(event, "session closed", tone: .failure)
+            return []
+        case .sessionRelaunched:
+            log(event, "session relaunched \(event.text.map(TUIText.sanitized) ?? "")")
+            return .everything
+        default:
+            log(event, "session opened")
+            return .everything
+        }
+    }
+
+    private mutating func applyPage(_ event: SessionEvent) -> TUIRefresh {
+        let tab = event.tab.map { " \($0.rawValue)" } ?? ""
+        let url = event.url.map { " " + TUIText.sanitized($0) } ?? ""
+        switch event.kind {
+        case .navigated:
+            if let target = event.url, event.tab == nil || event.tab == activeTab?.id {
+                self.url = TUIText.sanitized(target)
+            }
+            log(event, "navigated\(tab)\(url)")
+        case .actionCompleted:
+            let command = event.text.map { TUIText.sanitized($0).replacing("page.", with: "") } ?? "action"
+            log(event, "agent \(command)\(tab)")
+        case .dialogOpened:
+            log(event, "dialog opened: \(TUIText.sanitized(event.dialog?.message ?? event.text ?? ""))", tone: .warning)
+        case .dialogClosed:
+            log(event, "dialog closed")
+        default:
+            log(event, "\(Self.tabVerb(event.kind))\(tab)\(url)")
+        }
+        return .page
+    }
+
+    private static func tabVerb(_ kind: SessionEventKind) -> String {
+        switch kind {
+        case .tabOpened: "tab opened"
+        case .tabSwitched: "tab switched"
+        default: "tab closed"
+        }
+    }
+
+    // MARK: - Log lines
+
+    private mutating func log(_ event: SessionEvent, _ text: String, tone: TUITone = .normal) {
+        let time = TUIText.clock(event.timestampMs, utcOffsetSeconds: utcOffsetSeconds)
+        Self.append(TUILogLine(id: nextLogID(), text: "\(time) \(text)", tone: tone), to: &actionLog)
+    }
+
+    private mutating func append(console entry: ConsoleEntry) {
+        let tone: TUITone = entry.level == .error ? .failure : entry.level == .warning ? .warning : .normal
+        let text = "[\(entry.level.rawValue)] \(TUIText.sanitized(entry.text))"
+        Self.append(TUILogLine(id: nextLogID(), text: text, tone: tone), to: &consoleLog)
+    }
+
+    private mutating func append(network record: NetworkRecord) {
+        let status = record.status.map(String.init) ?? (record.errorText == nil ? "…" : "ERR")
+        let failed = record.errorText != nil || (record.status ?? 0) >= 400
+        let text = "\(TUIText.sanitized(record.method)) \(status) \(TUIText.sanitized(record.url))"
+        Self.append(TUILogLine(id: nextLogID(), text: text, tone: failed ? .failure : .normal), to: &networkLog)
+    }
+
+    private func nextLogID() -> UInt64 {
+        let newest = [actionLog.last?.id, consoleLog.last?.id, networkLog.last?.id].compactMap(\.self).max()
+        return (newest ?? 0) + 1
+    }
+
+    private static func append(_ line: TUILogLine, to log: inout [TUILogLine]) {
+        var kept = line
+        kept.text = TUIText.clipped(line.text, to: lineLimit)
+        log.append(kept)
+        if log.count > logCapacity {
+            log.removeFirst(log.count - logCapacity)
+        }
+    }
+}

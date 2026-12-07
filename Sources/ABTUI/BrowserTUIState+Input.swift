@@ -1,0 +1,225 @@
+import ABCore
+public import TerminalUI
+
+/// What a key press did: whether the scene took it, and what it asks of the daemon.
+public struct TUIKeyOutcome: Sendable, Equatable {
+    public var result: TerminalUI.KeyPress.Result
+    public var intents: [BrowserTUIIntent]
+
+    public static let ignored = Self(result: .ignored, intents: [])
+
+    public static func handled(_ intents: [BrowserTUIIntent] = []) -> Self {
+        Self(result: .handled, intents: intents)
+    }
+}
+
+/// What a key does while no field has focus.
+private enum KeyCommand: Sendable {
+    /// Open the command line with this text already in it.
+    case openCommand(String)
+    case intent(BrowserTUIIntent)
+    case toggleMode
+    /// Move focus this many rows, or scroll the pixel view by as many lines.
+    case step(Int)
+}
+
+/// Keyboard and prompt handling as pure state changes. Every function returns the intents it leaves
+/// for the daemon side; the state itself is changed in place.
+extension BrowserTUIState {
+    public static let takeoverHint = "take over first: press t"
+    /// CSS pixels one line step scrolls the pixel view.
+    public static let scrollLine = 40.0
+    static let farStep = 1_000_000
+
+    private static let characterCommands: [Character: KeyCommand] = [
+        ":": .openCommand(""), "o": .openCommand("open "),
+        "q": .intent(.quit), "t": .intent(.takeover), "h": .intent(.handback), "r": .intent(.refresh),
+        "R": .intent(.reload), "[": .intent(.back), "]": .intent(.forward),
+        "p": .toggleMode,
+        "j": .step(1), "k": .step(-1), "g": .step(-farStep), "G": .step(farStep)
+    ]
+
+    private static let keySteps: [KeyEquivalent: Int] = [
+        .upArrow: -1, .downArrow: 1, .pageUp: -10, .pageDown: 10, .home: -farStep, .end: farStep
+    ]
+
+    /// A key that reached the scene: every key while the prompt is closed, and the keys a focused field
+    /// did not take while it is open.
+    public mutating func handle(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome {
+        guard prompt == .idle else { return handlePromptKey(press) }
+        guard press.modifiers.subtracting(.shift).isEmpty else { return .ignored }
+        if let step = Self.keySteps[press.key] { return .handled(self.step(step)) }
+        switch press.key {
+        case .return, .space:
+            return .handled(activateFocusedRow())
+        case .escape:
+            status = ""
+            return .handled()
+        case .character(let character):
+            return handle(character)
+        default:
+            return .ignored
+        }
+    }
+
+    /// A key that the open prompt's field did not take. That happens for Escape and the arrows, and for
+    /// keys that arrive before the field has the keyboard. Those belong to the prompt as well: a
+    /// character typed for a field must never run as a command of the scene.
+    private mutating func handlePromptKey(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome {
+        switch press.key {
+        case .escape:
+            cancelPrompt()
+        case .return:
+            return .handled(submitPrompt())
+        case .delete:
+            if !promptText.isEmpty { promptText.removeLast() }
+            promptEdits += 1
+        case .space:
+            promptText.append(" ")
+            promptEdits += 1
+        case .character(let character) where press.modifiers.subtracting(.shift).isEmpty:
+            promptText.append(character)
+            promptEdits += 1
+        default:
+            break
+        }
+        return .handled()
+    }
+
+    private mutating func handle(_ character: Character) -> TUIKeyOutcome {
+        if let digit = character.wholeNumberValue, (1...9).contains(digit), character.isASCII {
+            guard let tab = try? TabID(number: digit), tabs.contains(where: { $0.id == tab }) else {
+                status = "no tab t\(digit)"
+                return .handled()
+            }
+            return .handled(admit(.switchTab(tab)))
+        }
+        switch Self.characterCommands[character] {
+        case .openCommand(let text):
+            prompt = .command
+            promptText = text
+            return .handled()
+        case .intent(let intent):
+            return .handled(admit(intent))
+        case .toggleMode:
+            return .handled(admit(.setMode(mode == .semantic ? .pixel : .semantic)))
+        case .step(let count):
+            return .handled(step(count))
+        case nil:
+            return .ignored
+        }
+    }
+
+    /// Applies what an intent changes at once and returns it for the daemon side, or keeps it back
+    /// with a hint when it needs the control lease and this TUI does not hold it.
+    public mutating func admit(_ intent: BrowserTUIIntent) -> [BrowserTUIIntent] {
+        guard !intent.needsLease || lease.isHeldHere else {
+            status = Self.takeoverHint
+            return []
+        }
+        if case .setMode(let next) = intent {
+            guard next != mode else { return [] }
+            mode = next
+            if next == .semantic { pixel = nil }
+        }
+        return [intent]
+    }
+
+    /// In the tree, moves focus by `count` rows. In the pixel view, scrolls the page by as many lines
+    /// at the middle of the viewport.
+    private mutating func step(_ count: Int) -> [BrowserTUIIntent] {
+        guard mode == .pixel else {
+            focusedRowID = SemanticTree.focusID(from: focusedRowID, offset: count, in: rows)
+            return []
+        }
+        guard let pixel else { return [] }
+        let lines = Double(min(max(count, -25), 25))
+        return admit(
+            .pointerScroll(
+                x: pixel.viewportWidth / 2, y: pixel.viewportHeight / 2, deltaY: lines * Self.scrollLine))
+    }
+
+    /// Return on the focused row: a click, or the input for a field.
+    public mutating func activateFocusedRow() -> [BrowserTUIIntent] {
+        guard mode == .semantic else { return [] }
+        guard let row = focusedRow, let number = row.elementNumber else {
+            status = rows.isEmpty ? "nothing to act on yet" : "move to an element with ↑ and ↓ first"
+            return []
+        }
+        guard lease.isHeldHere else {
+            status = Self.takeoverHint
+            return []
+        }
+        switch row.activation {
+        case .inert:
+            return []
+        case .click:
+            return [.click(ref: number)]
+        case .edit(let secure):
+            open(TUIEditor(ref: number, label: "\(row.role) \"\(row.name)\"", kind: .fill, isSecure: secure))
+            return []
+        }
+    }
+
+    /// Focuses a row, as a click on it does, and activates it.
+    public mutating func activate(rowID: String) -> [BrowserTUIIntent] {
+        guard rows.contains(where: { $0.id == rowID && $0.elementNumber != nil }) else { return [] }
+        focusedRowID = rowID
+        return activateFocusedRow()
+    }
+
+    private mutating func open(_ editor: TUIEditor) {
+        prompt = .editor(editor)
+        promptText = ""
+        status = ""
+    }
+
+    /// Closes the prompt and forgets what was typed into it.
+    public mutating func cancelPrompt() {
+        prompt = .idle
+        promptText = ""
+    }
+
+    /// Return in the prompt: runs the command line, or sends the text of the input to its element.
+    /// The text leaves the state here, inside `Redacted`.
+    public mutating func submitPrompt() -> [BrowserTUIIntent] {
+        let text = promptText
+        let submitted = prompt
+        cancelPrompt()
+        switch submitted {
+        case .idle:
+            return []
+        case .command:
+            return run(commandLine: text)
+        case .editor(let editor):
+            guard lease.isHeldHere else {
+                status = Self.takeoverHint
+                return []
+            }
+            status = "sending input to @e\(editor.ref) [redacted]"
+            let redacted = Redacted(text)
+            return [
+                editor.kind == .fill
+                    ? .fill(ref: editor.ref, text: redacted) : .type(ref: editor.ref, text: redacted)
+            ]
+        }
+    }
+
+    private mutating func run(commandLine: String) -> [BrowserTUIIntent] {
+        switch TUICommandLine.parse(commandLine, rows: rows) {
+        case .intent(let intent):
+            status = ""
+            return admit(intent)
+        case .edit(let editor):
+            guard lease.isHeldHere else {
+                status = Self.takeoverHint
+                return []
+            }
+            open(editor)
+            return []
+        case .failure(let message):
+            status = message
+            return []
+        }
+    }
+}

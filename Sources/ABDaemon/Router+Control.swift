@@ -105,10 +105,34 @@ extension Router {
         }
     }
 
+    /// Starts or stops the pixel stream of a tab, or reads its newest frame. The frame goes to the
+    /// caller only: nothing of it is logged or posted as an event.
     private func routeScreencast(_ request: RPCRequest) async throws(ABError) -> Reply {
-        _ = request
-        await Task.yield()
-        throw ABError(.internalError, "page.screencast is not implemented")
+        let params = try decode(ScreencastParams.self, from: request).validated()
+        let options = ScreencastOptions(
+            maxWidth: params.maxWidth, maxHeight: params.maxHeight, quality: params.quality)
+        let status = try await withPage(
+            of: params.session, tab: params.tab, timeout: .seconds(10)
+        ) { page async throws(ABError) in
+            switch params.action {
+            case .start: try await page.startScreencast(options)
+            case .stop: await page.stopScreencast()
+            case .frame: await page.screencastStatus()
+            }
+        }
+        return try reply(request, Self.screencastResult(status))
+    }
+
+    static func screencastResult(_ status: ScreencastStatus) -> ScreencastResult {
+        var result = ScreencastResult(tab: status.tab, active: status.active, sequence: status.sequence)
+        if let frame = status.frame {
+            result.imageBase64 = frame.base64
+            result.pixelWidth = frame.pixelSize.width
+            result.pixelHeight = frame.pixelSize.height
+            result.viewportWidth = frame.viewportWidth
+            result.viewportHeight = frame.viewportHeight
+        }
+        return result
     }
 
     /// Waits until the agent controls the session again. Fails with `human_required` when it does not
@@ -219,7 +243,7 @@ extension Router {
         _ params: HumanInputParams, key: KeyPress?, policy: PolicyEngine, timeout: Duration, on tabs: BrowserTabs
     ) async throws(ABError) -> HumanOutcome {
         switch params.action {
-        case .click, .fill, .type, .press:
+        case .click, .fill, .type, .press, .mouseClick, .mouseScroll:
             let outcome = try await tabs.performAction(
                 on: params.tab, timeout: timeout
             ) { page async throws(ABError) in
@@ -253,9 +277,24 @@ extension Router {
             return try await page.type(target: target, text: params.text?.expose() ?? "", timeout: timeout)
         case let (.press, target, key?):
             return try await page.press(key: key, target: target, timeout: timeout)
+        case (.mouseClick, _, _), (.mouseScroll, _, _):
+            return try await point(params, timeout: timeout, on: page)
         default:
             throw ABError(.invalidArguments, "the human action \(params.action.rawValue) is incomplete")
         }
+    }
+
+    /// A click or a wheel turn at a viewport point of the pixel view.
+    private static func point(
+        _ params: HumanInputParams, timeout: Duration, on page: BrowserPage
+    ) async throws(ABError) -> ActionOutcome {
+        guard let x = params.x, let y = params.y else {
+            throw ABError(.invalidArguments, "the human action \(params.action.rawValue) is incomplete")
+        }
+        if params.action == .mouseScroll, let deltaY = params.deltaY {
+            return try await page.viewportScroll(x: x, y: y, deltaY: deltaY, timeout: timeout)
+        }
+        return try await page.viewportClick(x: x, y: y, timeout: timeout)
     }
 
     private static func navigate(

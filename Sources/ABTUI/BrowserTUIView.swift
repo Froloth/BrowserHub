@@ -1,0 +1,187 @@
+import ABCore
+import Synchronization
+public import TerminalUI
+
+/// Serializes commits, so a key press and a daemon event that arrive together cannot overwrite each other.
+private let commitGate = Mutex<Void>(())
+
+extension ObservableStore where State == BrowserTUIState {
+    /// Runs `change` on a copy of the state and writes back only the members it changed, one key path
+    /// at a time. A view that reads a member the change left alone is not evaluated again, which is
+    /// what keeps one key press or one event from repainting the whole scene.
+    @discardableResult
+    public func commit<Result: Sendable>(_ change: (inout BrowserTUIState) -> Result) -> Result {
+        commitGate.withLock { _ in apply(change) }
+    }
+
+    private func apply<Result>(_ change: (inout BrowserTUIState) -> Result) -> Result {
+        let before = state
+        var after = before
+        let result = change(&after)
+        write(\.connection, before, after)
+        write(\.isBusy, before, after)
+        write(\.headless, before, after)
+        write(\.lease, before, after)
+        write(\.tabs, before, after)
+        write(\.url, before, after)
+        write(\.title, before, after)
+        write(\.generation, before, after)
+        write(\.mode, before, after)
+        write(\.rows, before, after)
+        write(\.focusedRowID, before, after)
+        write(\.prompt, before, after)
+        write(\.promptText, before, after)
+        write(\.promptEdits, before, after)
+        write(\.status, before, after)
+        write(\.actionLog, before, after)
+        write(\.consoleLog, before, after)
+        write(\.networkLog, before, after)
+        write(\.pixel, before, after)
+        write(\.utcOffsetSeconds, before, after)
+        return result
+    }
+
+    private func write<Member: Equatable & Sendable>(
+        _ keyPath: any WritableKeyPath<BrowserTUIState, Member> & Sendable,
+        _ before: BrowserTUIState,
+        _ after: BrowserTUIState
+    ) {
+        let next = after[keyPath: keyPath]
+        if before[keyPath: keyPath] != next {
+            self[keyPath] = next
+        }
+    }
+}
+
+/// Turns what the person does into state changes and intents. Shared by every view of the scene.
+struct TUIInput: Sendable {
+    let store: ObservableStore<BrowserTUIState>
+    let driver: BrowserTUIDriver
+    let exit: ExitTerminalAction
+
+    func key(_ press: TerminalUI.KeyPress) -> TerminalUI.KeyPress.Result {
+        let outcome = store.commit { $0.handle(press) }
+        send(outcome.intents)
+        return outcome.result
+    }
+
+    func submit() {
+        send(store.commit { $0.submitPrompt() })
+    }
+
+    /// A click on a row: the first one moves focus there, a click on the focused row activates it.
+    func point(atRow rowID: String) {
+        send(
+            store.commit { state in
+                guard state.focusedRowID == rowID else {
+                    state.focusedRowID = rowID
+                    return []
+                }
+                return state.activate(rowID: rowID)
+            })
+    }
+
+    func request(_ intent: BrowserTUIIntent) {
+        send(store.commit { $0.admit(intent) })
+    }
+
+    private func send(_ intents: [BrowserTUIIntent]) {
+        for intent in intents {
+            if intent == .quit {
+                exit()
+            } else {
+                driver.dispatch(intent)
+            }
+        }
+    }
+}
+
+/// The browser TUI: session and tab bar, URL bar, banner, the page as a semantic tree or as pixels
+/// beside the logs, and the prompt line.
+///
+/// The view holds no connection. It reads an `ObservableStore`, sends intents to a `BrowserTUIDriver`,
+/// and runs the driver's `watch` in a task for as long as it is on screen, so the scene is at rest
+/// whenever the session is.
+public struct BrowserTUIView: View {
+    let store: ObservableStore<BrowserTUIState>
+    let driver: BrowserTUIDriver
+    @Environment(\.exitTerminal) private var exitTerminal
+    @FocusState private var focus: TUIFocusField?
+
+    public init(store: ObservableStore<BrowserTUIState>, driver: BrowserTUIDriver = .inert) {
+        self.store = store
+        self.driver = driver
+    }
+
+    public var body: some View {
+        let input = TUIInput(store: store, driver: driver, exit: exitTerminal)
+        let watch = driver.watch
+        return VStack(alignment: .leading, spacing: 0) {
+            HeaderBar(store: store, input: input)
+            URLBar(store: store, input: input)
+            BannerBar(store: store)
+            MainPanes(store: store, input: input)
+            PromptBar(store: store, input: input, focus: $focus)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onKeyPress { press in input.key(press) }
+        .task(id: store.session) { await watch() }
+    }
+}
+
+/// The page pane and, in the semantic mode, the logs beside it.
+struct MainPanes: View {
+    let store: ObservableStore<BrowserTUIState>
+    let input: TUIInput
+
+    var body: some View {
+        let state = store
+        let actions = input
+        let mode = store.mode
+        return GeometryReader { proxy in
+            if mode == .pixel {
+                PixelPane(store: state, input: actions)
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    SemanticTreePane(store: state, input: actions)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    LogColumn(store: state)
+                        .frame(width: Self.logWidth(in: proxy.size.width), alignment: .topLeading)
+                }
+            }
+        }
+    }
+
+    /// Two fifths of the width, between 24 and 44 columns.
+    static func logWidth(in width: Int) -> Int {
+        min(44, max(24, width * 2 / 5))
+    }
+}
+
+/// The colors of the tones.
+extension TUITone {
+    var color: Color {
+        switch self {
+        case .normal: .default
+        case .human: .cyan
+        case .warning: .yellow
+        case .failure: .red
+        }
+    }
+}
+
+/// A label that runs an action when it is clicked. It takes no keyboard focus, so the keyboard stays
+/// with the tree and the prompt.
+struct ClickLabel: View {
+    let text: Text
+    let action: @Sendable () -> Void
+
+    var body: some View {
+        let run = action
+        return text.onMouseEvent { event, _ in
+            guard event.kind == .down, event.button == .left else { return false }
+            run()
+            return true
+        }
+    }
+}
