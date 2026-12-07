@@ -1,8 +1,9 @@
+import ABClient
 import ABCore
 import ABProtocol
 import ArgumentParser
 
-/// `network har`: implemented in M4.1.
+/// `network har`: writes the recorded requests of a tab as a HAR 1.2 file.
 extension NetworkCommand {
     struct Har: ABCommand {
         static let configuration = CommandConfiguration(
@@ -22,9 +23,19 @@ extension NetworkCommand {
         var showSensitive = false
 
         func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
-            _ = (context, tab, path, showSensitive)
-            await Task.yield()
-            throw ABError(.internalError, "network har is not implemented")
+            let session = try options.sessionID(environment: context.environment)
+            let params = NetworkHarParams(
+                session: session, tab: try CLIValidation.tabID(tab),
+                path: try path.map { path throws(ABError) in try CLIPaths.absolute(path, purpose: "HAR output") },
+                showSensitive: showSensitive ? true : nil)
+            let result = try await CLIValidation.withExistingSession(
+                session, in: context
+            ) { connection throws(ABError) in
+                try await connection.call(.networkHar, params: params, as: NetworkHarResult.self)
+            }
+            let redaction = result.sensitiveShown ? "sensitive values shown" : "credentials redacted"
+            return try CommandOutput(
+                result, text: "wrote \(result.entries) request(s) of \(result.tab) to \(result.path) (\(redaction))")
         }
     }
 }
