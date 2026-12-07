@@ -72,15 +72,18 @@ public struct BrowserVersion: Sendable, Equatable {
 /// A running browser with its CDP connection.
 public final class ChromiumBrowser: Sendable {
     public let connection: CDPConnection
-    public let process: ChildProcess
+    /// The browser process this program started. Nil for a browser started elsewhere and attached
+    /// through `ExternalBrowserAttacher`: closing such a browser only disconnects from it.
+    public let process: ChildProcess?
     public let version: BrowserVersion
     public let headless: Bool
+    /// The profile directory, or an empty string when the browser was started elsewhere.
     public let userDataDirectory: String
     public let tabs: BrowserTabs
 
     init(
         connection: CDPConnection,
-        process: ChildProcess,
+        process: ChildProcess?,
         version: BrowserVersion,
         headless: Bool,
         userDataDirectory: String
@@ -97,9 +100,23 @@ public final class ChromiumBrowser: Sendable {
         try await tabs.activePage()
     }
 
+    /// True when the browser was started elsewhere and this program only holds a connection to it.
+    public var isExternal: Bool { process == nil }
+
+    /// Returns once the CDP connection has closed, or when the calling task is cancelled.
+    public func waitUntilDisconnected() async {
+        await connection.waitUntilClosed()
+    }
+
     /// Asks the browser to quit, then kills its process group if it has not exited within `gracePeriod`.
+    ///
+    /// A browser started elsewhere is left running: only the connection to it is closed.
     public func close(gracePeriod: Duration = .seconds(5)) async {
         await tabs.stopAll()
+        guard let process else {
+            await connection.close()
+            return
+        }
         // The browser may exit without answering, so the reply is not awaited: process exit is the signal.
         let request = Task { [connection] in
             _ = try? await connection.send("Browser.close")

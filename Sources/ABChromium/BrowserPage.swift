@@ -33,7 +33,8 @@ public actor BrowserPage {
     }
 
     let connection: CDPConnection
-    let process: ChildProcess
+    /// Nil when the browser was started elsewhere and attached through `ExternalBrowserAttacher`.
+    let process: ChildProcess?
     /// Where console, network, and dialog signals of this tab go.
     let signals: PageSignalRelay
     let clock = ContinuousClock()
@@ -79,7 +80,7 @@ public actor BrowserPage {
         tabID: TabID,
         targetID: String,
         connection: CDPConnection,
-        process: ChildProcess,
+        process: ChildProcess?,
         signals: PageSignalRelay = PageSignalRelay()
     ) {
         self.tabID = tabID

@@ -105,8 +105,10 @@ struct ChromiumIntegrationTests {
         let (product, status) = try await TestBrowser.with { browser in
             let version = try await browser.connection.send("Browser.getVersion")
             #expect(version["product"]?.stringValue == browser.version.product)
-            #expect(browser.process.exitStatus == nil)
-            return (browser.version.product, browser.process)
+            #expect(!browser.isExternal)
+            let process = try #require(browser.process)
+            #expect(process.exitStatus == nil)
+            return (browser.version.product, process)
         }
         #expect(product.contains("/"))
         // `close()` returned, so the process has been reaped.
