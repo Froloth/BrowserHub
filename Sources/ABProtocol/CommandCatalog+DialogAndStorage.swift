@@ -10,7 +10,9 @@ extension CommandCatalog {
             .pageClick, .pageFill, .pageType, .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack,
             .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch, .tabClose, .cookieList, .cookieSet, .cookieDelete,
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
-            .downloadWait, .pageUpload, .pagePDF:
+            .downloadWait, .pageUpload, .pagePDF,
+            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
             storageDescriptor(for: method)
         }
     }
@@ -29,7 +31,9 @@ extension CommandCatalog {
         case .hello, .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose, .pageOpen, .pageSnapshot,
             .pageClick, .pageFill, .pageType, .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack,
             .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept,
-            .dialogDismiss, .downloadList, .downloadWait, .pageUpload, .pagePDF:
+            .dialogDismiss, .downloadList, .downloadWait, .pageUpload, .pagePDF,
+            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
             transferDescriptor(for: method)
         }
     }

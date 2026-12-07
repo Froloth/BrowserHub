@@ -36,6 +36,8 @@ public actor SessionManager {
     private var launching: [SessionID: Launch] = [:]
     /// Sessions whose browser is shutting down. Their name and profile are not free until that ends.
     private var closing: [SessionID: Closing] = [:]
+    /// The event log of every session opened since the daemon started; see `SessionManager+Events`.
+    var eventHubs: [SessionID: SessionEventHub] = [:]
 
     public init(paths: AppPaths, environment: [String: String], group: MultiThreadedEventLoopGroup) {
         self.paths = paths
@@ -256,6 +258,7 @@ public actor SessionManager {
             guard (try? await process.waitForExit()) != nil else { return }
             self.browserExited(id, pid: pid)
         }
+        announce(.sessionOpened, session: id, browser: browser)
         return info
     }
 
@@ -271,6 +274,7 @@ public actor SessionManager {
     private func retire(_ entry: Entry) async {
         let id = entry.info.id
         let directory = paths.sessionDirectory(id)
+        eventHubs[id]?.post(SessionEvent(.sessionClosed, session: id))
         let drainClock = clock
         let task = Task {
             do {

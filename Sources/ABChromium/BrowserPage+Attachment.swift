@@ -66,6 +66,7 @@ extension BrowserPage {
         _ = try await send("Page.enable", sessionID: mainSessionID)
         _ = try await send("DOM.enable", sessionID: mainSessionID)
         _ = try await send("Runtime.enable", sessionID: mainSessionID)
+        try await enableTelemetryDomains()
         _ = try await send(
             "Target.setAutoAttach",
             params: ["autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true],

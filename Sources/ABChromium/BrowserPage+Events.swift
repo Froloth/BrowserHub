@@ -131,8 +131,9 @@ extension BrowserPage {
             handleTargetDetached(event)
         case "Page.javascriptDialogOpening", "Page.javascriptDialogClosed":
             handleDialogEvent(event)
+            emitDialogSignal(event)
         default:
-            break
+            handleTelemetryEvent(event)
         }
         wakeEventWaiters()
     }

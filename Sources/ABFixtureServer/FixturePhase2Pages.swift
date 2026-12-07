@@ -66,7 +66,7 @@ extension FixturePages {
                 headers: [("Content-Disposition", "attachment; filename=\"report.txt\"")],
                 body: reportText)
         default:
-            return nil
+            return telemetryResponse(path)
         }
     }
 

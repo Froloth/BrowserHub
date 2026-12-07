@@ -13,7 +13,9 @@ extension CommandCatalog {
             .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack, .pageForward, .pageReload, .tabList,
             .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet,
             .cookieDelete, .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear,
-            .downloadList, .downloadWait, .pageUpload, .pagePDF:
+            .downloadList, .downloadWait, .pageUpload, .pagePDF,
+            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
             sessionDescriptor(for: method)
         }
     }
@@ -27,7 +29,9 @@ extension CommandCatalog {
             .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack, .pageForward, .pageReload, .tabList, .tabNew,
             .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
-            .downloadWait, .pageUpload, .pagePDF:
+            .downloadWait, .pageUpload, .pagePDF,
+            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
             pageNavigationDescriptor(for: method)
         }
     }
@@ -42,7 +46,9 @@ extension CommandCatalog {
             .pageFill, .pageType, .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .tabList, .tabNew,
             .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
-            .downloadWait, .pageUpload, .pagePDF:
+            .downloadWait, .pageUpload, .pagePDF,
+            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
             pageActionDescriptor(for: method)
         }
     }
@@ -58,7 +64,9 @@ extension CommandCatalog {
             .pageWait, .pageScreenshot, .pageGet, .pageBack, .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch,
             .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
-            .downloadWait, .pageUpload, .pagePDF:
+            .downloadWait, .pageUpload, .pagePDF,
+            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
             pageQueryDescriptor(for: method)
         }
     }
@@ -73,7 +81,9 @@ extension CommandCatalog {
             .pageFill, .pageType, .pagePress, .pageEval, .pageBack, .pageForward, .pageReload, .tabList, .tabNew,
             .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
-            .downloadWait, .pageUpload, .pagePDF:
+            .downloadWait, .pageUpload, .pagePDF,
+            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
             tabDescriptor(for: method)
         }
     }
@@ -88,7 +98,9 @@ extension CommandCatalog {
             .pageClick, .pageFill, .pageType, .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack,
             .pageForward, .pageReload, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet,
             .cookieDelete, .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear,
-            .downloadList, .downloadWait, .pageUpload, .pagePDF:
+            .downloadList, .downloadWait, .pageUpload, .pagePDF,
+            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
             dialogDescriptor(for: method)
         }
     }

@@ -29,9 +29,9 @@ public struct DaemonClientConfiguration: Sendable {
 /// One open connection to the daemon. Requests are sent one at a time.
 public final class DaemonConnection {
     public let hello: HelloResult
-    private var inbound: NIOAsyncChannelInboundStream<[UInt8]>.AsyncIterator
-    private let outbound: NIOAsyncChannelOutboundWriter<[UInt8]>
-    private var nextID = 1
+    var inbound: NIOAsyncChannelInboundStream<[UInt8]>.AsyncIterator
+    let outbound: NIOAsyncChannelOutboundWriter<[UInt8]>
+    var nextID = 1
 
     init(
         hello: HelloResult,

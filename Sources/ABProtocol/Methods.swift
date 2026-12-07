@@ -41,6 +41,19 @@ public enum RPCMethod: String, Sendable, CaseIterable {
     case downloadWait = "download.wait"
     case pageUpload = "page.upload"
     case pagePDF = "page.pdf"
+    case networkList = "network.list"
+    case networkClear = "network.clear"
+    case consoleList = "console.list"
+    case consoleClear = "console.clear"
+    case routeAdd = "route.add"
+    case routeList = "route.list"
+    case routeRemove = "route.remove"
+    case routeClear = "route.clear"
+    case emulateViewport = "emulate.viewport"
+    case emulateUserAgent = "emulate.ua"
+    case emulateReset = "emulate.reset"
+    case eventsList = "events.list"
+    case eventsSubscribe = "events.subscribe"
 }
 
 public struct HelloParams: Sendable, Equatable, Codable {

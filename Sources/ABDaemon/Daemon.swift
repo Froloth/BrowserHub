@@ -96,6 +96,7 @@ public enum Daemon {
 
         log("shutting down")
         await sessions.closeAll()
+        await sessions.closeEventHubs()
         try? FileManager.default.removeItem(atPath: paths.socketPath)
         try? await group.shutdownGracefully()
         return 0
@@ -171,14 +172,24 @@ public enum Daemon {
         defer { activity.connectionClosed() }
         // A client that disconnects or sends garbage only ends its own connection.
         try? await client.executeThenClose { inbound, outbound in
-            var greeted = false
-            for try await frame in inbound {
-                activity.touch()
-                let reply = await router.respond(to: frame, greeted: &greeted)
-                try await outbound.write(try RPCCodec.encode(reply.response))
-                if reply.shutdownAfterwards {
-                    router.shutdown.trigger()
+            // An event stream runs beside the read loop, so a client that hangs up ends it at once.
+            try await withThrowingDiscardingTaskGroup { streams in
+                var greeted = false
+                var streaming = false
+                for try await frame in inbound {
+                    activity.touch()
+                    guard !streaming else { continue }
+                    let reply = await router.respond(to: frame, greeted: &greeted)
+                    try await outbound.write(try RPCCodec.encode(reply.response))
+                    if reply.shutdownAfterwards {
+                        router.shutdown.trigger()
+                    }
+                    if let plan = reply.stream {
+                        streaming = true
+                        streams.addTask { await EventStreamer.run(plan, outbound: outbound) }
+                    }
                 }
+                streams.cancelAll()
             }
         }
     }

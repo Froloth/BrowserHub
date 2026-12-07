@@ -139,7 +139,8 @@ extension BrowserTabs {
 
         nextTabNumber += 1
         let id = TabID(unchecked: nextTabNumber)
-        let page = BrowserPage(tabID: id, targetID: targetID, connection: connection, process: process)
+        let page = BrowserPage(
+            tabID: id, targetID: targetID, connection: connection, process: process, signals: signals)
         if !url.isEmpty {
             Task<Void, Never> { await page.noteTargetURL(url) }
         }

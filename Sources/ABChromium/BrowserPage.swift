@@ -34,6 +34,8 @@ public actor BrowserPage {
 
     let connection: CDPConnection
     let process: ChildProcess
+    /// Where console, network, and dialog signals of this tab go.
+    let signals: PageSignalRelay
     let clock = ContinuousClock()
 
     var refs = RefTable()
@@ -70,12 +72,21 @@ public actor BrowserPage {
     var nextInFlightID = 0
     /// CDP commands waiting on the renderer; a dialog that opens cancels them.
     var inFlightSends: [Int: Task<JSONValue, any Error>] = [:]
+    /// Network and console buffers, routes, and emulation overrides.
+    var telemetry = PageTelemetry()
 
-    public init(tabID: TabID, targetID: String, connection: CDPConnection, process: ChildProcess) {
+    public init(
+        tabID: TabID,
+        targetID: String,
+        connection: CDPConnection,
+        process: ChildProcess,
+        signals: PageSignalRelay = PageSignalRelay()
+    ) {
         self.tabID = tabID
         self.targetID = targetID
         self.connection = connection
         self.process = process
+        self.signals = signals
     }
 
     func noteTargetURL(_ url: String) {

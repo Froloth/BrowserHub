@@ -11,8 +11,10 @@ extension CommandCatalog {
             .pageClick, .pageFill, .pageType, .pagePress, .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack,
             .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept,
             .dialogDismiss, .cookieList, .cookieSet, .cookieDelete, .cookieClear, .storageList, .storageGet,
-            .storageSet, .storageDelete, .storageClear:
-            daemonDescriptor(for: method)
+            .storageSet, .storageDelete, .storageClear,
+            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            telemetryDescriptor(for: method)
         }
     }
 

@@ -26,6 +26,8 @@ public actor BrowserTabs {
     let clock = ContinuousClock()
     /// The downloads of the whole browser; `download list --tab` filters them by the tab's frames.
     let downloads: BrowserDownloads
+    /// Receives the console, network, and dialog signals of every tab.
+    nonisolated public let signals = PageSignalRelay()
 
     var initialized = false
     var eventTask: Task<Void, Never>?

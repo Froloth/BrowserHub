@@ -40,6 +40,11 @@ struct Root: AsyncParsableCommand {
             DownloadCommand.self,
             UploadCommand.self,
             PDFCommand.self,
+            NetworkCommand.self,
+            ConsoleCommand.self,
+            RouteCommand.self,
+            EmulateCommand.self,
+            EventsCommand.self,
             SessionCommand.self,
             DaemonCommand.self
         ]

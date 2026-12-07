@@ -10,6 +10,8 @@ import NIOPosix
 struct CommandOutput {
     var data: JSONValue
     var text: String
+    /// True when the command already wrote its output to stdout (NDJSON event lines), so nothing more is printed.
+    var streamed = false
 
     init(_ data: some Encodable, text: String) throws(ABError) {
         do {
@@ -18,6 +20,13 @@ struct CommandOutput {
             throw ABError(.internalError, "cannot encode the command result")
         }
         self.text = text
+    }
+
+    /// The output of a command that wrote stdout itself.
+    static func streamed(_ data: some Encodable) throws(ABError) -> Self {
+        var output = try Self(data, text: "")
+        output.streamed = true
+        return output
     }
 }
 
@@ -33,7 +42,9 @@ extension ABCommand {
     func runReturningExitCode() async -> ABCore.ExitCode {
         do {
             let output = try await execute(try CommandContext.make())
-            if options.json {
+            if output.streamed {
+                // Already on stdout.
+            } else if options.json {
                 printJSON(CLIEnvelope(command: Self.commandName, data: output.data))
             } else if output.text.hasSuffix("\n") {
                 print(output.text, terminator: "")

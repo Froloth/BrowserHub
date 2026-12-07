@@ -8,6 +8,8 @@ struct Router: Sendable {
     struct Reply {
         var response: RPCResponse
         var shutdownAfterwards = false
+        /// Set by `events.subscribe`: the connection streams these events after the response.
+        var stream: EventStreamPlan?
     }
 
     let configuration: DaemonConfiguration
@@ -36,6 +38,12 @@ struct Router: Sendable {
             throw ABError(.protocolMismatch, "the first request on a connection must be hello")
         }
         try CommandCatalog.validate(request.params, for: method)
+        let reply = try await route(method, request, greeted: &greeted)
+        await publishEvents(after: method, request: request, reply: reply)
+        return reply
+    }
+
+    private func route(_ method: RPCMethod, _ request: RPCRequest, greeted: inout Bool) async throws(ABError) -> Reply {
         switch method {
         case .hello:
             return try await hello(request, greeted: &greeted)
@@ -53,6 +61,9 @@ struct Router: Sendable {
             .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList, .downloadWait,
             .pageUpload, .pagePDF:
             return try await routeBrowserState(method, request)
+        case .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            return try await routeTelemetry(method, request)
         }
     }
 
