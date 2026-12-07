@@ -134,10 +134,6 @@ struct FuzzGenerator: RandomNumberGenerator {
                 continue
             }
             parsed += 1
-            // Known gap, found by this test: a substring query that is left starting with a quote, as in
-            // `text=\0"`, prints as `text="`, which reads as an unfinished exact form. Its text form is
-            // not checked here until the selector grammar refuses or escapes such a query.
-            if case .text(let selector) = target, !selector.exact, selector.query.hasPrefix("\"") { continue }
             // The canonical form names the same target, and is itself canonical.
             let again = try? ActionTarget(parsing: target.description)
             #expect(again == target, "\(text.debugDescription)")

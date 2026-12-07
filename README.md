@@ -6,9 +6,7 @@ person for logins, 2FA, and CAPTCHAs instead of trying to get past them.
 
 ## Status
 
-Phases 1–3 are done except the interactive TUI screens (M3.3). Phase 4 adds HAR export, Chromium
-tracing, redacted action recording and replay (M4.1), and the frozen v1 schema with release packaging
-(M4.3). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the milestone table.
+Phases 1–4 are complete, covering headless/headed Chromium driving over CDP, interactive TUI semantic and pixel takeover via standalone `TerminalUI`/`TerminalDriver`, MCP stdio bridge, HAR/trace export, redacted recording/replay, and canonical schema v1 freeze. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the milestone table.
 
 | Area | Commands |
 | --- | --- |
@@ -98,8 +96,8 @@ Takeover levels (see [ADR 0004](docs/adr/0004-terminal-first-human-takeover.md))
 
 | Level | How | State kept | State in this repository |
 | --- | --- | --- | --- |
-| 1 | Semantic control in the terminal (`tui`) | Everything | Screens not wired yet (M3.3); `tui` exits with an error |
-| 2 | Pixel view in the terminal with mouse forwarding | Everything | Planned (M4.0); `page.screencast` exists in the protocol |
+| 1 | Semantic control in the terminal (`tui`) | Everything | Available (`TerminalUI` semantic `@eN` tree, `SecureField` masked input, `PtyPair` Chrome E2E) |
+| 2 | Pixel view in the terminal with mouse forwarding | Everything | Available (`Page.startScreencast` -> `KittyImage` + `.onMouseEvent` click/scroll) |
 | 3 | `takeover --headed`: relaunch with a window | Cookies and tabs | Available |
 
 ```bash
@@ -178,7 +176,7 @@ swiftlint lint --strict --config .swiftlint.yml
 | Scripted CDP | `CDPConnection`, router | In-memory transport, no browser |
 | Real Chrome | Launch, snapshots, actions, frames, tabs, telemetry, gates | `ABFixtureServer` and headless Chrome |
 | CLI black box | Built binaries, daemon lifecycle, JSON envelope, exit codes, login, recording and replay, HAR, trace, schema | Private `AGENT_BROWSER_HOME`; `ab-fake-browser` and real Chrome |
-| TUI | Declarative views and layout | Headless test driver |
+| TUI | Declarative views, frame budgets, pixel takeover, and PTY I/O | Headless `TestRenderer`, frame budget profiler, `PtyPair` + real Chrome takeover E2E |
 
 Tests that need Chrome are skipped when no Chromium-family browser is installed.
 

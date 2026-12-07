@@ -123,7 +123,11 @@ enum SelectorGrammar {
             }
             return TextSelector(query: query, exact: true)
         }
-        return TextSelector(query: try nonEmpty(trimmed, target: target), exact: false)
+        let query = try nonEmpty(trimmed, target: target)
+        if let first = query.first, first == "\"" || first == "'" {
+            throw invalid("quote a query that starts with \(first)", target: target)
+        }
+        return TextSelector(query: query, exact: false)
     }
 
     static func roleSelector(_ payload: String, target: String) throws(ABError) -> RoleSelector {

@@ -607,17 +607,17 @@ the Linux branch of `ABSystem` is unverified until that CI exists.
 | M3.0 Declarative `ABTUI` core and layout | `TUIView`, `@TUIBuilder`, `SlotStore` (`SlotMask`), `VStack`/`HStack`/`ZStack`/`Grid`/`ViewThatFits`, relayout boundaries, grapheme width table and 4,096-entry LRU `TextShaper`, `CellBuffer`, `ANSIDiffEncoder` (`DECSET 2026`), `TUITestDriver`, and `PurityTests` gate | Done |
 | M3.1 Off-thread render pipeline, `List` stability, and raw terminal | `TUISessionActor`, `TUIRenderActor` (`withTaskGroup` shaping, latest-wins backpressure, zero idle timers), `ScrollView(anchor: .bottom)`, keyed `List` (`lazyMargin`, `lazyKeep`, LIS anchor), `exclusive` async actions, `ABSystem` raw `termios`/`TIOCGWINSZ`/`SIGWINCH`, seeded `ListStabilityTests`, and a `pty` smoke test | Done |
 | M3.2 Control lease, gate detection, and CLI takeover | `ControlLease` in `ABCore`, auth and CAPTCHA gate detection, `takeover`, `handback`, `wait --for human-done`, exit code 7, and redacted human input logging | Done |
-| M3.3 Interactive `agent-browser tui` screens and Level 1 takeover | Session and tab bar, URL bar, LIS-anchored `@eN` tree with focus and `SecureField` masked input, bottom-pinned action, console, and network panes over `events --watch` `Source` streams, command bar, and `pty` plus Chrome takeover tests | Next |
+| M3.3 Interactive `agent-browser tui` screens and Level 1 takeover | Session and tab bar, URL bar, semantic `@eN` tree with focus and `SecureField` masked input, bottom-pinned action, console, and network panes over `events.subscribe`, command bar, and `PtyPair` plus Chrome takeover tests | Done |
 | M3.4 `ABMCP` stdio bridge and external `connect` | One-to-one MCP tools generated from `CommandCatalog` (including `takeover` and `handback`), plus WebSocket `connect` to an externally started browser | Done |
 
 ### Phase 4 — completeness and hardening
 
 | Milestone | Content | State |
 | --- | --- | --- |
-| M4.0 Off-thread pixel view (Level 2 takeover) | `Page.startScreencast` background decode, downscale, and Kitty graphics chunking inside `TUIRenderActor` frame commits, with mouse forwarding | |
-| M4.1 HAR, trace export, and action recording and replay | Deterministic capture and replay while keeping password and secret values redacted | |
-| M4.2 Performance budgets, TUI frame profiler, and fuzzing | CLI latency gates, `TUITestDriver` per-update counters (evaluated nodes, shaped texts, dirty cells, zero idle wakeups), and wire/codec fuzzing | |
-| M4.3 Schema freeze, distribution, and engine protocol evaluation | JSON and MCP v1 schema freeze, release packaging with binary-name review, and `BrowserEngine` extraction review (`WebDriver BiDi`, then `WKWebView`) | |
+| M4.0 Off-thread pixel view (Level 2 takeover) | `Page.startScreencast` frame retention, PNG dimension parse, `KittyImage` rendering, and `.onMouseEvent` `mouseClick`/`mouseScroll` forwarding | Done |
+| M4.1 HAR, trace export, and action recording and replay | HAR 1.2 export, `Tracing.start/end` export, and redacted `record`/`replay` keeping password and secret values out of recordings | Done |
+| M4.2 Performance budgets, TUI frame profiler, and fuzzing | `scripts/measure-cli-latency.sh` CLI latency gates, `TestRenderer` frame-budget tests (zero idle wakeups, bounded dirty cells), and deterministic seeded fuzzing | Done |
+| M4.3 Schema freeze, distribution, and engine protocol evaluation | Canonical JSON + MCP v1 schema (`Tests/Fixtures/schema-v1.json`), `scripts/package-release.sh`, [ADR 0007](adr/0007-second-engine-evaluation.md), and [ADR 0008](adr/0008-distribution-and-binary-name.md) | Done |
 
 ### Verification layers
 
@@ -627,7 +627,7 @@ the Linux branch of `ABSystem` is unverified until that CI exists.
 | 2. Scripted CDP | `CDPConnection`; the request router without a browser | `ScriptedTransport`, no browser | Implemented |
 | 3. Real Chrome | Launch, multi-frame/shadow-root/OOPIF snapshot collection, action execution, navigation/history/wait, multi-tab and popup isolation, `text=`/`role=` across shadow roots and frames, viewport, budgets, text mode and diffs | `ABFixtureServer` and headless Chrome | Implemented |
 | 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor, all 13 page commands, `tab list/new/switch/close`, `--tab`, concurrent FIFO queue, login E2E | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` against both `ab-fake-browser` and real Chrome | Implemented |
-| 5. TUI | Declarative views, layout, list stability, off-thread frame coalescing, and raw terminal | Headless `TUITestDriver` (tree dumps, cell goldens, update counters, and seeded `ListStabilityTests` on an injected `Clock`) and a `pty` smoke test | Phase 3 |
+| 5. TUI | Declarative views, layout, list stability, off-thread frame coalescing, and raw terminal | Headless `TestRenderer` (6-state matrix at `120x40` and `80x24`, frame-budget assertions, Level 2 pixel mouse forwarding) and `PtyPair` (`TerminalDriver`) + real Chrome takeover E2E | Implemented |
 
 The fixture server listens on `127.0.0.1` with a system-chosen port. The same server answers for
 `localhost`, which Chrome treats as another site, so one server produces cross-site frames. Fixture pages
