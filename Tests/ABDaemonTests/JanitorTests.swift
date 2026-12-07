@@ -1,5 +1,12 @@
 import ABCore
 import ABSystem
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#elseif canImport(Musl)
+import Musl
+#endif
 import Foundation
 import Synchronization
 import Testing
@@ -72,6 +79,68 @@ import Testing
         let paths = try AppPaths.resolve(
             environment: ["FROLOTH_BROWSER_HOME": "/nonexistent/froloth-browser-tests"], userHome: "/nonexistent")
         await Janitor.sweep(paths: paths) { _ in Issue.record("nothing to report") }
+    }
+}
+
+@Suite struct ProcessSpawnerTests {
+    @Test func sessionChildDoesNotInheritOpenNonCloexecDescriptors() throws {
+        let pipe = try Descriptor.makePipe()
+        defer { Descriptor.closeQuietly(pipe.readEnd) }
+        #expect(fcntl(pipe.writeEnd, F_SETFD, 0) == 0)
+
+        let child = ChildProcess(
+            pid: try ProcessSpawner.spawn(
+                SpawnRequest(
+                    executable: "/bin/sleep", arguments: ["60"], environment: [:], detachment: .session
+                )
+            )
+        )
+        defer { child.signal(Signals.kill, group: true) }
+        Descriptor.closeQuietly(pipe.writeEnd)
+
+        #expect(child.exitStatus == nil)
+        #expect(Self.reachesEOF(pipe.readEnd, timeoutMs: 2000))
+    }
+
+    @Test func mappedDescriptorSurvivesAcrossGapsWhileUnmappedOnesClose() async throws {
+        let leaked = try Descriptor.makePipe()
+        defer { Descriptor.closeQuietly(leaked.readEnd) }
+        #expect(fcntl(leaked.writeEnd, F_SETFD, 0) == 0)
+        let mapped = try Descriptor.makePipe()
+        defer { Descriptor.closeQuietly(mapped.readEnd) }
+
+        let child = ChildProcess(
+            pid: try ProcessSpawner.spawn(
+                SpawnRequest(
+                    executable: "/bin/sleep",
+                    arguments: ["60"],
+                    environment: [:],
+                    descriptorMap: [DescriptorMapping(parent: mapped.writeEnd, child: 5)],
+                    detachment: .session
+                )
+            )
+        )
+        defer { child.signal(Signals.kill, group: true) }
+        Descriptor.closeQuietly(leaked.writeEnd)
+        Descriptor.closeQuietly(mapped.writeEnd)
+
+        #expect(Self.reachesEOF(leaked.readEnd, timeoutMs: 2000))
+        #expect(!Self.reachesEOF(mapped.readEnd, timeoutMs: 50))
+
+        child.signal(Signals.kill, group: true)
+        #expect(try await child.waitForExit() == .signaled(signal: Signals.kill))
+        #expect(Self.reachesEOF(mapped.readEnd, timeoutMs: 2000))
+    }
+
+    private static func reachesEOF(_ fd: CInt, timeoutMs: Int32) -> Bool {
+        var target = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+        var ready: CInt
+        repeat {
+            ready = poll(&target, 1, timeoutMs)
+        } while ready == -1 && errno == EINTR
+        guard ready > 0 else { return false }
+        var byte: UInt8 = 0
+        return read(fd, &byte, 1) == 0
     }
 }
 

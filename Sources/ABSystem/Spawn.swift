@@ -7,6 +7,7 @@ internal import Musl
 #else
 #error("unsupported platform")
 #endif
+internal import Foundation
 /// Maps a descriptor of this process onto a fixed descriptor number in the child.
 public struct DescriptorMapping: Sendable, Equatable {
     public var parent: CInt
@@ -58,6 +59,7 @@ private typealias SpawnAttributes = posix_spawnattr_t?
 #else
 private typealias SpawnFileActions = posix_spawn_file_actions_t
 private typealias SpawnAttributes = posix_spawnattr_t
+private typealias AddCloseFromFunction = @convention(c) (UnsafeMutablePointer<SpawnFileActions>, CInt) -> CInt
 #endif
 
 public enum ProcessSpawner {
@@ -136,7 +138,62 @@ public enum ProcessSpawner {
                 "posix_spawn_file_actions_adddup2"
             )
         }
+        #if !canImport(Darwin)
+        try closeUnmappedDescriptors(&actions, request: request)
+        #endif
     }
+
+    #if !canImport(Darwin)
+    /// Gives Linux and other POSIX systems the same contract as Darwin's `POSIX_SPAWN_CLOEXEC_DEFAULT`:
+    /// every inherited descriptor >= 3 that was not explicitly mapped into the child is closed.
+    private static func closeUnmappedDescriptors(
+        _ actions: inout SpawnFileActions,
+        request: SpawnRequest
+    ) throws(SystemError) {
+        let mappedChildren = Set(request.descriptorMap.map(\.child))
+        let firstClosed = (mappedChildren.max() ?? 2) + 1
+        for fd in 3..<firstClosed where !mappedChildren.contains(fd) {
+            try forceCloseSlot(&actions, fd: fd)
+        }
+        if try closeDescriptorsFrom(&actions, lowerBound: firstClosed) {
+            return
+        }
+        for fd in openInheritableDescriptors(from: firstClosed) {
+            try forceCloseSlot(&actions, fd: fd)
+        }
+    }
+
+    /// Overwrites `fd` with stdin (`/dev/null`) and closes it so an unopened or concurrently closed
+    /// descriptor slot never causes `posix_spawn` to fail with `EBADF`.
+    private static func forceCloseSlot(_ actions: inout SpawnFileActions, fd: CInt) throws(SystemError) {
+        try check(posix_spawn_file_actions_adddup2(&actions, 0, fd), "posix_spawn_file_actions_adddup2(close)")
+        try check(posix_spawn_file_actions_addclose(&actions, fd), "posix_spawn_file_actions_addclose")
+    }
+
+    private static func closeDescriptorsFrom(
+        _ actions: inout SpawnFileActions,
+        lowerBound: CInt
+    ) throws(SystemError) -> Bool {
+        guard let handle = dlopen(nil, RTLD_NOW) else { return false }
+        defer { _ = dlclose(handle) }
+        guard let symbol = dlsym(handle, "posix_spawn_file_actions_addclosefrom_np") else { return false }
+        let addCloseFrom = unsafeBitCast(symbol, to: AddCloseFromFunction.self)
+        try check(addCloseFrom(&actions, lowerBound), "posix_spawn_file_actions_addclosefrom_np")
+        return true
+    }
+
+    private static func openInheritableDescriptors(from lowerBound: CInt) -> [CInt] {
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: "/proc/self/fd") else {
+            return (lowerBound..<1024).filter(isInheritableDescriptor)
+        }
+        return entries.compactMap(CInt.init).filter { $0 >= lowerBound && isInheritableDescriptor($0) }.sorted()
+    }
+
+    private static func isInheritableDescriptor(_ fd: CInt) -> Bool {
+        let flags = fcntl(fd, F_GETFD)
+        return flags >= 0 && (flags & FD_CLOEXEC) == 0
+    }
+    #endif
 
     private static func configureAttributes(
         _ attributes: inout SpawnAttributes,
