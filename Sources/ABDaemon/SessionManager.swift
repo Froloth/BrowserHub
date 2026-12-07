@@ -235,7 +235,7 @@ public actor SessionManager {
     }
 
     /// Marks the session crashed when its browser exits while the session is still registered.
-    private func browserExited(_ id: SessionID, pid: Int32) {
+    func browserExited(_ id: SessionID, pid: Int32) {
         guard !relaunching.contains(id), var entry = sessions[id], entry.info.browser.pid == pid else { return }
         entry.info.state = .crashed
         sessions[id] = entry
@@ -243,7 +243,7 @@ public actor SessionManager {
 
     /// Shuts down the browser of a session that was already taken out of `sessions`. The session
     /// directory goes with it, except the journal of a session with a named profile; the profile stays.
-    private func retire(_ entry: Entry) async {
+    func retire(_ entry: Entry) async {
         let id = entry.info.id
         let directory = paths.sessionDirectory(id)
         eventHubs[id]?.post(SessionEvent(.sessionClosed, session: id))
@@ -268,7 +268,7 @@ public actor SessionManager {
 
 /// Rules for reusing a session and its profile.
 extension SessionManager {
-    private static func checkProfile(
+    static func checkProfile(
         requested: ProfileName?,
         current: ProfileName?,
         session: SessionID
@@ -281,7 +281,7 @@ extension SessionManager {
             details: ["session": .string(session.rawValue)])
     }
 
-    private static func checkPolicy(
+    static func checkPolicy(
         requested: PolicyEngine?,
         current: PolicyEngine,
         session: SessionID
@@ -293,7 +293,7 @@ extension SessionManager {
             details: ["session": .string(session.rawValue)])
     }
 
-    private static func checkMode(requested: Bool?, current: Bool, session: SessionID) throws(ABError) {
+    static func checkMode(requested: Bool?, current: Bool, session: SessionID) throws(ABError) {
         guard let requested, requested != current else { return }
         throw ABError(
             .invalidArguments, "session \(session) is running \(current ? "headless" : "headed")",
@@ -301,84 +301,8 @@ extension SessionManager {
             details: ["session": .string(session.rawValue)])
     }
 
-    private func holder(of profile: ProfileName, except id: SessionID) -> SessionID? {
+    func holder(of profile: ProfileName, except id: SessionID) -> SessionID? {
         let live = sessions.values.first { $0.info.profile == profile && $0.info.id != id }?.info.id
         return live ?? launching.first { $0.value.profile == profile && $0.key != id }?.key
-    }
-
-    /// Sends the browser's downloads into the session's downloads directory. On failure the browser is closed.
-    private func enableDownloads(of browser: ChromiumBrowser, session id: SessionID) async throws(ABError) {
-        let directory = paths.sessionDownloadsDirectory(id)
-        do {
-            try PrivateDirectory.ensure(directory)
-        } catch {
-            await browser.close(gracePeriod: .seconds(1))
-            throw ABError(.internalError, "cannot create the downloads directory: \(error)")
-        }
-        do throws(ABError) {
-            try await browser.tabs.enableDownloads(into: directory)
-        } catch {
-            await browser.close(gracePeriod: .seconds(1))
-            throw error
-        }
-    }
-}
-
-/// Starting a browser, for `launch` and `relaunch`.
-extension SessionManager {
-    /// Starts a browser for the session on its profile and watches it for an exit.
-    func startBrowser(_ id: SessionID, profile: ProfileName?, headless: Bool) async throws(ABError) -> ChromiumBrowser {
-        let executable = try BrowserLocator.locate(
-            explicitPath: nil, environment: environment, home: paths.home
-        ) { path in
-            FileManager.default.isExecutableFile(atPath: path)
-        }
-        let sessionDirectory = paths.sessionDirectory(id)
-        let userDataDirectory = profile.map { paths.profileDirectory($0) } ?? sessionDirectory + "/profile"
-        do {
-            try PrivateDirectory.ensure(sessionDirectory)
-            try PrivateDirectory.ensure(userDataDirectory)
-        } catch {
-            throw ABError(.internalError, "cannot create the session directories: \(error)")
-        }
-        let browser = try await ChromiumLauncher.launch(
-            ChromiumLaunchOptions(
-                executable: executable,
-                userDataDirectory: userDataDirectory,
-                headless: headless,
-                logPath: sessionDirectory + "/browser.log",
-                environment: environment
-            ),
-            group: group
-        )
-        try await enableDownloads(of: browser, session: id)
-        let pid = browser.process.pid
-        // Lets the next daemon find this browser if this daemon dies without closing it.
-        if let startToken = ProcessTable.startToken(of: pid) {
-            BrowserRecord(pid: pid, startToken: startToken, userDataDirectory: userDataDirectory)
-                .write(toSessionDirectory: sessionDirectory)
-        }
-        Task { [process = browser.process] in
-            guard (try? await process.waitForExit()) != nil else { return }
-            self.browserExited(id, pid: pid)
-        }
-        return browser
-    }
-
-    static func info(
-        _ id: SessionID, profile: ProfileName?, policy: PolicyEngine, browser: ChromiumBrowser
-    ) -> SessionInfo {
-        SessionInfo(
-            id: id,
-            state: .running,
-            profile: profile,
-            browser: BrowserInfo(
-                product: browser.version.product,
-                protocolVersion: browser.version.protocolVersion,
-                pid: browser.process.pid,
-                headless: browser.headless
-            ),
-            policy: policy.config.isPermissive ? nil : policy.config
-        )
     }
 }

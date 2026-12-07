@@ -34,7 +34,11 @@ let package = Package(
         // Boundary modules.
         .target(name: "ABSystem", swiftSettings: strict),
         .target(name: "ABTransport", dependencies: ["ABCore", nioCore, nioPosix], swiftSettings: strict),
-        .target(name: "ABCDP", dependencies: ["ABCore", "ABTransport", nioCore], swiftSettings: strict),
+        .target(
+            name: "ABCDP",
+            dependencies: ["ABCore", "ABTransport", nioCore, nioPosix, nioHTTP1],
+            swiftSettings: strict
+        ),
         .target(
             name: "ABChromium",
             dependencies: ["ABCore", "ABCDP", "ABSystem", "ABTransport", nioPosix],
@@ -50,11 +54,16 @@ let package = Package(
             dependencies: ["ABCore", "ABProtocol", "ABSystem", "ABTransport", nioCore, nioPosix],
             swiftSettings: strict
         ),
+        .target(
+            name: "ABMCP",
+            dependencies: ["ABCore", "ABProtocol", "ABClient", "ABSystem"],
+            swiftSettings: strict
+        ),
 
         .executableTarget(
             name: "agent-browser",
             dependencies: [
-                "ABChromium", "ABClient", "ABCore", "ABProtocol", "ABSystem", nioPosix,
+                "ABChromium", "ABClient", "ABCore", "ABMCP", "ABProtocol", "ABSystem", "ABTUI", nioPosix,
                 .product(name: "ArgumentParser", package: "swift-argument-parser")
             ],
             swiftSettings: strict
@@ -79,6 +88,11 @@ let package = Package(
             name: "ABDaemonTests", dependencies: ["ABCore", "ABProtocol", "ABDaemon", "ABSystem", nioPosix],
             swiftSettings: strict),
         .testTarget(
+            name: "ABMCPTests",
+            dependencies: ["ABCore", "ABProtocol", "ABClient", "ABDaemon", "ABMCP", "ABSystem", nioPosix],
+            swiftSettings: strict
+        ),
+        .testTarget(
             name: "ABChromiumTests",
             dependencies: ["ABCore", "ABCDP", "ABChromium", "ABSystem", "ABFixtureServer", nioPosix],
             swiftSettings: strict
@@ -87,7 +101,7 @@ let package = Package(
             name: "ABEndToEndTests",
             dependencies: [
                 "agent-browser", "agent-browserd", "ab-fake-browser", "ABCore", "ABProtocol",
-                "ABFixtureServer", nioPosix
+                "ABSystem", "ABFixtureServer", nioPosix
             ],
             swiftSettings: strict
         )
