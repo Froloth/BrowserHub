@@ -22,21 +22,33 @@ enum TestBrowser {
 
     /// Launches a headless browser on a throwaway profile, runs `body`, then closes and cleans up.
     static func with<T: Sendable>(_ body: (ChromiumBrowser) async throws -> T) async throws -> T {
-        let located = try #require(executable)
+        await ChromeLaunchLimiter.shared.acquire()
+        let located: BrowserExecutable
         let profile = FileManager.default.temporaryDirectory
             .appendingPathComponent("ab-test-\(UUID().uuidString.prefix(8))").path
-        defer { try? FileManager.default.removeItem(atPath: profile) }
-        let browser = try await ChromiumLauncher.launch(
-            ChromiumLaunchOptions(
-                executable: located, userDataDirectory: profile,
-                environment: ProcessInfo.processInfo.environment),
-            group: group)
+        let browser: ChromiumBrowser
+        do {
+            located = try #require(executable)
+            browser = try await ChromiumLauncher.launch(
+                ChromiumLaunchOptions(
+                    executable: located, userDataDirectory: profile,
+                    environment: ProcessInfo.processInfo.environment),
+                group: group)
+        } catch {
+            try? FileManager.default.removeItem(atPath: profile)
+            await ChromeLaunchLimiter.shared.release()
+            throw error
+        }
         do {
             let result = try await body(browser)
             await browser.close(gracePeriod: closeGracePeriod)
+            try? FileManager.default.removeItem(atPath: profile)
+            await ChromeLaunchLimiter.shared.release()
             return result
         } catch {
             await browser.close(gracePeriod: closeGracePeriod)
+            try? FileManager.default.removeItem(atPath: profile)
+            await ChromeLaunchLimiter.shared.release()
             throw error
         }
     }
