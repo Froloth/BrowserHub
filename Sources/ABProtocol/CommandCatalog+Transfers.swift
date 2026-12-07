@@ -14,7 +14,7 @@ extension CommandCatalog {
             .storageSet, .storageDelete, .storageClear,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
-            .sessionResume, .sessionRelaunch,
+            .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
             .controlHumanInput:
             telemetryDescriptor(for: method)

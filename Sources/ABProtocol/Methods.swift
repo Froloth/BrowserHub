@@ -10,6 +10,7 @@ public enum RPCMethod: String, Sendable, CaseIterable {
     case sessionClose = "session.close"
     case sessionResume = "session.resume"
     case sessionRelaunch = "session.relaunch"
+    case sessionConnect = "session.connect"
     case pageOpen = "page.open"
     case pageSnapshot = "page.snapshot"
     case pageClick = "page.click"

@@ -630,9 +630,9 @@ the Linux branch of `ABSystem` is unverified until that CI exists.
 | --- | --- | --- |
 | M3.0 Declarative `ABTUI` core and layout | `TUIView`, `@TUIBuilder`, `SlotStore` (`SlotMask`), `VStack`/`HStack`/`ZStack`/`Grid`/`ViewThatFits`, relayout boundaries, grapheme width table and 4,096-entry LRU `TextShaper`, `CellBuffer`, `ANSIDiffEncoder` (`DECSET 2026`), `TUITestDriver`, and `PurityTests` gate | Done |
 | M3.1 Off-thread render pipeline, `List` stability, and raw terminal | `TUISessionActor`, `TUIRenderActor` (`withTaskGroup` shaping, latest-wins backpressure, zero idle timers), `ScrollView(anchor: .bottom)`, keyed `List` (`lazyMargin`, `lazyKeep`, LIS anchor), `exclusive` async actions, `ABSystem` raw `termios`/`TIOCGWINSZ`/`SIGWINCH`, seeded `ListStabilityTests`, and a `pty` smoke test | Done |
-| M3.2 Control lease, gate detection, and CLI takeover | `ControlLease` in `ABCore`, auth and CAPTCHA gate detection, `takeover`, `handback`, `wait --for human-done`, exit code 7, and redacted human input logging | Next |
-| M3.3 Interactive `agent-browser tui` screens and Level 1 takeover | Session and tab bar, URL bar, LIS-anchored `@eN` tree with focus and `SecureField` masked input, bottom-pinned action, console, and network panes over `events --watch` `Source` streams, command bar, and `pty` plus Chrome takeover tests | |
-| M3.4 `ABMCP` stdio bridge and external `connect` | One-to-one MCP tools generated from `CommandCatalog` (including `takeover` and `handback`), plus WebSocket `connect` to an externally started browser | |
+| M3.2 Control lease, gate detection, and CLI takeover | `ControlLease` in `ABCore`, auth and CAPTCHA gate detection, `takeover`, `handback`, `wait --for human-done`, exit code 7, and redacted human input logging | Done |
+| M3.3 Interactive `agent-browser tui` screens and Level 1 takeover | Session and tab bar, URL bar, LIS-anchored `@eN` tree with focus and `SecureField` masked input, bottom-pinned action, console, and network panes over `events --watch` `Source` streams, command bar, and `pty` plus Chrome takeover tests | Next |
+| M3.4 `ABMCP` stdio bridge and external `connect` | One-to-one MCP tools generated from `CommandCatalog` (including `takeover` and `handback`), plus WebSocket `connect` to an externally started browser | Done |
 
 ### Phase 4 — completeness and hardening
 

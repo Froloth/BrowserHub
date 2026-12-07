@@ -16,7 +16,7 @@ extension CommandCatalog {
             .storageSet, .storageDelete, .storageClear, .downloadList, .downloadWait, .pageUpload, .pagePDF,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
-            .sessionResume, .sessionRelaunch:
+            .sessionResume, .sessionRelaunch, .sessionConnect:
             dialogDescriptor(for: method)
         }
     }

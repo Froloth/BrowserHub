@@ -10,6 +10,9 @@ extension Router {
     ]
 
     func routeSessionLifecycle(_ method: RPCMethod, _ request: RPCRequest) async throws(ABError) -> Reply {
+        if method == .sessionConnect {
+            return try reply(request, try await sessions.connect(try decode(SessionConnectParams.self, from: request)))
+        }
         let params = try decode(SessionModeParams.self, from: request)
         if method == .sessionResume {
             return try reply(request, try await sessions.resume(params.session, headless: params.headless))

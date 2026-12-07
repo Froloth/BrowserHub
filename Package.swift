@@ -85,7 +85,8 @@ let package = Package(
             name: "ABTUITests", dependencies: ["ABCore", "ABProtocol", "ABTUI", "ABSystem"],
             swiftSettings: strict),
         .testTarget(
-            name: "ABDaemonTests", dependencies: ["ABCore", "ABProtocol", "ABDaemon", "ABSystem", nioPosix],
+            name: "ABDaemonTests",
+            dependencies: ["ABCore", "ABCDP", "ABProtocol", "ABDaemon", "ABSystem", nioCore, nioPosix],
             swiftSettings: strict),
         .testTarget(
             name: "ABMCPTests",

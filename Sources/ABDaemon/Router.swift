@@ -55,7 +55,7 @@ struct Router: Sendable {
             return try await hello(request, greeted: &greeted)
         case .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose:
             return try await routeDaemon(method, request)
-        case .sessionResume, .sessionRelaunch:
+        case .sessionResume, .sessionRelaunch, .sessionConnect:
             return try await routeSessionLifecycle(method, request)
         case .pageOpen, .pageBack, .pageForward, .pageReload:
             return try await routePageNavigation(method, request)

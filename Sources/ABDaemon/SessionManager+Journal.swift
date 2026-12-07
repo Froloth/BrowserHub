@@ -8,7 +8,7 @@ extension SessionManager {
     /// Rewrites the journal of a running session with `tabs`. A failed write does not fail the command
     /// that caused it.
     func writeJournal(_ id: SessionID, tabs: [TabInfo]) {
-        guard let entry = sessions[id] else { return }
+        guard let entry = sessions[id], entry.browser.process != nil else { return }
         var journal = SessionJournal(
             session: id, headless: entry.info.browser.headless, profile: entry.info.profile,
             policy: entry.policy.config,

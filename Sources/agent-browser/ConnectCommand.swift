@@ -1,5 +1,3 @@
-// Compiled once `RPCMethod.sessionConnect` exists; see `SessionConnectParams` in ABProtocol.
-#if AB_CONNECT_RPC
 import ABClient
 import ABCore
 import ABProtocol
@@ -47,4 +45,3 @@ struct ConnectCommand: ABCommand {
         return try CommandOutput(result, text: "connected \(describe(result.session))")
     }
 }
-#endif
