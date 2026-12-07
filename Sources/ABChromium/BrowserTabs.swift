@@ -22,7 +22,8 @@ public actor BrowserTabs {
     }
 
     let connection: CDPConnection
-    let process: ChildProcess
+    /// Nil when the browser was started elsewhere and attached through `ExternalBrowserAttacher`.
+    let process: ChildProcess?
     let clock = ContinuousClock()
     /// The downloads of the whole browser; `download list --tab` filters them by the tab's frames.
     let downloads: BrowserDownloads
@@ -38,7 +39,7 @@ public actor BrowserTabs {
     var activationHistory: [TabID] = []
     var activeTabID: TabID?
 
-    public init(connection: CDPConnection, process: ChildProcess) {
+    public init(connection: CDPConnection, process: ChildProcess?) {
         self.connection = connection
         self.process = process
         self.downloads = BrowserDownloads(connection: connection)

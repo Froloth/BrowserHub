@@ -9,6 +9,12 @@ extension SessionManager {
     /// element refs do not, as the pages are new.
     public func relaunch(_ id: SessionID, headless: Bool?) async throws(ABError) -> SessionRestoreResult {
         let entry = try await runningEntry(id, autoOpen: false)
+        guard !entry.browser.isExternal else {
+            throw ABError(
+                .invalidArguments, "session \(id) is attached to a browser started elsewhere and cannot be relaunched",
+                hint: "restart that browser yourself, then attach to it again with `agent-browser connect`",
+                details: ["session": .string(id.rawValue)])
+        }
         let mode = headless ?? entry.info.browser.headless
         return try await entry.queue.enqueue { () async throws(ABError) -> SessionRestoreResult in
             try await self.replaceBrowser(id, headless: mode)

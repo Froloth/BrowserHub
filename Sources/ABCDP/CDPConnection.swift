@@ -88,6 +88,11 @@ public actor CDPConnection {
         return stream
     }
 
+    /// Returns once the connection has closed, or when the calling task is cancelled.
+    public func waitUntilClosed() async {
+        for await _ in events() {}
+    }
+
     /// Closes the transport and fails everything that is still pending.
     public func close() async {
         runTask?.cancel()

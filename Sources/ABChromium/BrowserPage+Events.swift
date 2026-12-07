@@ -38,7 +38,7 @@ extension BrowserPage {
             if let interruption = dialogInterruption() {
                 throw interruption
             }
-            if let status = process.exitStatus {
+            if let status = process?.exitStatus {
                 throw ABError(.browserCrashed, "the browser exited (\(status)) during \(what)")
             }
             guard clock.now < deadline else {

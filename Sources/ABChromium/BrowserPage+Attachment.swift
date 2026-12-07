@@ -9,7 +9,7 @@ extension BrowserPage {
 
     func ensureAttached() async throws(ABError) {
         if attached {
-            if let status = process.exitStatus {
+            if let status = process?.exitStatus {
                 throw ABError(
                     .browserCrashed,
                     "the browser exited (\(status))",

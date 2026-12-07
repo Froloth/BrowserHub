@@ -6,7 +6,7 @@ internal import ABSystem
 extension BrowserTabs {
     func ensureInitialized() async throws(ABError) {
         if initialized {
-            if let status = process.exitStatus {
+            if let status = process?.exitStatus {
                 throw ABError(
                     .browserCrashed,
                     "the browser exited (\(status))",

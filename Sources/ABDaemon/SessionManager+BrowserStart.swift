@@ -49,13 +49,15 @@ extension SessionManager {
             group: group
         )
         try await enableDownloads(of: browser, session: id)
-        let pid = browser.process.pid
+        // A launched browser always has its process; the guard only satisfies the type.
+        guard let process = browser.process else { return browser }
+        let pid = process.pid
         // Lets the next daemon find this browser if this daemon dies without closing it.
         if let startToken = ProcessTable.startToken(of: pid) {
             BrowserRecord(pid: pid, startToken: startToken, userDataDirectory: userDataDirectory)
                 .write(toSessionDirectory: sessionDirectory)
         }
-        Task { [process = browser.process] in
+        Task { [process] in
             guard (try? await process.waitForExit()) != nil else { return }
             self.browserExited(id, pid: pid)
         }
@@ -72,7 +74,8 @@ extension SessionManager {
             browser: BrowserInfo(
                 product: browser.version.product,
                 protocolVersion: browser.version.protocolVersion,
-                pid: browser.process.pid,
+                // A browser started elsewhere has no process of ours: 0 stands for "not known".
+                pid: browser.process?.pid ?? 0,
                 headless: browser.headless
             ),
             policy: policy.config.isPermissive ? nil : policy.config
