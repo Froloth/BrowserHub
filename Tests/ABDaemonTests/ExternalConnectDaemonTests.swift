@@ -236,8 +236,11 @@ final class FakeBrowserHandler: ChannelInboundHandler {
     private func discover(context: ChannelHandlerContext) {
         let url = owner?.browserURL ?? ""
         let body = #"{"Browser":"FakeChrome/1.0","webSocketDebuggerUrl":"\#(url)"}"#
-        write(Array("HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8), context: context)
-        context.close(promise: nil)
+        let bytes = Array("HTTP/1.1 200 OK\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)".utf8)
+        let channel = context.channel
+        let promise = context.eventLoop.makePromise(of: Void.self)
+        promise.futureResult.whenComplete { _ in channel.close(promise: nil) }
+        context.writeAndFlush(wrapOutboundOut(channel.allocator.buffer(bytes: bytes)), promise: promise)
     }
 
     private func reply(to payload: [UInt8], context: ChannelHandlerContext) {

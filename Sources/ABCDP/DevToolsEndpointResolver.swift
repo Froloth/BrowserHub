@@ -58,8 +58,7 @@ public enum DevToolsEndpointResolver {
                 head.headers.add(name: "Host", value: authority)
                 head.headers.add(name: "Accept", value: "application/json")
                 head.headers.add(name: "Connection", value: "close")
-                try await outbound.write(.head(head))
-                try await outbound.write(.end(nil))
+                try await outbound.write(contentsOf: [.head(head), .end(nil)])
                 return try await readResponse(inbound)
             }
             guard status == 200 else {

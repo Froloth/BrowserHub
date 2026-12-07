@@ -130,8 +130,7 @@ final class FakeDevToolsHandler: ChannelInboundHandler {
             let body = #"{"Browser":"FakeChrome/1.0","webSocketDebuggerUrl":"\#(url)"}"#
             let status = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
                 + "Content-Length: \(body.utf8.count)\r\n\r\n"
-            send(status + body, context: context)
-            context.close(promise: nil)
+            sendAndClose(status + body, context: context)
             return
         }
         upgrade(request, rest: rest, context: context)
@@ -140,8 +139,7 @@ final class FakeDevToolsHandler: ChannelInboundHandler {
     private func upgrade(_ request: String, rest: [UInt8], context: ChannelHandlerContext) {
         let keyLine = request.split(separator: "\r\n").first { $0.lowercased().hasPrefix("sec-websocket-key:") }
         guard !behavior.rejectUpgrade, let keyLine else {
-            send("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n", context: context)
-            context.close(promise: nil)
+            sendAndClose("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n", context: context)
             return
         }
         let key = keyLine.dropFirst("sec-websocket-key:".count).trimmingCharacters(in: " ")
@@ -208,6 +206,13 @@ final class FakeDevToolsHandler: ChannelInboundHandler {
 
     private func send(_ text: String, context: ChannelHandlerContext) {
         write(Array(text.utf8), context: context)
+    }
+
+    private func sendAndClose(_ text: String, context: ChannelHandlerContext) {
+        let channel = context.channel
+        let promise = context.eventLoop.makePromise(of: Void.self)
+        promise.futureResult.whenComplete { _ in channel.close(promise: nil) }
+        context.writeAndFlush(wrapOutboundOut(channel.allocator.buffer(bytes: Array(text.utf8))), promise: promise)
     }
 
     private func write(_ bytes: [UInt8], context: ChannelHandlerContext) {
