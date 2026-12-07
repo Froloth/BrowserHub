@@ -88,7 +88,8 @@ struct TabEndToEndTests {
         #expect(SnapshotRenderer.text(t2Snapshot).contains(#"- button "Popup clicked" @e1"#))
 
         // Keep t1 active while acting on t1.
-        #expect(try cli.run("fill", "@e1", "still-t1").status == 0)
+        let filled = try cli.run("fill", "@e1", "still-t1")
+        #expect(filled.status == 0, "stderr: \(filled.stderr)")
         #expect(try cli.run("get", "value", "@e1").stdout == "still-t1\n")
     }
 

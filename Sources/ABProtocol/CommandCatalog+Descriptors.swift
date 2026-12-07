@@ -15,7 +15,8 @@ extension CommandCatalog {
             .cookieDelete, .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear,
             .downloadList, .downloadWait, .pageUpload, .pagePDF,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
-            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
+            .sessionResume, .sessionRelaunch:
             sessionDescriptor(for: method)
         }
     }
@@ -25,6 +26,8 @@ extension CommandCatalog {
         case .sessionOpen: sessionOpenDescriptor
         case .sessionList: sessionListDescriptor
         case .sessionClose: sessionCloseDescriptor
+        case .sessionResume: sessionResumeDescriptor
+        case .sessionRelaunch: sessionRelaunchDescriptor
         case .hello, .daemonStatus, .daemonStop, .pageOpen, .pageSnapshot, .pageClick, .pageFill, .pageType, .pagePress,
             .pageWait, .pageEval, .pageScreenshot, .pageGet, .pageBack, .pageForward, .pageReload, .tabList, .tabNew,
             .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
@@ -48,7 +51,8 @@ extension CommandCatalog {
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
             .downloadWait, .pageUpload, .pagePDF,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
-            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
+            .sessionResume, .sessionRelaunch:
             pageActionDescriptor(for: method)
         }
     }
@@ -66,7 +70,8 @@ extension CommandCatalog {
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
             .downloadWait, .pageUpload, .pagePDF,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
-            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
+            .sessionResume, .sessionRelaunch:
             pageQueryDescriptor(for: method)
         }
     }
@@ -83,7 +88,8 @@ extension CommandCatalog {
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
             .downloadWait, .pageUpload, .pagePDF,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
-            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
+            .sessionResume, .sessionRelaunch:
             tabDescriptor(for: method)
         }
     }
@@ -100,7 +106,8 @@ extension CommandCatalog {
             .cookieDelete, .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear,
             .downloadList, .downloadWait, .pageUpload, .pagePDF,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
-            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
+            .sessionResume, .sessionRelaunch:
             dialogDescriptor(for: method)
         }
     }
@@ -135,7 +142,8 @@ extension CommandCatalog {
                 "denyDomains", .stringList, isRequired: false,
                 summary: "Hosts the session may never open; deny rules win over allow rules."),
             CommandParameter(
-                "allowEval", .boolean, isRequired: false, summary: "False blocks eval and wait --fn page scripts.")
+                "allowEval", .boolean, isRequired: false, summary: "False blocks eval and wait --fn page scripts."),
+            headlessParameter
         ])
     private static let sessionListDescriptor = CommandDescriptor(
         method: .sessionList, summary: "List live sessions.", isMutating: false, parameters: [])

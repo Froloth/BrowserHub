@@ -27,7 +27,8 @@ struct BrowserRecord: Codable, Equatable {
 ///
 /// A browser normally exits when its pipe to the daemon closes, but that can take many seconds, and a
 /// browser that hangs never does. Sessions do not outlive their daemon, so at daemon start every
-/// session directory is a leftover: its browser is killed if it still runs, then the directory goes.
+/// session directory is a leftover: its browser is killed if it still runs, then the directory goes. Only
+/// a journal (`state.json`) that names a profile stays, for `session resume`; see `JournalStore`.
 enum Janitor {
     static func sweep(paths: AppPaths, gracePeriod: Duration = .seconds(5), log: (String) -> Void) async {
         let manager = FileManager.default
@@ -40,7 +41,10 @@ enum Janitor {
                 let suffix = isGone ? "" : "; it is still there"
                 log("killed the leftover browser of session \(name), pid \(record.pid)\(suffix)")
             }
-            try? manager.removeItem(atPath: directory)
+            let journal = (try? SessionID(name)).flatMap { session in
+                JournalStore.read(atPath: directory + "/" + SessionJournal.fileName, session: session)
+            }
+            JournalStore.clearSessionDirectory(directory, keepingJournal: journal?.profile != nil)
         }
     }
 

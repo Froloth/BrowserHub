@@ -13,7 +13,8 @@ extension CommandCatalog {
             .dialogDismiss, .cookieList, .cookieSet, .cookieDelete, .cookieClear, .storageList, .storageGet,
             .storageSet, .storageDelete, .storageClear,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
-            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
+            .sessionResume, .sessionRelaunch:
             telemetryDescriptor(for: method)
         }
     }

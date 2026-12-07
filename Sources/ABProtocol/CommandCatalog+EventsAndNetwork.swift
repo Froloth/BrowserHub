@@ -16,7 +16,8 @@ extension CommandCatalog {
             .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept,
             .dialogDismiss, .cookieList, .cookieSet, .cookieDelete, .cookieClear, .storageList, .storageGet,
             .storageSet, .storageDelete, .storageClear, .downloadList, .downloadWait, .pageUpload, .pagePDF,
-            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
+            .sessionResume, .sessionRelaunch:
             emulationAndEventsDescriptor(for: method)
         }
     }
@@ -33,7 +34,8 @@ extension CommandCatalog {
             .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept,
             .dialogDismiss, .cookieList, .cookieSet, .cookieDelete, .cookieClear, .storageList, .storageGet,
             .storageSet, .storageDelete, .storageClear, .downloadList, .downloadWait, .pageUpload, .pagePDF,
-            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear:
+            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .sessionResume, .sessionRelaunch:
             daemonDescriptor(for: method)
         }
     }

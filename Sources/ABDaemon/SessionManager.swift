@@ -7,7 +7,7 @@ public import NIOPosix
 
 /// Owns every live session. One session owns one browser process and one profile directory.
 public actor SessionManager {
-    private struct Entry {
+    struct Entry {
         var info: SessionInfo
         var browser: ChromiumBrowser
         var queue: SessionCommandQueue
@@ -15,27 +15,30 @@ public actor SessionManager {
         var policy: PolicyEngine
     }
 
-    private struct Launch {
+    struct Launch {
         var task: Task<SessionInfo, any Error>
         var profile: ProfileName?
         var policy: PolicyEngine
+        var headless: Bool
     }
 
-    private struct Closing {
+    struct Closing {
         var task: Task<Void, Never>
         var profile: ProfileName?
     }
 
-    private let paths: AppPaths
-    private let environment: [String: String]
-    private let group: MultiThreadedEventLoopGroup
-    private let clock = ContinuousClock()
+    let paths: AppPaths
+    let environment: [String: String]
+    let group: MultiThreadedEventLoopGroup
+    let clock = ContinuousClock()
 
-    private var sessions: [SessionID: Entry] = [:]
+    var sessions: [SessionID: Entry] = [:]
     /// Launches in flight, so two concurrent opens of one session start one browser.
-    private var launching: [SessionID: Launch] = [:]
+    var launching: [SessionID: Launch] = [:]
     /// Sessions whose browser is shutting down. Their name and profile are not free until that ends.
-    private var closing: [SessionID: Closing] = [:]
+    var closing: [SessionID: Closing] = [:]
+    /// Sessions whose browser `relaunch` is replacing; the exit of the old browser is not a crash.
+    var relaunching: Set<SessionID> = []
     /// The event log of every session opened since the daemon started; see `SessionManager+Events`.
     var eventHubs: [SessionID: SessionEventHub] = [:]
 
@@ -58,11 +61,13 @@ public actor SessionManager {
     /// one session can use at a time.
     ///
     /// A policy other than the permissive one applies to a new session; reusing a session with a different
-    /// policy is an error.
+    /// policy is an error. So is reusing a session in the other browser mode (`headless`; nil means either
+    /// for a running session and headless for a new one).
     public func open(
         _ id: SessionID,
         profile: ProfileName? = nil,
-        policy: PolicyEngine? = nil
+        policy: PolicyEngine? = nil,
+        headless: Bool? = nil
     ) async throws(ABError) -> SessionOpenResult {
         // A browser that is shutting down still owns its session directory and its profile.
         while let pending = closing[id] ?? closing.values.first(where: { profile != nil && $0.profile == profile }) {
@@ -72,6 +77,7 @@ public actor SessionManager {
             try Self.checkProfile(requested: profile, current: entry.info.profile, session: id)
             try Self.checkPolicy(requested: policy, current: entry.policy, session: id)
             if entry.info.state == .running {
+                try Self.checkMode(requested: headless, current: entry.info.browser.headless, session: id)
                 sessions[id]?.lastUsed = clock.now
                 return SessionOpenResult(session: entry.info, created: false)
             }
@@ -80,6 +86,7 @@ public actor SessionManager {
             if let inFlight = launching[id] {
                 try Self.checkProfile(requested: profile, current: inFlight.profile, session: id)
                 try Self.checkPolicy(requested: policy, current: inFlight.policy, session: id)
+                try Self.checkMode(requested: headless, current: inFlight.headless, session: id)
                 return SessionOpenResult(session: try await inFlight.task.value, created: false)
             }
             let effectiveProfile = profile ?? sessions[id]?.info.profile
@@ -90,8 +97,11 @@ public actor SessionManager {
                     details: ["profile": .string(effectiveProfile.rawValue), "session": .string(holder.rawValue)])
             }
             let effectivePolicy = policy ?? sessions[id]?.policy ?? .permissive
-            let task = Task { try await self.launch(id, profile: effectiveProfile, policy: effectivePolicy) }
-            launching[id] = Launch(task: task, profile: effectiveProfile, policy: effectivePolicy)
+            let mode = headless ?? sessions[id]?.info.browser.headless ?? true
+            let task = Task {
+                try await self.launch(id, profile: effectiveProfile, policy: effectivePolicy, headless: mode)
+            }
+            launching[id] = Launch(task: task, profile: effectiveProfile, policy: effectivePolicy, headless: mode)
             defer { launching[id] = nil }
             return SessionOpenResult(session: try await task.value, created: true)
         } catch let error as ABError {
@@ -123,9 +133,11 @@ public actor SessionManager {
         }
         let commandClock = clock
         return try await entry.queue.enqueue { () async throws(ABError) -> T in
+            // A relaunch replaces the browser while later commands wait in the queue.
+            let browser = await self.sessions[id]?.browser ?? entry.browser
             do {
                 return try await withDeadline(timeout + .seconds(2), clock: commandClock, what: "page command") {
-                    try await body(entry.browser, directory)
+                    try await body(browser, directory)
                 }
             } catch let error as ABError {
                 throw error
@@ -137,7 +149,7 @@ public actor SessionManager {
 
     /// Waits for a closing or launching browser of the session, opens it when asked, and returns the
     /// session's entry once it is running.
-    private func runningEntry(_ id: SessionID, autoOpen: Bool) async throws(ABError) -> Entry {
+    func runningEntry(_ id: SessionID, autoOpen: Bool) async throws(ABError) -> Entry {
         while let pending = closing[id] {
             await pending.task.value
         }
@@ -207,70 +219,30 @@ public actor SessionManager {
     private func launch(
         _ id: SessionID,
         profile: ProfileName?,
-        policy: PolicyEngine
+        policy: PolicyEngine,
+        headless: Bool
     ) async throws(ABError) -> SessionInfo {
         if let crashed = sessions.removeValue(forKey: id) {
             await retire(crashed)
         }
-        let executable = try BrowserLocator.locate(explicitPath: nil, environment: environment) { path in
-            FileManager.default.isExecutableFile(atPath: path)
-        }
-        let sessionDirectory = paths.sessionDirectory(id)
-        let userDataDirectory = profile.map { paths.profileDirectory($0) } ?? sessionDirectory + "/profile"
-        do {
-            try PrivateDirectory.ensure(sessionDirectory)
-            try PrivateDirectory.ensure(userDataDirectory)
-        } catch {
-            throw ABError(.internalError, "cannot create the session directories: \(error)")
-        }
-        let browser = try await ChromiumLauncher.launch(
-            ChromiumLaunchOptions(
-                executable: executable,
-                userDataDirectory: userDataDirectory,
-                headless: true,
-                logPath: sessionDirectory + "/browser.log",
-                environment: environment
-            ),
-            group: group
-        )
-        try await enableDownloads(of: browser, session: id)
-        let pid = browser.process.pid
-        // Lets the next daemon find this browser if this daemon dies without closing it.
-        if let startToken = ProcessTable.startToken(of: pid) {
-            BrowserRecord(pid: pid, startToken: startToken, userDataDirectory: userDataDirectory)
-                .write(toSessionDirectory: sessionDirectory)
-        }
-        let info = SessionInfo(
-            id: id,
-            state: .running,
-            profile: profile,
-            browser: BrowserInfo(
-                product: browser.version.product,
-                protocolVersion: browser.version.protocolVersion,
-                pid: pid,
-                headless: browser.headless
-            ),
-            policy: policy.config.isPermissive ? nil : policy.config
-        )
+        let browser = try await startBrowser(id, profile: profile, headless: headless)
+        let info = Self.info(id, profile: profile, policy: policy, browser: browser)
         sessions[id] = Entry(
             info: info, browser: browser, queue: SessionCommandQueue(), lastUsed: clock.now, policy: policy)
-        Task { [process = browser.process] in
-            guard (try? await process.waitForExit()) != nil else { return }
-            self.browserExited(id, pid: pid)
-        }
         announce(.sessionOpened, session: id, browser: browser)
+        writeJournal(id, tabs: [])
         return info
     }
 
     /// Marks the session crashed when its browser exits while the session is still registered.
     private func browserExited(_ id: SessionID, pid: Int32) {
-        guard var entry = sessions[id], entry.info.browser.pid == pid else { return }
+        guard !relaunching.contains(id), var entry = sessions[id], entry.info.browser.pid == pid else { return }
         entry.info.state = .crashed
         sessions[id] = entry
     }
 
     /// Shuts down the browser of a session that was already taken out of `sessions`. The session
-    /// directory goes with it; a named profile stays.
+    /// directory goes with it, except the journal of a session with a named profile; the profile stays.
     private func retire(_ entry: Entry) async {
         let id = entry.info.id
         let directory = paths.sessionDirectory(id)
@@ -286,7 +258,7 @@ public actor SessionManager {
             }
             await entry.browser.close()
             await entry.queue.finish()
-            try? FileManager.default.removeItem(atPath: directory)
+            JournalStore.clearSessionDirectory(directory, keepingJournal: entry.info.profile != nil)
         }
         closing[id] = Closing(task: task, profile: entry.info.profile)
         await task.value
@@ -321,6 +293,14 @@ extension SessionManager {
             details: ["session": .string(session.rawValue)])
     }
 
+    private static func checkMode(requested: Bool?, current: Bool, session: SessionID) throws(ABError) {
+        guard let requested, requested != current else { return }
+        throw ABError(
+            .invalidArguments, "session \(session) is running \(current ? "headless" : "headed")",
+            hint: "run `agent-browser session relaunch --\(requested ? "headless" : "headed")` to switch modes",
+            details: ["session": .string(session.rawValue)])
+    }
+
     private func holder(of profile: ProfileName, except id: SessionID) -> SessionID? {
         let live = sessions.values.first { $0.info.profile == profile && $0.info.id != id }?.info.id
         return live ?? launching.first { $0.value.profile == profile && $0.key != id }?.key
@@ -341,5 +321,62 @@ extension SessionManager {
             await browser.close(gracePeriod: .seconds(1))
             throw error
         }
+    }
+}
+
+/// Starting a browser, for `launch` and `relaunch`.
+extension SessionManager {
+    /// Starts a browser for the session on its profile and watches it for an exit.
+    func startBrowser(_ id: SessionID, profile: ProfileName?, headless: Bool) async throws(ABError) -> ChromiumBrowser {
+        let executable = try BrowserLocator.locate(explicitPath: nil, environment: environment) { path in
+            FileManager.default.isExecutableFile(atPath: path)
+        }
+        let sessionDirectory = paths.sessionDirectory(id)
+        let userDataDirectory = profile.map { paths.profileDirectory($0) } ?? sessionDirectory + "/profile"
+        do {
+            try PrivateDirectory.ensure(sessionDirectory)
+            try PrivateDirectory.ensure(userDataDirectory)
+        } catch {
+            throw ABError(.internalError, "cannot create the session directories: \(error)")
+        }
+        let browser = try await ChromiumLauncher.launch(
+            ChromiumLaunchOptions(
+                executable: executable,
+                userDataDirectory: userDataDirectory,
+                headless: headless,
+                logPath: sessionDirectory + "/browser.log",
+                environment: environment
+            ),
+            group: group
+        )
+        try await enableDownloads(of: browser, session: id)
+        let pid = browser.process.pid
+        // Lets the next daemon find this browser if this daemon dies without closing it.
+        if let startToken = ProcessTable.startToken(of: pid) {
+            BrowserRecord(pid: pid, startToken: startToken, userDataDirectory: userDataDirectory)
+                .write(toSessionDirectory: sessionDirectory)
+        }
+        Task { [process = browser.process] in
+            guard (try? await process.waitForExit()) != nil else { return }
+            self.browserExited(id, pid: pid)
+        }
+        return browser
+    }
+
+    static func info(
+        _ id: SessionID, profile: ProfileName?, policy: PolicyEngine, browser: ChromiumBrowser
+    ) -> SessionInfo {
+        SessionInfo(
+            id: id,
+            state: .running,
+            profile: profile,
+            browser: BrowserInfo(
+                product: browser.version.product,
+                protocolVersion: browser.version.protocolVersion,
+                pid: browser.process.pid,
+                headless: browser.headless
+            ),
+            policy: policy.config.isPermissive ? nil : policy.config
+        )
     }
 }

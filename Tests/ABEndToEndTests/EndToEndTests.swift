@@ -194,7 +194,9 @@ struct SessionManagementTests {
 
         #expect(try cli.run("session", "close").status == 0)
         #expect(await CLI.waitUntilGone(pid: Int(opened.session.browser.pid), within: .seconds(10)) != nil)
-        #expect(!FileManager.default.fileExists(atPath: cli.home + "/sessions/default"))
+        // Only the journal stays, for `session resume`.
+        let left = try FileManager.default.contentsOfDirectory(atPath: cli.home + "/sessions/default")
+        #expect(left == ["state.json"])
         #expect(FileManager.default.fileExists(atPath: cli.home + "/profiles/work"))
 
         // A session without a profile keeps its profile inside the session directory.

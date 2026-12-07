@@ -8,6 +8,8 @@ public enum RPCMethod: String, Sendable, CaseIterable {
     case sessionOpen = "session.open"
     case sessionList = "session.list"
     case sessionClose = "session.close"
+    case sessionResume = "session.resume"
+    case sessionRelaunch = "session.relaunch"
     case pageOpen = "page.open"
     case pageSnapshot = "page.snapshot"
     case pageClick = "page.click"
@@ -134,10 +136,18 @@ public struct SessionOpenParams: Sendable, Equatable, Codable {
     public var denyDomains: [String]?
     /// False blocks `eval` and `wait --fn`. Nil allows them.
     public var allowEval: Bool?
+    /// False shows a browser window. Nil keeps the mode of a running session; a new session runs headless.
+    public var headless: Bool?
 
-    public init(session: SessionID, profile: ProfileName? = nil, policy: PolicyConfig = .permissive) {
+    public init(
+        session: SessionID,
+        profile: ProfileName? = nil,
+        policy: PolicyConfig = .permissive,
+        headless: Bool? = nil
+    ) {
         self.session = session
         self.profile = profile
+        self.headless = headless
         self.allowDomains = policy.allowDomains.isEmpty ? nil : policy.allowDomains
         self.denyDomains = policy.denyDomains.isEmpty ? nil : policy.denyDomains
         self.allowEval = policy.allowEval ? nil : false

@@ -55,7 +55,7 @@ struct SessionCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "session",
         abstract: "Manage browser sessions.",
-        subcommands: [Open.self, List.self, Close.self]
+        subcommands: [Open.self, List.self, Close.self, Resume.self, Relaunch.self]
     )
 
     struct Open: ABCommand {
@@ -81,13 +81,17 @@ struct SessionCommand: AsyncParsableCommand {
         @Flag(name: .long, help: "Block eval and wait --fn page scripts.")
         var noEval = false
 
+        @Flag(name: .long, help: "Show the browser window. Without it the browser runs headless.")
+        var headed = false
+
         func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
             let id = try options.sessionID(environment: context.environment)
             let profileName = try profile.map { name throws(ABError) in try ProfileName(name) }
             let flags = PolicyConfig(allowDomains: allowDomains, denyDomains: denyDomains, allowEval: !noEval)
             let policy = try PolicyConfig.fromEnvironment(context.environment).merging(flags)
             _ = try PolicyEngine(policy)
-            let params = SessionOpenParams(session: id, profile: profileName, policy: policy)
+            let params = SessionOpenParams(
+                session: id, profile: profileName, policy: policy, headless: headed ? false : nil)
             let result = try await context.daemon(autoStart: true) { connection throws(ABError) in
                 try await connection.call(.sessionOpen, params: params, as: SessionOpenResult.self)
             }
@@ -182,7 +186,7 @@ struct DaemonCommand: AsyncParsableCommand {
     }
 }
 
-private func describe(_ session: SessionInfo) -> String {
+func describe(_ session: SessionInfo) -> String {
     let mode = session.browser.headless ? "headless" : "headed"
     let profile = session.profile.map { " profile \($0)" } ?? ""
     let browser = session.browser

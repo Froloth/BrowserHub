@@ -12,7 +12,8 @@ extension CommandCatalog {
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
             .downloadWait, .pageUpload, .pagePDF,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
-            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
+            .sessionResume, .sessionRelaunch:
             storageDescriptor(for: method)
         }
     }
@@ -33,7 +34,8 @@ extension CommandCatalog {
             .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept,
             .dialogDismiss, .downloadList, .downloadWait, .pageUpload, .pagePDF,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
-            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
+            .sessionResume, .sessionRelaunch:
             transferDescriptor(for: method)
         }
     }

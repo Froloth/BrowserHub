@@ -40,6 +40,7 @@ struct Router: Sendable {
         try CommandCatalog.validate(request.params, for: method)
         let reply = try await route(method, request, greeted: &greeted)
         await publishEvents(after: method, request: request, reply: reply)
+        await recordJournal(after: method, request: request)
         return reply
     }
 
@@ -49,6 +50,8 @@ struct Router: Sendable {
             return try await hello(request, greeted: &greeted)
         case .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose:
             return try await routeDaemon(method, request)
+        case .sessionResume, .sessionRelaunch:
+            return try await routeSessionLifecycle(method, request)
         case .pageOpen, .pageBack, .pageForward, .pageReload:
             return try await routePageNavigation(method, request)
         case .pageClick, .pageFill, .pageType, .pagePress:
@@ -103,7 +106,9 @@ struct Router: Sendable {
             let params = try decode(SessionOpenParams.self, from: request)
             let requested = params.policy
             let policy = requested.isPermissive ? nil : try PolicyEngine(requested)
-            return try reply(request, try await sessions.open(params.session, profile: params.profile, policy: policy))
+            let result = try await sessions.open(
+                params.session, profile: params.profile, policy: policy, headless: params.headless)
+            return try reply(request, result)
         case .sessionList:
             return try reply(request, SessionListResult(sessions: await sessions.list()))
         default:
