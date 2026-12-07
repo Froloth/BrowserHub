@@ -95,15 +95,13 @@ struct FillCommand: ABCommand {
         let source = try SecretSource.select(
             argument: value, fromStandardInput: secretStdin, environmentName: secretEnv)
         let fillValue = try Self.read(source, environment: context.environment)
+        let isSecret = secretStdin || secretEnv != nil
+        let fillParams = PageFillParams(
+            session: session, tab: parsedTab, target: parsedTarget, value: fillValue,
+            secretEnv: secretEnv, secret: isSecret ? true : nil, expectedGeneration: validatedGen,
+            includeSnapshot: snapshot ? true : nil, timeoutMs: validatedTimeout)
         let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
-            try await connection.call(
-                .pageFill,
-                params: PageFillParams(
-                    session: session, tab: parsedTab, target: parsedTarget, value: fillValue,
-                    expectedGeneration: validatedGen, includeSnapshot: snapshot ? true : nil,
-                    timeoutMs: validatedTimeout),
-                as: ActionResult.self
-            )
+            try await connection.call(.pageFill, params: fillParams, as: ActionResult.self)
         }
         return try CommandOutput(result, text: CLIValidation.actionText("filled", result: result))
     }

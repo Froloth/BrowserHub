@@ -12,6 +12,8 @@ extension Router {
             return try await routeInterception(method, request)
         case .emulateViewport, .emulateUserAgent, .emulateReset:
             return try await routeEmulation(method, request)
+        case .networkHar, .traceStart, .traceStop, .recordStart, .recordStop, .recordStatus:
+            return try await routeDiagnostics(method, request)
         default:
             return try await routeEvents(method, request)
         }

@@ -19,7 +19,8 @@ extension CommandCatalog {
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
-            .controlHumanInput:
+            .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
+            .recordStatus:
             emulationAndEventsDescriptor(for: method)
         }
     }
@@ -39,8 +40,9 @@ extension CommandCatalog {
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
-            .controlHumanInput:
-            daemonDescriptor(for: method)
+            .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
+            .recordStatus:
+            phase4Descriptor(for: method)
         }
     }
 

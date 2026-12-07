@@ -18,7 +18,8 @@ extension CommandCatalog {
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
-            .controlHumanInput:
+            .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
+            .recordStatus:
             sessionDescriptor(for: method)
         }
     }
@@ -39,7 +40,8 @@ extension CommandCatalog {
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
-            .controlHumanInput:
+            .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
+            .recordStatus:
             pageNavigationDescriptor(for: method)
         }
     }
@@ -59,7 +61,8 @@ extension CommandCatalog {
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
-            .controlHumanInput:
+            .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
+            .recordStatus:
             pageActionDescriptor(for: method)
         }
     }
@@ -80,7 +83,8 @@ extension CommandCatalog {
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
-            .controlHumanInput:
+            .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
+            .recordStatus:
             pageQueryDescriptor(for: method)
         }
     }
@@ -100,7 +104,8 @@ extension CommandCatalog {
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
-            .controlHumanInput:
+            .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
+            .recordStatus:
             tabDescriptor(for: method)
         }
     }
@@ -120,7 +125,8 @@ extension CommandCatalog {
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
-            .controlHumanInput:
+            .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
+            .recordStatus:
             controlDescriptor(for: method)
         }
     }
@@ -225,6 +231,12 @@ extension CommandCatalog {
             tabParameter,
             targetParameter,
             CommandParameter("value", .string, summary: "Text value or option to fill."),
+            CommandParameter(
+                "secretEnv", .string, isRequired: false,
+                summary: "Environment variable name the secret came from, kept as a placeholder in recordings."),
+            CommandParameter(
+                "secret", .boolean, isRequired: false,
+                summary: "True when the value is secret and must stay redacted in recordings."),
             expectedGenerationParameter,
             includeSnapshotParameter,
             timeoutParameter
@@ -236,6 +248,9 @@ extension CommandCatalog {
             tabParameter,
             targetParameter,
             CommandParameter("text", .string, summary: "Text to type."),
+            CommandParameter(
+                "secret", .boolean, isRequired: false,
+                summary: "True when the typed text is secret and must stay redacted in recordings."),
             expectedGenerationParameter,
             includeSnapshotParameter,
             timeoutParameter

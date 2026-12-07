@@ -63,6 +63,13 @@ public enum RPCMethod: String, Sendable, CaseIterable {
     case controlHandback = "control.handback"
     case controlWaitHumanDone = "control.waitHumanDone"
     case controlHumanInput = "control.humanInput"
+    case pageScreencast = "page.screencast"
+    case networkHar = "network.har"
+    case traceStart = "trace.start"
+    case traceStop = "trace.stop"
+    case recordStart = "record.start"
+    case recordStop = "record.stop"
+    case recordStatus = "record.status"
 }
 
 public struct HelloParams: Sendable, Equatable, Codable {

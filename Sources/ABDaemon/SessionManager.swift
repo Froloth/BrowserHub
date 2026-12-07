@@ -43,6 +43,8 @@ public actor SessionManager {
     var eventHubs: [SessionID: SessionEventHub] = [:]
     /// The control lease of every session; see `SessionManager+Control`.
     nonisolated let control = SessionControlCoordinator()
+    /// Recording and trace state of every session; see `SessionManager+Diagnostics`.
+    nonisolated let diagnostics = SessionDiagnosticsCoordinator()
 
     public init(paths: AppPaths, environment: [String: String], group: MultiThreadedEventLoopGroup) {
         self.paths = paths

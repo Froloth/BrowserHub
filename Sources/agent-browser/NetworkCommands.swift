@@ -7,7 +7,7 @@ struct NetworkCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "network",
         abstract: "Inspect the network requests of a tab. Credential headers stay redacted unless asked for.",
-        subcommands: [List.self, Clear.self]
+        subcommands: [List.self, Clear.self, Har.self]
     )
 
     struct List: ABCommand {

@@ -1,4 +1,5 @@
 // swift-tools-version: 6.2
+import Foundation
 import PackageDescription
 
 let strict: [SwiftSetting] = [
@@ -11,6 +12,29 @@ let strict: [SwiftSetting] = [
 let nioCore: Target.Dependency = .product(name: "NIOCore", package: "swift-nio")
 let nioPosix: Target.Dependency = .product(name: "NIOPosix", package: "swift-nio")
 let nioHTTP1: Target.Dependency = .product(name: "NIOHTTP1", package: "swift-nio")
+let terminalUILib: Target.Dependency = .product(name: "TerminalUI", package: "TerminalUI")
+let terminalDriverLib: Target.Dependency = .product(name: "TerminalDriver", package: "TerminalUI")
+
+let terminalUIDependency: Package.Dependency = {
+    if let overridePath = Context.environment["TERMINAL_UI_PATH"], !overridePath.isEmpty {
+        return .package(path: overridePath)
+    }
+    if let gitURL = Context.environment["TERMINAL_UI_GIT_URL"], !gitURL.isEmpty {
+        return .package(url: gitURL, branch: "main")
+    }
+    let sibling = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent()
+        .deletingLastPathComponent()
+        .appendingPathComponent("TerminalUI")
+    if FileManager.default.fileExists(atPath: sibling.appendingPathComponent("Package.swift").path) {
+        return .package(path: sibling.path)
+    }
+    let localToolsPath = "/Volumes/eyedisk/develop/tools/TerminalUI"
+    if FileManager.default.fileExists(atPath: localToolsPath + "/Package.swift") {
+        return .package(path: localToolsPath)
+    }
+    return .package(path: "../TerminalUI")
+}()
 
 let package = Package(
     name: "agent-browser",
@@ -21,15 +45,16 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.3"),
-        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2")
+        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
+        terminalUIDependency
     ],
     targets: [
         // Pure value types. No I/O, no NIO, no platform libc.
         .target(name: "ABCore", swiftSettings: strict),
         .target(name: "ABProtocol", dependencies: ["ABCore"], swiftSettings: strict),
 
-        // Pure views, layout and cell encoding plus the two TUI actors. No I/O, no NIO, no platform libc.
-        .target(name: "ABTUI", dependencies: ["ABCore", "ABProtocol"], swiftSettings: strict),
+        // Pure browser TUI domain views built on TerminalUI. No I/O, no NIO, no platform libc.
+        .target(name: "ABTUI", dependencies: ["ABCore", "ABProtocol", terminalUILib], swiftSettings: strict),
 
         // Boundary modules.
         .target(name: "ABSystem", swiftSettings: strict),
@@ -64,6 +89,7 @@ let package = Package(
             name: "agent-browser",
             dependencies: [
                 "ABChromium", "ABClient", "ABCore", "ABMCP", "ABProtocol", "ABSystem", "ABTUI", nioPosix,
+                terminalUILib, terminalDriverLib,
                 .product(name: "ArgumentParser", package: "swift-argument-parser")
             ],
             swiftSettings: strict
@@ -82,7 +108,7 @@ let package = Package(
         .testTarget(name: "ABProtocolTests", dependencies: ["ABCore", "ABProtocol"], swiftSettings: strict),
         .testTarget(name: "ABCDPTests", dependencies: ["ABCore", "ABCDP"], swiftSettings: strict),
         .testTarget(
-            name: "ABTUITests", dependencies: ["ABCore", "ABProtocol", "ABTUI", "ABSystem"],
+            name: "ABTUITests", dependencies: ["ABCore", "ABProtocol", "ABTUI", terminalUILib],
             swiftSettings: strict),
         .testTarget(
             name: "ABDaemonTests",
@@ -102,7 +128,7 @@ let package = Package(
             name: "ABEndToEndTests",
             dependencies: [
                 "agent-browser", "agent-browserd", "ab-fake-browser", "ABCore", "ABProtocol",
-                "ABSystem", "ABFixtureServer", nioPosix
+                "ABSystem", "ABTUI", "ABFixtureServer", nioPosix, terminalUILib, terminalDriverLib
             ],
             swiftSettings: strict
         )

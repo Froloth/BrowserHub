@@ -96,6 +96,8 @@ public struct PageFillParams: Sendable, Equatable, Codable {
     public var target: ActionTarget
     /// The value to fill. Redacted so it never reaches a log or an error message.
     public var value: Redacted<String>
+    public var secretEnv: String?
+    public var secret: Bool?
     public var expectedGeneration: Int?
     public var includeSnapshot: Bool?
     public var timeoutMs: Int?
@@ -105,6 +107,8 @@ public struct PageFillParams: Sendable, Equatable, Codable {
         tab: TabID? = nil,
         target: ActionTarget,
         value: Redacted<String>,
+        secretEnv: String? = nil,
+        secret: Bool? = nil,
         expectedGeneration: Int? = nil,
         includeSnapshot: Bool? = nil,
         timeoutMs: Int? = nil
@@ -113,6 +117,8 @@ public struct PageFillParams: Sendable, Equatable, Codable {
         self.tab = tab
         self.target = target
         self.value = value
+        self.secretEnv = secretEnv
+        self.secret = secret
         self.expectedGeneration = expectedGeneration
         self.includeSnapshot = includeSnapshot
         self.timeoutMs = timeoutMs
@@ -124,6 +130,7 @@ public struct PageTypeParams: Sendable, Equatable, Codable {
     public var tab: TabID?
     public var target: ActionTarget
     public var text: String
+    public var secret: Bool?
     public var expectedGeneration: Int?
     public var includeSnapshot: Bool?
     public var timeoutMs: Int?
@@ -133,6 +140,7 @@ public struct PageTypeParams: Sendable, Equatable, Codable {
         tab: TabID? = nil,
         target: ActionTarget,
         text: String,
+        secret: Bool? = nil,
         expectedGeneration: Int? = nil,
         includeSnapshot: Bool? = nil,
         timeoutMs: Int? = nil
@@ -141,6 +149,7 @@ public struct PageTypeParams: Sendable, Equatable, Codable {
         self.tab = tab
         self.target = target
         self.text = text
+        self.secret = secret
         self.expectedGeneration = expectedGeneration
         self.includeSnapshot = includeSnapshot
         self.timeoutMs = timeoutMs

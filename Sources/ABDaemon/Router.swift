@@ -44,6 +44,7 @@ struct Router: Sendable {
         let admitted = try await admit(method, request)
         let reply = try await admitted.route(method, request, greeted: &greeted)
         await publishEvents(after: method, request: request, reply: reply)
+        await recordStep(after: method, request: request, reply: reply)
         await recordJournal(after: method, request: request)
         try await pauseAtGate(after: method, request: request, reply: reply)
         return reply
@@ -70,10 +71,11 @@ struct Router: Sendable {
             .pageUpload, .pagePDF:
             return try await routeBrowserState(method, request)
         case .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
-            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
+            .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
+            .networkHar, .traceStart, .traceStop, .recordStart, .recordStop, .recordStatus:
             return try await routeTelemetry(method, request)
         case .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
-            .controlHumanInput:
+            .controlHumanInput, .pageScreencast:
             return try await routeControl(method, request)
         }
     }

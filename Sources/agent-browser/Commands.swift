@@ -48,8 +48,13 @@ struct Root: AsyncParsableCommand {
             RequestHumanCommand.self,
             TakeoverCommand.self,
             HandbackCommand.self,
+            TUICommand.self,
             SessionCommand.self,
             ConnectCommand.self,
+            TraceCommand.self,
+            RecordCommand.self,
+            ReplayCommand.self,
+            SchemaCommand.self,
             MCPCommand.self,
             DaemonCommand.self,
             InstallCommand.self

@@ -7,14 +7,14 @@ import Testing
     private static let allowedImports: [String: Set<String>] = [
         "ABCore": ["Foundation", "ABCore"],
         "ABProtocol": ["Foundation", "ABCore"],
-        "ABTUI": ["Foundation", "ABCore", "ABProtocol"]
+        "ABTUI": ["Foundation", "Observation", "Synchronization", "ABCore", "ABProtocol", "TerminalUI"]
     ]
     private static let forbiddenSymbols = [
         "FileManager", "FileHandle", "Process(", "ProcessInfo", "URLSession", "DispatchQueue", "DispatchSource",
         "Thread.", "NIO"
     ]
-    /// `ABTUI` also stays off the platform libc, the UI frameworks, the main actor and raw memory:
-    /// terminal I/O belongs to `ABSystem`, and the render pipeline runs on its own actors.
+    /// `ABTUI` also stays off the platform libc, Apple UI frameworks, the main actor and raw memory:
+    /// terminal I/O belongs to `TerminalDriver`, and the render pipeline runs inside `TerminalUI`.
     private static let extraForbiddenSymbols: [String: [String]] = [
         "ABTUI": ["Darwin", "Glibc", "Musl", "AppKit", "SwiftUI", "MainActor", "Unsafe", "withUnsafe"]
     ]

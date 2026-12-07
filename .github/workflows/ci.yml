@@ -14,7 +14,7 @@ concurrency:
 
 env:
   # Every layer that needs no real browser. The installer tests use a local HTTP server, `zip`, `unzip` and `curl`.
-  FAST_TESTS: 'ABCoreTests|ABProtocolTests|ABCDPTests|ABTUITests|ABDaemonTests|BrowserLocatorTests|BrowserInstallerTests'
+  FAST_TESTS: 'ABCoreTests|ABProtocolTests|ABCDPTests|ABTUITests|ABDaemonTests|ABMCPTests|BrowserLocatorTests|BrowserInstallerTests'
 
 jobs:
   # Strict build (warnings are errors in Package.swift) and the browser-free test layers on both platforms.
@@ -24,6 +24,11 @@ jobs:
     container: swift:6.2
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve TerminalUI sibling dependency
+        run: |
+          if [ ! -f ../TerminalUI/Package.swift ] && [ -n "${TERMINAL_UI_GIT_URL:-}" ]; then
+            git clone --depth 1 "$TERMINAL_UI_GIT_URL" ../TerminalUI
+          fi
       - name: Install installer test tools
         run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip zip
       - name: Build everything, tests included (warnings are errors)
@@ -36,6 +41,11 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve TerminalUI sibling dependency
+        run: |
+          if [ ! -f ../TerminalUI/Package.swift ] && [ -n "${TERMINAL_UI_GIT_URL:-}" ]; then
+            git clone --depth 1 "$TERMINAL_UI_GIT_URL" ../TerminalUI
+          fi
       - uses: swift-actions/setup-swift@v2
         with:
           swift-version: '6.2'
@@ -58,6 +68,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve TerminalUI sibling dependency
+        run: |
+          if [ ! -f ../TerminalUI/Package.swift ] && [ -n "${TERMINAL_UI_GIT_URL:-}" ]; then
+            git clone --depth 1 "$TERMINAL_UI_GIT_URL" ../TerminalUI
+          fi
       - uses: swift-actions/setup-swift@v2
         with:
           swift-version: '6.2'

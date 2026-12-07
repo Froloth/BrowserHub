@@ -422,66 +422,39 @@ Swift SDK and the protocol revision to pin are evaluated when Phase 3 starts (no
   `Authorization` headers.
 - CAPTCHA and authentication gates are detected and the agent is paused (exit code 7). No feature solves them.
 
-## 4. Terminal UI and human takeover (planned, Phase 3)
+## 4. Terminal UI and human takeover (Phase 3 and Phase 4)
 
-`agent-browser tui` is a daemon client over the Unix domain socket, not part of the daemon ([ADR 0006](adr/0006-loom-inspired-async-declarative-tui.md)). Several TUIs may watch one session concurrently. No third-party TUI library or `@MainActor` code is used.
+`agent-browser tui` is a daemon client over the Unix domain socket, not part of the daemon ([ADR 0006](adr/0006-loom-inspired-async-declarative-tui.md)). Several TUIs may watch one session concurrently. No third-party TUI library or `@MainActor` code is used. Instead, the generic declarative framework (`TerminalUI`) and POSIX/PTY driver (`TerminalDriver`) live in the sibling `TerminalUI` Swift package, while `ABTUI` holds the browser domain views on top of `TerminalUI`.
 
 ```
-Input Reader (ABSystem)       raw termios, SIGWINCH (never blocks on layout or RPC)
+Input Reader (TerminalDriver) raw termios, SIGWINCH, SGR mouse (never blocks on layout or RPC)
         │
         ▼
-TUISessionActor (ABTUI)       SlotStore (SlotMask), events --watch Sources, Action closures
+SceneHostActor (TerminalUI)   GraphStore, Observation @Bindable stores, events --watch tasks
         │                     drops equal writes; coalesces bursts; zero timers at rest
-        │  latest generation snapshot
+        │  O(1) CoW snapshot handoff
         ▼
-TUIRenderActor + TaskGroup    selective reconcile -> withTaskGroup TextShaper (4,096-entry LRU)
-        │                     -> LayoutEngine (relayout boundaries, LIS List anchor)
-        │                     -> CellBuffer -> ANSIDiffEncoder (+ Phase 4 Kitty chunks)
+RenderPipelineActor + TaskGroup  selective body eval -> withTaskGroup TextShaper (4,096-entry LRU)
+        │                        -> Layout / LIS List anchor -> CellBuffer -> ANSIDiffEncoder (+ Kitty chunks)
         │  atomic frame (one commit per pass; skips superseded generations)
         ▼
-Output Writer (ABSystem)      CSI ? 2026 h ... ANSI runs ... CSI ? 2026 l
+Output Writer (TerminalDriver) CSI ? 2026 h ... ANSI runs ... CSI ? 2026 l
 ```
 
-### Declarative views, slots, and async actions
+### Declarative views, observation stores, and async actions
 
-Screens are written as pure `TUIView` structs built with `@TUIBuilder`, modeled on `TelegramMessenger/Loom` while staying in typed Swift 6 instead of compiling a custom `.loom` script language.
+Screens in `ABTUI` are written as pure SwiftUI-style `View` structs built with `@ViewBuilder` from `TerminalUI`, using `@State`, `@Binding`, `@Bindable` with `ObservableStore`, `@Environment`, `@FocusState`, `.task(id:)`, and `.onKeyPress` / `.onMouseEvent` instead of a custom DSL.
 
-```swift
-struct SessionView: TUIView {
-    @Slot var filter = ""
-    @Slot var busy = false
-    @Source var nodes: [SnapshotRow] = []
-
-    var body: some TUIView {
-        VStack(spacing: 0) {
-            HStack(spacing: 1) {
-                TextField("Filter", text: $filter).grow()
-                Button("Take over", exclusive: true) {
-                    busy = true
-                    defer { busy = false }
-                    try await client.takeover(reason: .humanRequested)
-                }.disabled(busy)
-            }
-            List(nodes, id: \.stableKey) { row in
-                SnapshotRowView(row: row)
-            }
-            ScrollView(anchor: .bottom) { ActionLogList() }
-        }
-    }
-}
-```
-
-- **Slot dependency bitsets.** Every view expression and subtree records the slots it reads into a 64-bit word bitset (`SlotMask`). A slot write compares old and new values, drops identical updates, and re-evaluates only subtrees whose `SlotMask` intersects the dirty mask.
-- **Shared constant prefixes.** Leading constant modifiers on repeated rows evaluate once into a shared `Style` struct before dynamic bindings are applied.
-- **Live event sources.** `Source` slots bind directly to `events --watch` streams from the daemon with zero background polling timers when a screen is idle.
-- **Async actions without blocking input.** `await` is allowed only inside `Action` closures (`Button`, `.onTap`, key handlers). `exclusive: true` ignores duplicate invocations while suspended, and timeouts or screen teardown cancel pending calls cleanly.
+- **Graph invalidation and observation.** `GraphStore` tracks dirty view nodes via `Synchronization.Mutex` slots and `Observation.ObservationRegistrar` tracks fine-grained mutations on `ObservableStore` models, re-evaluating only affected subtrees while `ObservableStore` never performs I/O.
+- **Live event sources.** Views bind to `events.subscribe` streams via `.task` with zero background polling timers at rest.
+- **Async actions without blocking input.** Network/RPC actions run inside `.task` or action closures driven by `TUICommand` through `ABClient`; teardown cancels pending work cleanly.
 
 ### Off-thread layout, text shaping, and list stability
 
-- **Incremental layout.** `LayoutEngine` proposes integer `(col, row)` sizes across `VStack`, `HStack` (`priority(n)` shrinking in `O(n log n)`), `ZStack`, `Grid`, `ViewThatFits`, `.padding()`, `.frame()`, `.grow()`, and `.geometry($rect)`. A changed child re-measures under its previous proposal first and skips sibling placement when its dimensions match.
-- **Grapheme-aware text shaping.** Display widths of Korean Hangul syllables, CJK wide glyphs, and ZWJ emoji live in a pure `TextShaper` cluster table pinned by golden tests. Multi-row updates and prefetched rows shape concurrently inside `withTaskGroup`, reusing a bounded 4,096-entry LRU cache where a box wrapped at width `W` serves every width down to its used column count.
-- **Lazy lists and LIS viewport anchoring.** `List` realizes rows inside `lazyMargin` (1.5 viewports), releases beyond `lazyKeep` (4 viewports), and reconciles changes via a two-ended `O(edit)` keyed diff. `ScrollView(anchor: .bottom)` keeps streaming action, console, and network logs pinned until a user scrolls upward and re-pins when returning to the bottom. When accessibility rows insert, remove, or resize above the viewport, `LayoutEngine` anchors the topmost surviving visible row on a Longest Increasing Subsequence (LIS) of keys and adjusts `scrollOffset` in the same layout pass so reading position never jumps.
-- **Latest-wins frame commits.** `Output Writer` acknowledges each `DECSET 2026` synchronized write back to `TUIRenderActor`. While terminal I/O is in flight, incoming `SlotStore` mutations advance a generation counter and coalesce into a single render pass for the newest generation.
+- **Incremental layout.** `TerminalUI` proposes integer `(col, row)` sizes across `VStack`, `HStack`, `ZStack`, `Grid`, `ViewThatFits`, `Layout`, `.padding()`, `.frame()`, and `PreferenceKey` geometry propagation.
+- **Grapheme-aware text shaping.** Display widths of Korean Hangul syllables, CJK wide glyphs, and ZWJ emoji live in `TerminalUI`'s `TextShaper` cluster cache, shaping rows concurrently inside `withTaskGroup`.
+- **Lazy lists and LIS viewport anchoring.** `List` realizes visible rows with keyed diffs and LIS anchoring inside `ScrollView(anchor: .bottom)` so streaming logs and semantic `@eN` trees keep reading stability without jumping.
+- **Latest-wins frame commits.** `TerminalDriver`'s `LiveTerminalDriver` acknowledges `DECSET 2026` synchronized frames back to `RenderPipelineActor`, coalescing intermediate state mutations into one commit.
 
 ```
 ┌ ● default   [t1 Sign in] [t2 Docs]                    headless · AGENT ┐
@@ -523,8 +496,8 @@ the same flow.
 
 ```
 agent-browser (exe) ──▶ ABClient ──▶ ABProtocol ──▶ ABCore
-        ├──▶ ArgumentParser, ABSystem, ABTransport, ABChromium (install)
-        └──▶ ABTUI (Phase 3), ABMCP (Phase 3) ──▶ ABProtocol, ABCore
+        ├──▶ ArgumentParser, ABSystem, ABTransport, ABChromium (install), TerminalDriver
+        └──▶ ABTUI (──▶ TerminalUI), ABMCP ──▶ ABProtocol, ABCore
 agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ──▶ ABTransport ──▶ NIO
                              └──▶ ABProtocol, ABSystem, ABTransport
 ```
@@ -533,7 +506,7 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 | --- | --- | --- |
 | `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `ProfileName`, `TabID`, `TabInfo`, `AppPaths`, `withDeadline`, `PageURL`, `ActionTarget`, `KeyPress`, `ActionPlanner`, `WaitSpec`, `PageProperty`, `Ref`, `RefTable`, raw accessibility input types, `SnapshotNormalizer`, `SnapshotRenderer`. Later: policy engine, control lease. |
 | `ABProtocol` | Pure | JSON-RPC messages and codec, method DTOs, `CLIEnvelope`, protocol version, `CommandCatalog`. |
-| `ABSystem` | Boundary | The only target that imports the platform libc: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity, process start times, raw `termios`, `TIOCGWINSZ`, `SIGWINCH`. |
+| `ABSystem` | Boundary | The target that imports the platform libc for `agent-browser`: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity, and process start times. Raw `termios`, `TIOCGWINSZ`, `SIGWINCH`, and `PtyPair` live in standalone `TerminalDriver`. |
 | `ABTransport` | Boundary | Adapts the pure framer to NIO: framed channels over pipes and Unix sockets. |
 | `ABCDP` | Pure codec and one actor | CDP codec, `CDPConnection`, `CDPTransport`, `PipeTransport`, `ScriptedTransport`. Hand-written domain types are added as they are needed. |
 | `ABChromium` | Boundary | Browser lookup, launch arguments, `ChromiumLauncher`, `ChromiumBrowser`, `BrowserTabs`, `BrowserPage`, `SnapshotCollector`, `ActionExecutor`. |
@@ -541,7 +514,7 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 | `ABClient` | Boundary | Daemon auto-start, handshake, request and response. |
 | `ABFixtureServer` | Test support | Local HTTP server (`NIOHTTP1`) and fixture pages. |
 | `ab-fake-browser` | Test support | An executable that answers on the DevTools pipe like a browser (`Browser.getVersion`, `Browser.close`, an empty result for anything else). Daemon and session tests run with it where no browser can start. |
-| `ABTUI` | Pure and actors (Phase 3) | `@TUIBuilder` views, `SlotStore` (`SlotMask`), `LayoutEngine`, grapheme width table and `TextShaper`, LIS `List` anchor, `CellBuffer`, `ANSIDiffEncoder`, `TUISessionActor`, `TUIRenderActor`, `TUITestDriver`. Imports only `Foundation`, `ABCore`, and `ABProtocol`. |
+| `ABTUI` | Pure views | Browser TUI views, `@Bindable` stores, and semantic/pixel takeover helpers built on standalone `TerminalUI`. Imports only `Foundation`, `Observation`, `Synchronization`, `ABCore`, `ABProtocol`, and `TerminalUI`. |
 | `ABMCP` | Boundary (Phase 3) | Stdio MCP server generated from `CommandCatalog`, driving `agent-browserd` through `ABClient`. |
 
 `ABTransport` was added during M1.0: three targets need the same NIO framing code.
@@ -549,11 +522,14 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 ### Rules
 
 - `ABCore` and `ABProtocol` contain only `Sendable` value types and import nothing but Foundation (for
-  `Codable`, `Data`) and each other. `ABTUI` joins `PurityTests` when created in Phase 3, importing only
-  `Foundation`, `ABCore`, and `ABProtocol` while keeping raw `termios`, `TIOCGWINSZ`, and `SIGWINCH` in `ABSystem`.
-- Only `ABSystem` may import `Darwin`, `Glibc` or `Musl`.
+  `Codable`, `Data`) and each other. `ABTUI` is verified by `PurityTests`, importing only
+  `Foundation`, `Observation`, `Synchronization`, `ABCore`, `ABProtocol`, and `TerminalUI` while keeping raw
+  `termios`, `TIOCGWINSZ`, `SIGWINCH`, and PTY I/O in `TerminalDriver`.
+- Within `agent-browser`, only `ABSystem` may import `Darwin`, `Glibc` or `Musl`.
 - State that lives across suspension points is owned by an actor: `CDPConnection`, `SessionManager`,
-  `BrowserTabs`, `BrowserPage`, and (in Phase 3) `TUISessionActor` and `TUIRenderActor`. Neither the daemon nor `ABTUI` uses `@MainActor` code; `ABTUI` coalesces frames by latest generation and runs zero timers when idle.
+  `BrowserTabs`, `BrowserPage`, and in standalone `TerminalUI`, `SceneHostActor` and `RenderPipelineActor`. Neither
+  the daemon, `ABTUI`, nor `TerminalUI` uses `@MainActor` code; `TerminalUI` coalesces frames by latest generation
+  and runs zero timers when idle.
 - All socket and pipe I/O runs on NIO event loops and reaches structured concurrency through
   `NIOAsyncChannel`. Channel handlers only adapt framing. `EventLoopFuture` does not appear in any public API.
 - Time is read through an injected `Clock` where a test needs to control it.

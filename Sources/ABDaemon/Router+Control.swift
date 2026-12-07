@@ -98,9 +98,17 @@ extension Router {
             return try reply(request, try await sessions.handBack(params.session, owner: owner, force: force))
         case .controlWaitHumanDone:
             return try reply(request, try await waitHumanDone(try decode(ControlWaitParams.self, from: request)))
+        case .pageScreencast:
+            return try await routeScreencast(request)
         default:
             return try reply(request, try await humanInput(try decode(HumanInputParams.self, from: request)))
         }
+    }
+
+    private func routeScreencast(_ request: RPCRequest) async throws(ABError) -> Reply {
+        _ = request
+        await Task.yield()
+        throw ABError(.internalError, "page.screencast is not implemented")
     }
 
     /// Waits until the agent controls the session again. Fails with `human_required` when it does not

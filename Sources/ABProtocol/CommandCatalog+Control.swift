@@ -16,7 +16,8 @@ extension CommandCatalog {
             .storageSet, .storageDelete, .storageClear, .downloadList, .downloadWait, .pageUpload, .pagePDF,
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
-            .sessionResume, .sessionRelaunch, .sessionConnect:
+            .sessionResume, .sessionRelaunch, .sessionConnect, .pageScreencast, .networkHar, .traceStart, .traceStop,
+            .recordStart, .recordStop, .recordStatus:
             dialogDescriptor(for: method)
         }
     }
@@ -76,13 +77,23 @@ extension CommandCatalog {
             CommandParameter("owner", .string, summary: "Owner token given at takeover."),
             CommandParameter(
                 "action", .string,
-                summary: "click, fill, type, press, navigate, back, forward, reload, or tabSwitch."),
+                summary: "click, fill, type, press, navigate, back, forward, reload, tabSwitch, mouseClick, " +
+                    "or mouseScroll."),
             tabParameter,
             CommandParameter("target", .string, isRequired: false, summary: "Target \(targetForms)."),
             CommandParameter(
                 "text", .string, isRequired: false, summary: "Text for fill and type. Never logged or broadcast."),
             CommandParameter("key", .string, isRequired: false, summary: "Key name or combination for press."),
             CommandParameter("url", .string, isRequired: false, summary: "URL for navigate."),
+            CommandParameter(
+                "x", .number, isRequired: false,
+                summary: "Viewport X coordinate in CSS pixels for mouseClick and mouseScroll."),
+            CommandParameter(
+                "y", .number, isRequired: false,
+                summary: "Viewport Y coordinate in CSS pixels for mouseClick and mouseScroll."),
+            CommandParameter(
+                "deltaY", .number, isRequired: false,
+                summary: "Vertical wheel delta in CSS pixels for mouseScroll."),
             timeoutParameter
         ])
 }
