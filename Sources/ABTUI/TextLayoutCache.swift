@@ -29,6 +29,10 @@ public struct TextLayoutCache: Sendable {
     /// Requests that had to be shaped since the last `resetCounters()`.
     public private(set) var misses = 0
 
+    /// While this is set, a request the cache cannot answer is recorded here and answered with an
+    /// estimate. A dry layout run uses it to find the texts worth shaping ahead of the real run.
+    var deferred: [TextShapeRequest]?
+
     private var entries: [Entry] = []
     private var index: [Key: [Int]] = [:]
     private var newest = -1
@@ -52,6 +56,10 @@ public struct TextLayoutCache: Sendable {
             hits += 1
             touch(position)
             return entries[position].shaped
+        }
+        if deferred != nil {
+            deferred?.append(request)
+            return Self.estimate(request)
         }
         misses += 1
         let shaped = TextShaper.shape(request)
@@ -80,6 +88,20 @@ public struct TextLayoutCache: Sendable {
         }
         link(position)
         index[key, default: []].append(position)
+    }
+
+    /// A stand-in with about the size the text will have: as wide as it is or as the width allows, and
+    /// as many lines as that takes.
+    private static func estimate(_ request: TextShapeRequest) -> ShapedText {
+        let width = GraphemeWidth.width(of: request.text)
+        let cols = min(width, max(1, request.maxWidth))
+        var rows = width == 0 ? 1 : (width + cols - 1) / cols
+        if request.lineLimit > 0 { rows = min(rows, request.lineLimit) }
+        let line = ShapedLine(text: "", cols: cols)
+        return ShapedText(
+            lines: Array(repeating: line, count: rows), usedCols: cols, maxWidth: request.maxWidth,
+            isTruncated: false
+        )
     }
 
     private func position(for request: TextShapeRequest) -> Int? {

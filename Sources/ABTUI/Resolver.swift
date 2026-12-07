@@ -10,6 +10,8 @@ struct ResolveContext: Sendable {
     var position = NodePosition.seed
     /// The nodes this level produced in the previous evaluation, for keeping identities.
     var previous: PreviousChildren?
+    /// Anchor of the enclosing `ScrollView`, for a `List` that is its content.
+    var scrollAnchor: ScrollAnchor?
 
     func child(_ component: UInt64) -> Self {
         var copy = self
@@ -44,6 +46,8 @@ struct Resolver {
     var dirty = SlotMask()
     /// Stateful nodes that must be laid out again although no slot they read changed.
     var forced: Set<Int> = []
+    /// What the last layout of each lazy list wants realized, by node identity.
+    var hints: [Int: ListWindowHint] = [:]
     /// Stamp given to everything this pass changes.
     var passStamp: UInt64
     var nextSerial: Int

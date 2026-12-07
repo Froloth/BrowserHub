@@ -179,10 +179,15 @@ struct LayoutBox: Sendable {
     var clips = false
     /// The painter reports the box's screen rectangle for input routing.
     var isTarget = false
+    /// The painter reports the box's screen rectangle as a region that scrolls.
+    var isScrollRegion = false
     var geometry: SlotID<CellRect>?
     var observations: [Observation] = []
     /// False when the children of the box do not match the node's children one to one.
     var isPatchable = true
+    /// Value of `ScrollStore.epoch` when the box was computed. A box that holds scrolling content is
+    /// only good for the scroll state it was laid out with.
+    var epoch: UInt64 = 0
 
     init(_ node: ViewNode, size: CellSize = .zero) {
         serial = node.serial

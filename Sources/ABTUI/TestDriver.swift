@@ -19,6 +19,7 @@ public struct TUITestDriver<ClockType: Clock> where ClockType.Duration == Durati
     private var pipeline: RenderPipeline
     private var router = InputRouter()
     private var interaction = InteractionMap()
+    private var scrolls: [ScrollCommand] = []
     private var buffer: CellBuffer
     private var lastFrame = ANSIFrame.empty
 
@@ -41,7 +42,10 @@ public struct TUITestDriver<ClockType: Clock> where ClockType.Duration == Durati
         size = CellSize(cols: cols ?? size.cols, rows: rows ?? size.rows)
         let start = clock.now
         let dirty = store.takeDirty()
-        let output = pipeline.render(RenderInput(store: store, dirty: dirty, size: size, focus: router.focus))
+        var input = RenderInput(store: store, dirty: dirty, size: size, focus: router.focus)
+        input.scrolls = scrolls
+        scrolls = []
+        let output = pipeline.render(input)
         for write in output.geometry {
             store.absorb(write.slot, write.rect)
         }
@@ -62,6 +66,8 @@ public struct TUITestDriver<ClockType: Clock> where ClockType.Duration == Durati
                 triggeredActions.append(invocation)
             case .resize(let newSize):
                 size = newSize
+            case .scroll(let command):
+                scrolls.append(command)
             case .unhandled(let event):
                 unhandledEvents.append(event)
             }
@@ -100,5 +106,24 @@ public struct TUITestDriver<ClockType: Clock> where ClockType.Duration == Durati
     public func rect(ofID id: some Hashable & Sendable) -> CellRect? {
         let key = ItemKey(id)
         return interaction.targets.first { $0.id == key }?.rect
+    }
+
+    /// The scroll views and lists of the last frame.
+    public var scrollRegions: [ScrollRegion] { interaction.scrollRegions }
+
+    /// The scroll state of the list or scroll view with this `.id` after the last `render()`.
+    public func scrollInfo(ofID id: some Hashable & Sendable) -> ScrollInfo? {
+        let key = ItemKey(id)
+        return interaction.scrollRegions.first { $0.id == key }.flatMap { pipeline.scrollInfo(of: $0.serial) }
+    }
+
+    /// Scrolls the list or scroll view with this `.id` in the next `render()`. Returns false when no
+    /// such region is on screen.
+    @discardableResult
+    public mutating func scroll(id: some Hashable & Sendable, _ motion: ScrollMotion) -> Bool {
+        let key = ItemKey(id)
+        guard let region = interaction.scrollRegions.first(where: { $0.id == key }) else { return false }
+        scrolls.append(ScrollCommand(target: region.serial, motion: motion))
+        return true
     }
 }

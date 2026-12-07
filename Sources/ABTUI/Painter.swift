@@ -11,6 +11,8 @@ struct Painter {
     var focus: Int?
     /// Screen rectangles of the boxes that take input, by serial.
     var targets: [Int: CellRect] = [:]
+    /// Screen rectangles of the boxes that scroll, by serial.
+    var scrollRegions: [Int: CellRect] = [:]
     var geometry: [GeometryWrite] = []
 
     init(size: CellSize, focus: Int?) {
@@ -23,6 +25,9 @@ struct Painter {
         let visible = frame.intersection(clip)
         if box.isTarget, !visible.isEmpty {
             targets[box.serial] = visible
+        }
+        if box.isScrollRegion, !visible.isEmpty {
+            scrollRegions[box.serial] = visible
         }
         if let slot = box.geometry {
             geometry.append(GeometryWrite(slot: slot, rect: frame))

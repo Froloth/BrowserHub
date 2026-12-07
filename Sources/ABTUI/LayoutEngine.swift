@@ -17,6 +17,8 @@ struct LayoutEngine: Sendable {
     private static let entriesPerNode = 4
 
     var texts = TextLayoutCache()
+    /// Scroll offsets and list windows. Layout is the only writer.
+    var scroll = ScrollStore()
     /// Nodes whose layout was computed, not reused, since the last `resetCounters()`.
     private(set) var visits = 0
 
@@ -33,13 +35,15 @@ struct LayoutEngine: Sendable {
     mutating func retire(_ serials: [Int]) {
         for serial in serials {
             cache[serial] = nil
+            scroll.retire(serial)
         }
     }
 
     mutating func layout(_ node: ViewNode, _ proposal: ProposedCellSize) -> LayoutBox {
         if let cached = cache[node.serial]?.first(where: { $0.proposal == proposal })?.box {
-            if cached.stamp == node.stamp { return cached }
-            if cached.coreStamp == node.coreStamp, let patched = patch(cached, for: node) {
+            if cached.stamp == node.stamp, isCurrent(cached, for: node) { return cached }
+            if cached.coreStamp == node.coreStamp, var patched = patch(cached, for: node) {
+                patched.epoch = scroll.epoch
                 store(patched, for: proposal)
                 return patched
             }
@@ -48,6 +52,7 @@ struct LayoutEngine: Sendable {
         frames.append([])
         var box = node.spec.layout(node, proposal, &self)
         box.observations = frames.removeLast()
+        box.epoch = scroll.epoch
         store(box, for: proposal)
         return box
     }
@@ -96,6 +101,12 @@ struct LayoutEngine: Sendable {
         )
     }
 
+    /// A box without scrolling content does not depend on scroll state. One with scrolling content is
+    /// stale once any scroll state changed after it was computed.
+    private func isCurrent(_ box: LayoutBox, for node: ViewNode) -> Bool {
+        !node.isStateful || box.epoch == scroll.epoch
+    }
+
     private mutating func observe(_ child: ViewNode, _ probe: Observation.Probe) {
         guard !frames.isEmpty else { return }
         frames[frames.count - 1].append(Observation(serial: child.serial, probe: probe))
@@ -120,7 +131,7 @@ struct LayoutEngine: Sendable {
         for (index, child) in node.children.enumerated() {
             let placed = old.children[index]
             guard placed.box.serial == child.serial else { return nil }
-            if placed.box.stamp == child.stamp { continue }
+            if placed.box.stamp == child.stamp, isCurrent(placed.box, for: child) { continue }
             guard stillHolds(old.observations, for: child) else { return nil }
             box.children[index].box = layout(child, placed.proposal)
         }
