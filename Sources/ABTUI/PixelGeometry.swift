@@ -13,13 +13,16 @@ public struct ViewportPoint: Sendable, Equatable {
     }
 }
 
-/// One screencast frame, ready for the Kitty graphics protocol.
+/// One screencast frame, ready for the Kitty graphics protocol, and for half blocks once its pixels
+/// are decoded.
 public struct PixelFrame: Sendable {
     public var sequence: Int
     public var image: KittyImageData
     /// The page viewport the picture shows, in CSS pixels.
     public var viewportWidth: Double
     public var viewportHeight: Double
+    /// The decoded pixels, for half blocks. Nil until asked for, or when the bytes are no PNG it reads.
+    public var rgba: RGBAImage?
 
     public init(sequence: Int, image: KittyImageData, viewportWidth: Double, viewportHeight: Double) {
         self.sequence = sequence
@@ -41,15 +44,26 @@ public struct PixelFrame: Sendable {
         self.viewportWidth = PixelGeometry.positive(result.viewportWidth) ?? Double(pixelWidth)
         self.viewportHeight = PixelGeometry.positive(result.viewportHeight) ?? Double(pixelHeight)
     }
+
+    /// True when both frames show the same picture of the same viewport.
+    public func showsSamePicture(as other: Self) -> Bool {
+        sequence == other.sequence && image.contentHash == other.image.contentHash
+            && image.bytes.count == other.image.bytes.count && image.pixelSize == other.image.pixelSize
+            && viewportWidth == other.viewportWidth && viewportHeight == other.viewportHeight
+    }
+
+    /// Decodes the PNG bytes into `rgba` for half blocks.
+    public mutating func decodePixels() {
+        rgba = PNGDecoder.decodeRGBA(image.bytes)
+    }
 }
 
 extension PixelFrame: Equatable {
-    /// Frames are the same when they show the same bytes of the same viewport. The hash and the length
-    /// stand in for the bytes, so comparing two frames does not walk two images.
+    /// Frames are the same when they show the same bytes of the same viewport and both have, or both
+    /// lack, decoded pixels. The hash and the length stand in for the bytes, so comparing two frames does
+    /// not walk two images.
     public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.sequence == rhs.sequence && lhs.image.contentHash == rhs.image.contentHash
-            && lhs.image.bytes.count == rhs.image.bytes.count && lhs.image.pixelSize == rhs.image.pixelSize
-            && lhs.viewportWidth == rhs.viewportWidth && lhs.viewportHeight == rhs.viewportHeight
+        lhs.showsSamePicture(as: rhs) && (lhs.rgba == nil) == (rhs.rgba == nil)
     }
 }
 
@@ -58,6 +72,8 @@ extension PixelFrame: Equatable {
 public enum PixelGeometry {
     /// Pixels assumed per terminal cell. A cell is twice as high as it is wide.
     public static let cellPixels = TerminalSize(width: 10, height: 20)
+    /// Pixels worth asking for per cell drawn with half blocks: twice the two the cell shows.
+    public static let halfBlockCellPixels = TerminalSize(width: 2, height: 4)
     /// CSS pixels one notch of the wheel scrolls.
     public static let wheelNotch = 100.0
     static let frameLimit = 16...4096
@@ -78,10 +94,13 @@ public enum PixelGeometry {
     }
 
     /// The largest frame, in pixels, worth asking the browser for when the pane has `cells`.
-    public static func frameLimits(for cells: TerminalSize) -> TerminalSize {
-        TerminalSize(
-            width: min(max(cells.width * cellPixels.width, frameLimit.lowerBound), frameLimit.upperBound),
-            height: min(max(cells.height * cellPixels.height, frameLimit.lowerBound), frameLimit.upperBound))
+    public static func frameLimits(
+        for cells: TerminalSize, graphics: TerminalGraphicsProtocol = .kitty
+    ) -> TerminalSize {
+        let perCell = graphics == .kitty ? cellPixels : halfBlockCellPixels
+        return TerminalSize(
+            width: min(max(cells.width * perCell.width, frameLimit.lowerBound), frameLimit.upperBound),
+            height: min(max(cells.height * perCell.height, frameLimit.lowerBound), frameLimit.upperBound))
     }
 
     /// The viewport point under the middle of `cell`. Nil when the cell is outside the picture.

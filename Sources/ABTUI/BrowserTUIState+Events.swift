@@ -1,5 +1,6 @@
 public import ABCore
 public import ABProtocol
+import TerminalUI
 
 /// What the daemon side has to read again after an event.
 public struct TUIRefresh: OptionSet, Sendable, Hashable {
@@ -25,7 +26,9 @@ extension BrowserTUIState {
     // MARK: - Results
 
     public mutating func apply(snapshot: Snapshot) {
+        let previous = rows
         rows = SemanticTree.rows(of: snapshot)
+        reader = ReaderDocument(snapshot: snapshot)
         url = TUIText.sanitized(snapshot.url)
         title = TUIText.sanitized(snapshot.title)
         generation = snapshot.generation
@@ -34,6 +37,9 @@ extension BrowserTUIState {
         if case .editor(let editor) = prompt, !rows.contains(where: { $0.elementNumber == editor.ref }) {
             cancelPrompt()
         }
+        // Hints name the elements of the page they were made for.
+        if prompt == .hint, rows != previous { cancelPrompt() }
+        refreshSearchMatches()
     }
 
     public mutating func apply(tabs listed: [TabInfo]) {
@@ -61,9 +67,16 @@ extension BrowserTUIState {
             pixel = nil
             return
         }
-        if let frame = PixelFrame(screencast), frame != pixel {
-            pixel = frame
+        guard var frame = PixelFrame(screencast) else { return }
+        if graphics == .halfBlock {
+            // The same picture keeps the pixels it was decoded into.
+            if let pixel, pixel.showsSamePicture(as: frame), pixel.rgba != nil {
+                frame.rgba = pixel.rgba
+            } else {
+                frame.decodePixels()
+            }
         }
+        if frame != pixel { pixel = frame }
     }
 
     /// Fills the console and network panes with what happened before the TUI opened.
@@ -84,7 +97,11 @@ extension BrowserTUIState {
     }
 
     private mutating func closeEditorWithoutLease() {
-        if case .editor = prompt, !lease.isHeldHere { cancelPrompt() }
+        guard !lease.isHeldHere else { return }
+        switch prompt {
+        case .editor, .pixelInsert: cancelPrompt()
+        case .idle, .command, .search, .hint: break
+        }
     }
 
     // MARK: - Events

@@ -9,23 +9,44 @@ import Synchronization
 import TerminalDriver
 import TerminalUI
 
-/// `froloth-browser tui`: interactive terminal interface for watching or taking over a browser session.
+/// `froloth-browser tui [url]`: a terminal web browser, and a console to watch or take over a session.
 struct TUICommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "tui",
-        abstract: "Open the interactive terminal UI for a browser session.",
+        abstract: "Browse in the terminal, or watch and take over a browser session.",
         discussion: """
-            Shows the tabs of the session, the page as a tree of @eN refs or as pixels, and the action, \
-            console and network logs. Press t to take control, Return to act on the focused element, h to \
-            hand control back, p for the pixel view, : for a command line, and q to quit. Text typed into \
-            a password field is masked: it is never written to the terminal, a log or an event.
+            With a URL, or when the session does not exist yet, starts the daemon and the session, opens \
+            the page in the reader view and takes control. Without one, watches the running session until \
+            t takes control. Shows the page as a tree of @eN refs (v toggles the reader view) or as pixels \
+            (p), with the action, console and network logs (l hides them). Return acts on the focused \
+            element, / finds text (n, N), f shows link hints, i sends keys straight to the page in the \
+            pixel view, h hands control back, : opens a command line, and q quits. Text typed into a \
+            password field or in pixel insert mode is never written to the terminal, a log or an event.
             """
     )
 
     @OptionGroup var options: GlobalOptions
 
+    @Argument(help: "Optional URL to open (http, https, or about:blank; bare hosts default to https://).")
+    var url: String?
+
     @Option(name: .long, help: "Owner token of the person at this TUI. Defaults to one for this process.")
     var owner: String?
+
+    @Flag(name: .long, help: "Take human control immediately.")
+    var takeover = false
+
+    @Flag(name: .long, help: "Start or relaunch the session with a visible browser window.")
+    var headed = false
+
+    @Option(name: .long, help: "Initial view mode: semantic, reader, or pixel.")
+    var mode: String?
+
+    @Option(name: .long, help: "Pixel graphics protocol: auto, kitty, or half-block.")
+    var graphics: String?
+
+    @Flag(name: .long, help: "Hide the side log column on startup.")
+    var hideLogs = false
 
     mutating func run() async throws {
         do {
@@ -42,6 +63,7 @@ struct TUICommand: AsyncParsableCommand {
         let context = try CommandContext.make()
         let session = try options.sessionID(environment: context.environment)
         let person = try ControlOwner(owner ?? "tui-\(CurrentProcess.pid)")
+        let launch = try launchOptions(environment: context.environment)
         guard isatty(STDIN_FILENO) == 1, isatty(STDOUT_FILENO) == 1 else {
             throw ABError(
                 .invalidArguments, "tui needs an interactive terminal on stdin and stdout",
@@ -49,13 +71,18 @@ struct TUICommand: AsyncParsableCommand {
         }
         var state = BrowserTUIState(session: session)
         state.utcOffsetSeconds = TimeZone.current.secondsFromGMT()
+        state.graphics = launch.graphics
+        state.showsLogs = launch.showsLogs
         let controller = TUISessionController(store: ObservableStore(state), context: context, owner: person)
-        // Fail on the plain terminal, before the screen is taken, when the session is not there.
-        try await controller.checkSession()
+        // Attach to the session, or start it, before the screen is taken: a failure prints plainly.
+        try await controller.bootstrap(launch)
+        var driverOptions = TerminalDriverOptions.default
+        driverOptions.graphicsProtocol = launch.graphics
         let terminal: LiveTerminalDriver
         do {
-            terminal = try LiveTerminalDriver(inputFD: STDIN_FILENO, outputFD: STDOUT_FILENO)
+            terminal = try LiveTerminalDriver(inputFD: STDIN_FILENO, outputFD: STDOUT_FILENO, options: driverOptions)
         } catch {
+            await controller.leave()
             throw ABError(.invalidArguments, "cannot use the terminal: \(error)")
         }
         let view = BrowserTUIView(store: controller.store, driver: controller.driver)
@@ -84,17 +111,20 @@ final class TUISessionController: Sendable {
     }
 
     let store: ObservableStore<BrowserTUIState>
-    private let context: CommandContext
-    private let session: SessionID
-    private let owner: ControlOwner
+    let context: CommandContext
+    let session: SessionID
+    let owner: ControlOwner
     private let work: AsyncStream<Work>
     private let queue: AsyncStream<Work>.Continuation
     private let retries: AsyncStream<Void>
-    private let retry: AsyncStream<Void>.Continuation
+    let retry: AsyncStream<Void>.Continuation
     /// What events made stale since the last round of reads. A burst of events becomes one round.
     private let pending = Mutex<TUIRefresh>([])
-    private let isStreaming = Mutex(false)
-    private let tookControl = Mutex(false)
+    let isStreaming = Mutex(false)
+    /// True when this TUI took the lease, so quitting hands it back.
+    let tookControl = Mutex(false)
+    /// The cells of the pixel pane, so the stream can restart at the size another image protocol needs.
+    let pixelCells = Mutex<TerminalSize?>(nil)
 
     init(store: ObservableStore<BrowserTUIState>, context: CommandContext, owner: ControlOwner) {
         let workChannel = AsyncStream.makeStream(of: Work.self)
@@ -197,13 +227,13 @@ final class TUISessionController: Sendable {
         queue.yield(.refresh)
     }
 
-    private func call<Result: Sendable>(
+    func call<Result: Sendable>(
         _ body: (DaemonConnection) async throws(ABError) -> Result
     ) async throws(ABError) -> Result {
         try await CLIValidation.withExistingSession(session, in: context, body)
     }
 
-    private func fail(_ error: ABError) {
+    func fail(_ error: ABError) {
         guard !Task.isCancelled else { return }
         store.commit { $0.apply(failure: error) }
     }
@@ -213,7 +243,7 @@ final class TUISessionController: Sendable {
 
 extension TUISessionController {
     /// The first load, and the load after a retry: the history of the logs, then everything else.
-    private func load() async {
+    func load() async {
         let target = session
         let console = ConsoleListParams(session: target, limit: TUIRequests.historyLimit)
         let network = NetworkListParams(session: target, filter: NetworkFilter(limit: TUIRequests.historyLimit))
@@ -244,7 +274,7 @@ extension TUISessionController {
         var network: [NetworkRecord]
     }
 
-    private func refresh(_ wanted: TUIRefresh) async {
+    func refresh(_ wanted: TUIRefresh) async {
         guard !wanted.isEmpty else { return }
         let mode = store.state.mode
         store.commit { $0.isBusy = true }
@@ -259,8 +289,8 @@ extension TUISessionController {
         store.commit { $0.apply(reading: result) }
     }
 
-    /// Reads what is wanted and what the mode shows: the tree in the semantic mode, the frame in the
-    /// pixel mode.
+    /// Reads what is wanted and what the mode shows: the tree in the text views, the frame in the pixel
+    /// view.
     private func read(
         _ wanted: TUIRefresh, mode: BrowserTUIMode, on connection: DaemonConnection
     ) async -> TUIReading {
@@ -275,8 +305,8 @@ extension TUISessionController {
                 let params = TabListParams(session: session)
                 reading.tabs = try await connection.call(.tabList, params: params, as: TabListResult.self).tabs
             }
-            if wanted.contains(.snapshot), mode == .semantic {
-                let params = TUIRequests.snapshot(session: session)
+            if wanted.contains(.snapshot), mode != .pixel {
+                let params = TUIRequests.snapshot(session: session, mode: mode)
                 reading.snapshot = try await connection.call(.pageSnapshot, params: params, as: Snapshot.self)
             }
             if wanted.contains(.frame), mode == .pixel {
@@ -287,106 +317,5 @@ extension TUISessionController {
             reading.failure = error
         }
         return reading
-    }
-}
-
-// MARK: - Intents
-
-extension TUISessionController {
-    private func perform(_ intent: BrowserTUIIntent) async {
-        switch intent {
-        case .refresh:
-            await reload()
-        case .takeover:
-            await takeover()
-        case .handback:
-            await handback()
-        case .setMode(.semantic):
-            await screencast(ScreencastParams(session: session, action: .stop))
-            await refresh([.snapshot, .tabs])
-        case let .pixelViewport(cols, rows):
-            let cells = TerminalSize(width: cols, height: rows)
-            await screencast(TUIRequests.screencastStart(session: session, cells: cells))
-        case .setMode(.pixel), .quit:
-            // The pixel pane asks for the stream once it knows its size; quitting is the view's.
-            break
-        default:
-            await act(intent)
-        }
-    }
-
-    /// `r`: reads everything again. After a lost connection it loads from the start and, when the
-    /// event stream has ended too, opens it again.
-    private func reload() async {
-        guard case .disconnected = store.state.connection else {
-            await refresh(.everything)
-            return
-        }
-        store.commit { $0.connection = .connecting }
-        if !isStreaming.withLock({ $0 }) { retry.yield() }
-        await load()
-    }
-
-    private func takeover() async {
-        let params = ControlTakeoverParams(session: session, owner: owner)
-        do {
-            let result = try await call { connection throws(ABError) in
-                try await connection.call(.controlTakeover, params: params, as: ControlTakeoverResult.self)
-            }
-            tookControl.withLock { $0 = true }
-            store.commit { state in
-                state.headless = result.headless
-                state.status = result.changed ? "you have control · h hands back" : "you already have control"
-            }
-        } catch {
-            fail(error)
-            return
-        }
-        await refresh(.everything)
-    }
-
-    private func handback() async {
-        let params = ControlHandbackParams(session: session, owner: owner)
-        do {
-            _ = try await call { connection throws(ABError) in
-                try await connection.call(.controlHandback, params: params, as: ControlHandbackResult.self)
-            }
-            tookControl.withLock { $0 = false }
-            store.commit { $0.status = "control is back with the agent" }
-        } catch {
-            fail(error)
-            return
-        }
-        await refresh(.everything)
-    }
-
-    /// One action of the person on the page. The summary the daemon answers with is already redacted.
-    private func act(_ intent: BrowserTUIIntent) async {
-        guard let params = intent.humanInput(session: session, owner: owner) else { return }
-        store.commit { $0.isBusy = true }
-        do {
-            let result = try await call { connection throws(ABError) in
-                try await connection.call(.controlHumanInput, params: params, as: HumanInputResult.self)
-            }
-            store.commit { state in
-                state.isBusy = false
-                state.status = TUIText.sanitized(result.summary)
-            }
-        } catch {
-            fail(error)
-            return
-        }
-        await refresh(.page)
-    }
-
-    private func screencast(_ params: ScreencastParams) async {
-        do {
-            let result = try await call { connection throws(ABError) in
-                try await connection.call(.pageScreencast, params: params, as: ScreencastResult.self)
-            }
-            store.commit { $0.apply(screencast: result) }
-        } catch {
-            fail(error)
-        }
     }
 }

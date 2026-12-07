@@ -5,7 +5,7 @@ import Foundation
 import Synchronization
 import TerminalUI
 
-/// The six states the TUI is tested in.
+/// The seven states the TUI is tested in.
 enum TUIScenario: String, CaseIterable, Sendable {
     /// The first load is under way: no tabs, no tree.
     case idle
@@ -17,6 +17,8 @@ enum TUIScenario: String, CaseIterable, Sendable {
     case humanControl
     /// The Level 2 pixel view with a frame.
     case pixel
+    /// The page as readable text, watched while the agent drives.
+    case reader
     /// The daemon is gone.
     case disconnected
 }
@@ -106,6 +108,8 @@ enum TUIFixtures {
             state.apply(screencast: screencast())
         case .disconnected:
             state.apply(failure: ABError(.daemonUnreachable, "the daemon is not running"))
+        case .reader:
+            _ = state.admit(.setMode(.reader))
         }
         return state
     }

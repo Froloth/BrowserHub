@@ -14,9 +14,18 @@ public enum TUIRequests {
         PageSnapshotParams(session: session, mode: .interactive, maxTokens: snapshotTokenBudget)
     }
 
+    /// The snapshot a view reads: the whole tree with its text for the reader, the interactive tree
+    /// otherwise. Both carry the budget, so neither replaces an agent's diff baseline.
+    public static func snapshot(session: SessionID, mode: BrowserTUIMode) -> PageSnapshotParams {
+        PageSnapshotParams(
+            session: session, mode: mode == .reader ? .full : .interactive, maxTokens: snapshotTokenBudget)
+    }
+
     /// Starts the screencast with frames no larger than a pane of `cells` can show.
-    public static func screencastStart(session: SessionID, cells: TerminalSize) -> ScreencastParams {
-        let limits = PixelGeometry.frameLimits(for: cells)
+    public static func screencastStart(
+        session: SessionID, cells: TerminalSize, graphics: TerminalGraphicsProtocol = .kitty
+    ) -> ScreencastParams {
+        let limits = PixelGeometry.frameLimits(for: cells, graphics: graphics)
         var params = ScreencastParams(session: session, action: .start)
         params.maxWidth = limits.width
         params.maxHeight = limits.height
@@ -73,6 +82,9 @@ extension BrowserTUIIntent {
         case .switchTab(let tab):
             params.action = .tabSwitch
             params.tab = tab
+        case .insertText(let text):
+            params.action = .insertText
+            params.text = text
         default:
             return pointerOrHistoryInput(params)
         }
@@ -91,6 +103,17 @@ extension BrowserTUIIntent {
             params.x = x
             params.y = y
             params.deltaY = deltaY
+        case let .pointerButtonClick(x, y, button):
+            params.action = .mouseClick
+            params.x = x
+            params.y = y
+            params.button = button
+        case let .pointerDrag(from, end):
+            params.action = .mouseDrag
+            params.x = from.x
+            params.y = from.y
+            params.toX = end.x
+            params.toY = end.y
         case .back:
             params.action = .back
         case .forward:

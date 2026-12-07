@@ -4,7 +4,7 @@ import ABTUI
 import TerminalUI
 import Testing
 
-/// The six states of the TUI, each at 120x40 and at 80x24.
+/// The seven states of the TUI, each at 120x40 and at 80x24.
 @Suite struct BrowserTUIViewTests {
     static let matrix: [(TUIScenario, TerminalSize)] = TUIScenario.allCases.flatMap { scenario in
         TUIFixtures.sizes.map { (scenario, $0) }
@@ -20,7 +20,8 @@ import Testing
         #expect(buffer.size == size)
         #expect(header.hasPrefix("● default"))
         #expect(address.hasPrefix("← → ⟳"))
-        #expect(address.contains(scenario == .pixel ? "[Pixel]" : "[Semantic]"))
+        let chips: [TUIScenario: String] = [.pixel: "[Pixel]", .reader: "[Reader]"]
+        #expect(address.contains(chips[scenario] ?? "[Semantic]"))
     }
 
     @Test(arguments: TUIFixtures.sizes)

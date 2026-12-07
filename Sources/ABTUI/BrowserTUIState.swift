@@ -1,9 +1,11 @@
 public import ABCore
 import ABProtocol
+public import TerminalUI
 
-/// What the main pane shows: the semantic `@eN` tree, or the page as pixels.
+/// What the main pane shows: the semantic `@eN` tree, the page as readable text, or the page as pixels.
 public enum BrowserTUIMode: String, Sendable, Equatable, CaseIterable {
     case semantic
+    case reader
     case pixel
 }
 
@@ -64,6 +66,23 @@ public enum TUIPrompt: Sendable, Equatable {
     case command
     /// The input for one element. A protected element is edited masked.
     case editor(TUIEditor)
+    /// The `/` find-in-page field.
+    case search
+    /// Link hints are shown; the typed letters pick one. They stay in `promptText`.
+    case hint
+    /// Every key goes straight to the page. Nothing typed is kept in the state.
+    case pixelInsert
+}
+
+/// The letters that pick one element while link hints are shown.
+public struct TUIHint: Sendable, Equatable {
+    public var code: String
+    public var ref: Int
+
+    public init(code: String, ref: Int) {
+        self.code = code
+        self.ref = ref
+    }
 }
 
 /// The input that is open for one element.
@@ -93,6 +112,7 @@ public struct TUIEditor: Sendable, Equatable {
 public enum TUIFocusField: Hashable, Sendable {
     case command
     case editor
+    case search
 }
 
 /// The line above the panes that says what needs attention.
@@ -124,7 +144,15 @@ public struct BrowserTUIState: Sendable, Equatable {
     public var title = ""
     public var generation = 0
     public var mode = BrowserTUIMode.semantic
+    /// The text mode `p` returns to from the pixel view.
+    public var lastTextMode = BrowserTUIMode.semantic
+    /// True while the action, console and network logs are shown beside the page.
+    public var showsLogs = true
+    /// How pixel frames are drawn: the Kitty graphics protocol, or truecolor half blocks.
+    public var graphics = TerminalGraphicsProtocol.kitty
     public var rows: [TreeRow] = []
+    /// The page as readable blocks, for the reader view.
+    public var reader = ReaderDocument()
     /// The row keyboard focus is on. Only rows with an element ref take focus.
     public var focusedRowID: String?
     public var prompt = TUIPrompt.idle
@@ -140,6 +168,18 @@ public struct BrowserTUIState: Sendable, Equatable {
     public var consoleLog: [TUILogLine] = []
     public var networkLog: [TUILogLine] = []
     public var pixel: PixelFrame?
+    /// The last text searched for with `/`. Kept when the matches go stale, so `n` searches again.
+    public var searchQuery = ""
+    /// The rows (semantic view) or blocks (reader view) that match `searchQuery`, in document order.
+    public var searchMatches: [String] = []
+    /// The match the view jumped to last.
+    public var searchCursor: String?
+    /// The link hints still matching what was typed, while `prompt` is `.hint`.
+    public var hints: [TUIHint] = []
+    /// Where the left button went down on the pixel view, while it is held.
+    public var pixelDragStart: TerminalPoint?
+    /// True when the pointer moved while the left button was held.
+    public var pixelDidDrag = false
     /// Seconds east of UTC used to print event times.
     public var utcOffsetSeconds = 0
 

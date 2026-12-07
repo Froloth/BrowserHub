@@ -27,7 +27,11 @@ extension ObservableStore where State == BrowserTUIState {
         write(\.title, before, after)
         write(\.generation, before, after)
         write(\.mode, before, after)
+        write(\.lastTextMode, before, after)
+        write(\.showsLogs, before, after)
+        write(\.graphics, before, after)
         write(\.rows, before, after)
+        write(\.reader, before, after)
         write(\.focusedRowID, before, after)
         write(\.prompt, before, after)
         write(\.promptText, before, after)
@@ -37,6 +41,12 @@ extension ObservableStore where State == BrowserTUIState {
         write(\.consoleLog, before, after)
         write(\.networkLog, before, after)
         write(\.pixel, before, after)
+        write(\.searchQuery, before, after)
+        write(\.searchMatches, before, after)
+        write(\.searchCursor, before, after)
+        write(\.hints, before, after)
+        write(\.pixelDragStart, before, after)
+        write(\.pixelDidDrag, before, after)
         write(\.utcOffsetSeconds, before, after)
         return result
     }
@@ -85,6 +95,12 @@ struct TUIInput: Sendable {
         send(store.commit { $0.admit(intent) })
     }
 
+    /// A mouse event over the pixel picture. True when it landed on the picture.
+    func pixelMouse(_ event: MouseEvent, imageRect: TerminalRect) -> Bool {
+        send(store.commit { $0.handlePixelMouse(event, imageRect: imageRect) })
+        return imageRect.contains(event.location)
+    }
+
     private func send(_ intents: [BrowserTUIIntent]) {
         for intent in intents {
             if intent == .quit {
@@ -129,8 +145,11 @@ public struct BrowserTUIView: View {
     }
 }
 
-/// The page pane and, in the semantic mode, the logs beside it.
+/// The page pane and, in the text views, the logs beside it.
 struct MainPanes: View {
+    /// Narrower than this, the page takes the whole width.
+    static let minimumWidthForLogs = 64
+
     let store: ObservableStore<BrowserTUIState>
     let input: TUIInput
 
@@ -138,15 +157,18 @@ struct MainPanes: View {
         let state = store
         let actions = input
         let mode = store.mode
+        let showsLogs = store.showsLogs
         return GeometryReader { proxy in
             if mode == .pixel {
                 PixelPane(store: state, input: actions)
             } else {
                 HStack(alignment: .top, spacing: 0) {
-                    SemanticTreePane(store: state, input: actions)
+                    TextPagePane(mode: mode, store: state, input: actions)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    LogColumn(store: state)
-                        .frame(width: Self.logWidth(in: proxy.size.width), alignment: .topLeading)
+                    if showsLogs, proxy.size.width >= Self.minimumWidthForLogs {
+                        LogColumn(store: state)
+                            .frame(width: Self.logWidth(in: proxy.size.width), alignment: .topLeading)
+                    }
                 }
             }
         }
@@ -155,6 +177,21 @@ struct MainPanes: View {
     /// Two fifths of the width, between 24 and 44 columns.
     static func logWidth(in width: Int) -> Int {
         min(44, max(24, width * 2 / 5))
+    }
+}
+
+/// The page as text: the semantic tree, or the reader.
+struct TextPagePane: View {
+    let mode: BrowserTUIMode
+    let store: ObservableStore<BrowserTUIState>
+    let input: TUIInput
+
+    var body: some View {
+        if mode == .reader {
+            ReaderPane(store: store, input: input)
+        } else {
+            SemanticTreePane(store: store, input: input)
+        }
     }
 }
 

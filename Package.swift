@@ -33,7 +33,7 @@ let terminalUIDependency: Package.Dependency = {
     if FileManager.default.fileExists(atPath: localToolsPath + "/Package.swift") {
         return .package(path: localToolsPath)
     }
-    return .package(url: "https://github.com/Froloth/TerminalUI.git", from: "0.1.0")
+    return .package(url: "https://github.com/Froloth/TerminalUI.git", from: "0.2.0")
 }()
 
 let package = Package(

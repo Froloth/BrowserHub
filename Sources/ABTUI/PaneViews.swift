@@ -16,6 +16,9 @@ struct SemanticTreePane: View {
                 .onChange(of: state.focusedRowID) { _, next in
                     if let next { proxy.scrollTo(next) }
                 }
+                .onChange(of: state.searchCursor) { _, next in
+                    if let next { proxy.scrollTo(next) }
+                }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .border(.single, title: "Page (semantic)")
@@ -50,7 +53,8 @@ struct TreeRows: View {
     }
 }
 
-/// One line of the tree. A click moves focus to it; a click on the focused line activates it.
+/// One line of the tree. A click moves focus to it; a click on the focused line activates it. A search
+/// match is marked `•` and underlined; a link hint shows its letters in brackets.
 struct TreeRowLine: View {
     static let indentLimit = 12
 
@@ -63,10 +67,13 @@ struct TreeRowLine: View {
         let rowID = row.id
         let takesFocus = row.elementNumber != nil
         let isFocused = store.focusedRowID == row.id
+        let isMatch = store.searchMatches.contains(row.id)
+        let badge = TUIBadges.text(for: row.elementNumber.map { [$0] } ?? [], hints: store.hints)
         let indent = String(repeating: "  ", count: min(row.depth, Self.indentLimit))
-        return Text((isFocused ? "▸ " : "  ") + indent + row.label)
-            .bold(isFocused)
-            .dim(!takesFocus)
+        return Text(TUIBadges.gutter(isFocused: isFocused, isMatch: isMatch) + badge + indent + row.label)
+            .bold(isFocused || !badge.isEmpty)
+            .dim(!takesFocus && !isMatch)
+            .underline(isMatch)
             .foregroundStyle(isFocused ? Color.cyan : Color.default)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -125,8 +132,9 @@ struct PixelPane: View {
     var body: some View {
         let actions = input
         let frame = store.pixel
+        let graphics = store.graphics
         return GeometryReader { proxy in
-            PixelCanvas(frame: frame, input: actions, available: proxy.size)
+            PixelCanvas(frame: frame, graphics: graphics, input: actions, available: proxy.size)
                 .onChange(of: proxy.size, initial: true) { _, size in
                     actions.request(.pixelViewport(cols: size.width, rows: size.height))
                 }
@@ -136,25 +144,43 @@ struct PixelPane: View {
     }
 }
 
-/// The picture, sized to the pane, or one line while there is no frame.
+/// The picture, sized to the pane: drawn with the Kitty graphics protocol, or with truecolor half blocks
+/// in any other terminal. One line while there is no frame.
 struct PixelCanvas: View {
     let frame: PixelFrame?
+    let graphics: TerminalGraphicsProtocol
     let input: TUIInput
     let available: TerminalSize
 
     var body: some View {
         let actions = input
         if let frame {
-            KittyImage(frame.image, cellSize: PixelGeometry.fit(pixelSize: frame.image.pixelSize, in: available))
-                .onMouseEvent { event, rect in
-                    guard let intent = PixelGeometry.intent(for: event, imageRect: rect, frame: frame) else {
-                        return false
-                    }
-                    actions.request(intent)
-                    return true
-                }
+            let fitted = PixelGeometry.fit(pixelSize: frame.image.pixelSize, in: available)
+            if graphics == .kitty {
+                KittyImage(frame.image, cellSize: fitted)
+                    .onMouseEvent { event, rect in actions.pixelMouse(event, imageRect: rect) }
+            } else if let rgba = frame.rgba {
+                HalfBlockImage(rgba, cellSize: fitted)
+                    .onMouseEvent { event, rect in actions.pixelMouse(event, imageRect: rect) }
+            } else {
+                Text("waiting for a valid PNG frame…").dim()
+            }
         } else {
             Text("waiting for the first frame of the page…").dim()
         }
+    }
+}
+
+/// The marks in front of a line of the page: focus, a search match, and link hints.
+enum TUIBadges {
+    static func gutter(isFocused: Bool, isMatch: Bool) -> String {
+        isFocused ? "▸ " : isMatch ? "• " : "  "
+    }
+
+    /// `[a] ` for each hint that names one of `refs`, or nothing.
+    static func text(for refs: [Int], hints: [TUIHint]) -> String {
+        guard !hints.isEmpty, !refs.isEmpty else { return "" }
+        let codes = hints.filter { refs.contains($0.ref) }.map { "[\($0.code)]" }
+        return codes.isEmpty ? "" : codes.joined() + " "
     }
 }

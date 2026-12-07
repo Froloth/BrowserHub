@@ -3,7 +3,6 @@ import ABFixtureServer
 import ABProtocol
 import Foundation
 import NIOPosix
-import TerminalDriver
 import Testing
 
 /// `request-human`, `takeover`, `handback` and `wait --for human-done` through the real CLI and daemon,
@@ -232,68 +231,6 @@ struct TakeoverEndToEndTests {
         #expect(!events.contains("http"))
         #expect(!events.contains("s3cret"))
         #expect(!events.contains("cli"))
-    }
-}
-
-/// What a terminal shows after the bytes the TUI wrote. Empty while the last read ends inside a character.
-private enum TerminalScreen {
-    static func text(of bytes: [UInt8], cols: Int = 120, rows: Int = 40) -> String {
-        var cells = Array(repeating: Array(repeating: Character(" "), count: cols), count: rows)
-        var (row, column) = (0, 0)
-        var scalars = Substring(String(bytes: bytes, encoding: .utf8) ?? "").unicodeScalars
-        while let scalar = scalars.popFirst() {
-            guard scalar == "\u{1B}" else {
-                guard scalar.value >= 0x20 else { continue }
-                if row < rows, column < cols { cells[row][column] = Character(scalar) }
-                column += 1
-                continue
-            }
-            guard scalars.popFirst() == "[" else { continue }
-            let parameters = String(String.UnicodeScalarView(scalars.prefix { !("@"..."~").contains($0) }))
-            scalars = scalars.dropFirst(parameters.unicodeScalars.count)
-            guard scalars.popFirst() == "H" else { continue }
-            let position = parameters.split(separator: ";").compactMap { Int($0) }
-            (row, column) = ((position.first ?? 1) - 1, (position.dropFirst().first ?? 1) - 1)
-        }
-        return cells.map { String($0) }.joined(separator: "\n")
-    }
-}
-
-/// `froloth-browser tui` on a pseudo-terminal: what a person types and every byte that comes back.
-private final class TUITerminal {
-    let process = Process()
-    private let pty: PtyPair
-    private(set) var output: [UInt8] = []
-
-    init(cli: CLI) throws {
-        pty = try PtyPair(cols: 120, rows: 40)
-        var environment = ProcessInfo.processInfo.environment.merging(cli.extraEnvironment) { _, extra in extra }
-        environment["FROLOTH_BROWSER_HOME"] = cli.home
-        for name in ["FROLOTH_BROWSER_SOCKET", "FROLOTH_BROWSER_SESSION"] { environment[name] = nil }
-        let terminal = FileHandle(fileDescriptor: pty.ttyFD, closeOnDealloc: false)
-        process.executableURL = CLI.productsDirectory.appendingPathComponent("froloth-browser")
-        process.arguments = ["tui"]
-        process.environment = environment
-        process.standardInput = terminal
-        process.standardOutput = terminal
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-    }
-
-    func type(_ text: String) throws { try pty.writePrimary(Array(text.utf8)) }
-
-    /// Reads until the screen shows `text`, or with nil until the process ended. Returns the screen.
-    @discardableResult
-    func waitFor(_ text: String?) throws -> String {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while true {
-            output += try pty.readPrimary(timeoutMs: 50)
-            let screen = TerminalScreen.text(of: output)
-            if text.map(screen.contains) ?? !process.isRunning { return screen }
-            guard ContinuousClock.now < deadline else {
-                throw ABError(.timeout, "the TUI never showed \(text ?? "its end"):\n\(screen)")
-            }
-        }
     }
 }
 

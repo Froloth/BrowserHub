@@ -1,4 +1,5 @@
 public import ABCore
+public import TerminalUI
 
 /// Something the person at the TUI asked for that needs the daemon. The views only say what is wanted;
 /// the command that owns the daemon connection does it and writes the outcome back into the store.
@@ -25,15 +26,23 @@ public enum BrowserTUIIntent: Sendable, Equatable {
     case pointerClick(x: Double, y: Double)
     /// A wheel turn at a viewport point in CSS pixels.
     case pointerScroll(x: Double, y: Double, deltaY: Double)
+    /// A click of the right or middle button at a viewport point in CSS pixels.
+    case pointerButtonClick(x: Double, y: Double, button: ABCore.MouseButton)
+    /// The left button pressed at one viewport point and released at another.
+    case pointerDrag(from: ViewportPoint, to: ViewportPoint)
+    /// Text for whatever has the focus in the page, as an input method sends it. Stays inside `Redacted`.
+    case insertText(Redacted<String>)
+    /// Draw pixel frames with another image protocol; the stream restarts at a fitting size.
+    case setGraphics(TerminalGraphicsProtocol)
     /// Leave the TUI. Handled by the root view through `exitTerminal`.
     case quit
 
     /// True for what only the holder of the control lease may do.
     public var needsLease: Bool {
         switch self {
-        case .refresh, .takeover, .setMode, .pixelViewport, .quit: false
+        case .refresh, .takeover, .setMode, .pixelViewport, .setGraphics, .quit: false
         case .handback, .click, .fill, .type, .press, .navigate, .back, .forward, .reload, .switchTab,
-            .pointerClick, .pointerScroll:
+            .pointerClick, .pointerScroll, .pointerButtonClick, .pointerDrag, .insertText:
             true
         }
     }

@@ -471,6 +471,39 @@ Screens in `ABTUI` are written as pure SwiftUI-style `View` structs built with `
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
+### Standalone browsing, reader, search and hints
+
+`froloth-browser tui [url]` is also a terminal web browser of its own. `TUICommand+Bootstrap` validates
+`--mode` (`semantic`, `reader`, `pixel`) and `--graphics` (`auto` via `TerminalCapabilities.detectGraphics`,
+`kitty`, `half-block`) before the screen is taken, then either attaches to a running session in watch mode
+(no URL; `--takeover`/`--headed` take the lease) or, with a URL or when no daemon or session exists, starts
+both with `autoStart`, honors `--headed` and the `FROLOTH_BROWSER_*` policy, runs `page.open` and
+`control.takeover`, and hands the lease back on quit.
+
+- **Reader view.** `TUIRequests.snapshot(session:mode:)` reads a `full` snapshot for the reader and an
+  `interactive` one otherwise, both with the 50,000-token budget so an agent's `--diff` baseline is never
+  replaced. The pure `ReaderDocument` turns any snapshot (or its Markdown) into headings, paragraphs with
+  inline `Title [eN]` links, nested `•` lists, `│` table rows, `▌ [Alert]` callouts, `[image: alt]` and
+  form controls, wrapped to `min(max(24, width - 4), 76)` columns. Protected fields show only `••••`.
+  Every `@eN` takes focus with `▸` and activates exactly as in the semantic tree.
+- **Find and hints.** `/` (or `:find`) matches rows or reader blocks case-insensitively; `n`/`N` wrap.
+  `f` gives every focusable element a fixed-length, prefix-free home-row code (`a`…`l`, then `aa`…), and a
+  unique prefix focuses and activates it. Matches are marked `•` and underlined, hints `[a]`, never by
+  color alone.
+- **Layout.** `l` or `:logs` toggles the log column; it is also dropped below 64 columns.
+
+### Pixel view: half blocks, insert mode and the pointer
+
+- `BrowserTUIState.graphics` defaults to Kitty. With `.halfBlock`, `PixelFrame.rgba` is decoded lazily by
+  `PNGDecoder.decodeRGBA` and drawn by `HalfBlockImage` (`▀`, foreground the top pixel, background the
+  bottom one), and frames are requested at 2×4 pixels per cell instead of 10×20. `:graphics` switches
+  protocols and restarts the screencast.
+- `i` (lease required) enters `PIXEL INSERT`: every key becomes `control.humanInput` `press` (named keys,
+  modifiers, single-scalar characters) or `insertText` (multi-scalar characters) at once. `promptText`
+  stays empty, so typed text is never stored, drawn or logged; `Esc` or `Ctrl+]` leaves.
+- `handlePixelMouse` keeps the left-button press point: a press clicks, a release elsewhere after a move
+  drags (`mouseDrag`); right and middle presses click with that button; the wheel scrolls.
+
 ### Control lease (pure state machine in `ABCore`)
 
 ```
@@ -486,7 +519,7 @@ AgentControl ──request(reason)──▶ HandoffRequested ──accept──�
 | Level | Method | State kept | Use | Phase |
 | --- | --- | --- | --- | --- |
 | 1 | Semantic control in the terminal: move focus across refs, type, click, masked input | Everything (same browser) | Login, 2FA codes; works over SSH | 3 |
-| 2 | Pixel view in the terminal (`Page.startScreencast`, Kitty graphics protocol) with mouse forwarding | Everything | Image CAPTCHAs | 4 |
+| 2 | Pixel view in the terminal (`Page.startScreencast`, Kitty graphics or truecolor half blocks) with mouse and keyboard forwarding | Everything | Image CAPTCHAs | 4 |
 | 3 | Relaunch headed (`takeover --headed`) | Cookies and tabs only | Passkeys, sites that reject headless | 2 and 3 |
 
 Takeover must also work without the TUI: `takeover`, `handback` and exit code 7 give CLI and MCP agents
@@ -618,6 +651,7 @@ the Linux branch of `ABSystem` is unverified until that CI exists.
 | M4.1 HAR, trace export, and action recording and replay | HAR 1.2 export, `Tracing.start/end` export, and redacted `record`/`replay` keeping password and secret values out of recordings | Done |
 | M4.2 Performance budgets, TUI frame profiler, and fuzzing | `scripts/measure-cli-latency.sh` CLI latency gates, `TestRenderer` frame-budget tests (zero idle wakeups, bounded dirty cells), and deterministic seeded fuzzing | Done |
 | M4.3 Schema freeze, distribution, and engine protocol evaluation | Canonical JSON + MCP v1 schema (`Tests/Fixtures/schema-v1.json`), `scripts/package-release.sh`, [ADR 0007](adr/0007-second-engine-evaluation.md), and [ADR 0008](adr/0008-distribution-and-binary-name.md) | Done |
+| M4.4 Standalone terminal browser | `tui [url]` bootstrap (daemon, session, `page.open`, lease), reader view (`ReaderDocument`), `/` find, `f` link hints, `l` log toggle, `HalfBlockImage` truecolor fallback, `i` pixel insert mode, right/middle click and drag forwarding; CLI `hover`/`select`/`drag`/`scroll` and resilient `@eN` replay | Done |
 
 ### Verification layers
 
@@ -627,7 +661,7 @@ the Linux branch of `ABSystem` is unverified until that CI exists.
 | 2. Scripted CDP | `CDPConnection`; the request router without a browser | `ScriptedTransport`, no browser | Implemented |
 | 3. Real Chrome | Launch, multi-frame/shadow-root/OOPIF snapshot collection, action execution, navigation/history/wait, multi-tab and popup isolation, `text=`/`role=` across shadow roots and frames, viewport, budgets, text mode and diffs | `ABFixtureServer` and headless Chrome | Implemented |
 | 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor, all 13 page commands, `tab list/new/switch/close`, `--tab`, concurrent FIFO queue, login E2E | Private `FROLOTH_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` against both `ab-fake-browser` and real Chrome | Implemented |
-| 5. TUI | Declarative views, layout, list stability, off-thread frame coalescing, and raw terminal | Headless `TestRenderer` (6-state matrix at `120x40` and `80x24`, frame-budget assertions, Level 2 pixel mouse forwarding) and `PtyPair` (`TerminalDriver`) + real Chrome takeover E2E | Implemented |
+| 5. TUI | Declarative views, layout, list stability, off-thread frame coalescing, and raw terminal | Headless `TestRenderer` (7-state matrix at `120x40` and `80x24`, frame-budget assertions, reader/search/hints, half-block frames from real PNG bytes, pixel insert and pointer forwarding) and `PtyPair` (`TerminalDriver`) + real Chrome takeover and standalone-browser E2E | Implemented |
 
 The fixture server listens on `127.0.0.1` with a system-chosen port. The same server answers for
 `localhost`, which Chrome treats as another site, so one server produces cross-site frames. Fixture pages

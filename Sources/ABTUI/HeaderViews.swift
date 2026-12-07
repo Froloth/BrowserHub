@@ -87,6 +87,9 @@ struct URLBar: View {
             ClickLabel(text: Self.modeLabel("Semantic", isActive: mode == .semantic)) {
                 actions.request(.setMode(.semantic))
             }
+            ClickLabel(text: Self.modeLabel("Reader", isActive: mode == .reader)) {
+                actions.request(.setMode(.reader))
+            }
             ClickLabel(text: Self.modeLabel("Pixel", isActive: mode == .pixel)) {
                 actions.request(.setMode(.pixel))
             }
@@ -128,9 +131,11 @@ struct BannerBar: View {
     }
 }
 
-/// The last line: key hints and status, the `:` command line, or the input of one element.
+/// The last line: key hints and status, the `:` command line, the input of one element, find in page,
+/// link hints, or the pixel insert banner.
 struct PromptBar: View {
-    static let hints = "↑↓ focus · ⏎ act · t take over · h hand back · p pixel · r read · : cmd · q quit"
+    static let hints = "⏎ act · t take · h back · v reader · p pixel · / find · f hint · : cmd · q quit"
+    static let pixelHints = "i insert · click/drag/wheel → page · p text · t take · h back · : cmd · q quit"
 
     let store: ObservableStore<BrowserTUIState>
     let input: TUIInput
@@ -155,9 +160,10 @@ struct PromptBar: View {
     /// The field that has the keyboard while a prompt is open.
     static func field(of prompt: TUIPrompt) -> TUIFocusField? {
         switch prompt {
-        case .idle: nil
+        case .idle, .hint, .pixelInsert: nil
         case .command: .command
         case .editor: .editor
+        case .search: .search
         }
     }
 
@@ -184,7 +190,25 @@ struct PromptBar: View {
                 }
                 Text("⏎ send · esc cancel").dim()
             }
+        case .search:
+            HStack(alignment: .top, spacing: 0) {
+                Text("/ ").bold()
+                TextField("find in page", text: text).id(edits).focused(focus, equals: .search)
+            }
+        case .hint:
+            HintPrompt(store: store)
+        case .pixelInsert:
+            Text(BrowserTUIState.pixelInsertBanner).bold().foregroundStyle(TUITone.human.color)
         }
+    }
+}
+
+/// The prompt line while link hints are shown: what was typed and how many hints still match.
+struct HintPrompt: View {
+    let store: ObservableStore<BrowserTUIState>
+
+    var body: some View {
+        Text("follow hint ▸ \(store.promptText) (\(store.hints.count) matching · esc cancel)").bold()
     }
 }
 
@@ -195,7 +219,7 @@ struct IdlePrompt: View {
     var body: some View {
         let status = store.status
         if status.isEmpty {
-            Text(PromptBar.hints).dim()
+            Text(store.mode == .pixel ? PromptBar.pixelHints : PromptBar.hints).dim()
         } else {
             Text(status)
         }

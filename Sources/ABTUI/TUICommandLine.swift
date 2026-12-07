@@ -1,4 +1,5 @@
-import ABCore
+public import ABCore
+public import TerminalUI
 
 /// What a line typed after `:` asks for.
 public enum TUICommandOutcome: Sendable, Equatable {
@@ -7,13 +8,20 @@ public enum TUICommandOutcome: Sendable, Equatable {
     case edit(TUIEditor)
     /// The line cannot run. The text says why.
     case failure(String)
+    /// Show or hide the logs beside the page.
+    case toggleLogs
+    /// Find text in the page, as `/` does.
+    case find(String)
+    /// Draw the pixel view with another image protocol.
+    case graphics(TerminalGraphicsProtocol)
 }
 
 /// Parses the `:` command line. Pure: it reads the state and changes nothing.
 public enum TUICommandLine {
     public static let help =
         "q · takeover · handback · open <url> · back · forward · reload · click @eN · fill @eN · "
-        + "type @eN · press <key> [@eN] · tab tN · pixel · semantic · refresh"
+        + "type @eN · press <key> [@eN] · tab tN · semantic · reader · pixel · logs · find <text> · "
+        + "graphics kitty|half-block · refresh"
 
     private static let simple: [String: BrowserTUIIntent] = [
         "q": .quit, "quit": .quit, "exit": .quit,
@@ -21,7 +29,10 @@ public enum TUICommandLine {
         "h": .handback, "handback": .handback,
         "r": .refresh, "refresh": .refresh, "snapshot": .refresh,
         "back": .back, "forward": .forward, "reload": .reload,
-        "pixel": .setMode(.pixel), "semantic": .setMode(.semantic)
+        "pixel": .setMode(.pixel), "semantic": .setMode(.semantic), "reader": .setMode(.reader)
+    ]
+    private static let graphicsNames: [String: TerminalGraphicsProtocol] = [
+        "kitty": .kitty, "half": .halfBlock, "half-block": .halfBlock, "halfblock": .halfBlock
     ]
 
     public static func parse(_ line: String, rows: [TreeRow]) -> TUICommandOutcome {
@@ -38,17 +49,38 @@ public enum TUICommandLine {
         case "type": return edit(.type, arguments, rows: rows)
         case "press": return press(arguments)
         case "tab": return tab(arguments)
-        default: return .failure("unknown command \(TUIText.clipped(verb, to: 24)): \(help)")
+        default: return scene(verb, arguments)
         }
+    }
+
+    /// The commands that change only the scene: the logs, find in page, and the image protocol.
+    private static func scene(_ verb: String, _ arguments: [String]) -> TUICommandOutcome {
+        switch verb {
+        case "logs":
+            return arguments.isEmpty ? .toggleLogs : .failure("logs takes no argument")
+        case "find":
+            let query = arguments.joined(separator: " ")
+            return query.isEmpty ? .failure("usage: find <text>") : .find(query)
+        case "graphics":
+            guard arguments.count == 1, let name = graphicsNames[arguments[0].lowercased()] else {
+                return .failure("usage: graphics kitty|half-block")
+            }
+            return .graphics(name)
+        default:
+            return .failure("unknown command \(TUIText.clipped(verb, to: 24)): \(help)")
+        }
+    }
+
+    /// A URL typed by a person: `http`, `https` or `about:blank`, and a bare host as `https`.
+    public static func pageURL(_ text: String) -> PageURL? {
+        let candidates = text.contains("://") || text == "about:blank" ? [text] : [text, "https://" + text]
+        return candidates.lazy.compactMap { try? PageURL(parsing: $0) }.first
     }
 
     private static func open(_ arguments: [String]) -> TUICommandOutcome {
         guard arguments.count == 1, let text = arguments.first else { return .failure("usage: open <url>") }
-        let candidates = text.contains("://") || text == "about:blank" ? [text] : [text, "https://" + text]
-        for candidate in candidates {
-            if let url = try? PageURL(parsing: candidate) { return .intent(.navigate(url)) }
-        }
-        return .failure("not an http or https URL")
+        guard let url = pageURL(text) else { return .failure("not an http or https URL") }
+        return .intent(.navigate(url))
     }
 
     private static func click(_ arguments: [String]) -> TUICommandOutcome {

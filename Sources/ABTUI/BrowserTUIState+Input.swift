@@ -18,9 +18,21 @@ private enum KeyCommand: Sendable {
     /// Open the command line with this text already in it.
     case openCommand(String)
     case intent(BrowserTUIIntent)
-    case toggleMode
     /// Move focus this many rows, or scroll the pixel view by as many lines.
     case step(Int)
+    case local(TUILocalCommand)
+}
+
+/// What a key changes in the scene itself: the view, the logs, search, hints and pixel insert.
+enum TUILocalCommand: Sendable {
+    case toggleReader
+    case togglePixel
+    case toggleLogs
+    case search
+    case nextMatch
+    case previousMatch
+    case hints
+    case pixelInsert
 }
 
 /// Keyboard and prompt handling as pure state changes. Every function returns the intents it leaves
@@ -35,8 +47,9 @@ extension BrowserTUIState {
         ":": .openCommand(""), "o": .openCommand("open "),
         "q": .intent(.quit), "t": .intent(.takeover), "h": .intent(.handback), "r": .intent(.refresh),
         "R": .intent(.reload), "[": .intent(.back), "]": .intent(.forward),
-        "p": .toggleMode,
-        "j": .step(1), "k": .step(-1), "g": .step(-farStep), "G": .step(farStep)
+        "j": .step(1), "k": .step(-1), "g": .step(-farStep), "G": .step(farStep),
+        "v": .local(.toggleReader), "p": .local(.togglePixel), "l": .local(.toggleLogs), "/": .local(.search),
+        "n": .local(.nextMatch), "N": .local(.previousMatch), "f": .local(.hints), "i": .local(.pixelInsert)
     ]
 
     private static let keySteps: [KeyEquivalent: Int] = [
@@ -46,7 +59,15 @@ extension BrowserTUIState {
     /// A key that reached the scene: every key while the prompt is closed, and the keys a focused field
     /// did not take while it is open.
     public mutating func handle(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome {
-        guard prompt == .idle else { return handlePromptKey(press) }
+        switch prompt {
+        case .idle: handleIdleKey(press)
+        case .pixelInsert: handlePixelInsertKey(press)
+        case .hint: handleHintKey(press)
+        case .command, .editor, .search: handlePromptKey(press)
+        }
+    }
+
+    private mutating func handleIdleKey(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome {
         guard press.modifiers.subtracting(.shift).isEmpty else { return .ignored }
         if let step = Self.keySteps[press.key] { return .handled(self.step(step)) }
         switch press.key {
@@ -101,10 +122,10 @@ extension BrowserTUIState {
             return .handled()
         case .intent(let intent):
             return .handled(admit(intent))
-        case .toggleMode:
-            return .handled(admit(.setMode(mode == .semantic ? .pixel : .semantic)))
         case .step(let count):
             return .handled(step(count))
+        case .local(let command):
+            return run(command)
         case nil:
             return .ignored
         }
@@ -119,8 +140,7 @@ extension BrowserTUIState {
         }
         if case .setMode(let next) = intent {
             guard next != mode else { return [] }
-            mode = next
-            if next == .semantic { pixel = nil }
+            switchMode(to: next)
         }
         return [intent]
     }
@@ -141,7 +161,7 @@ extension BrowserTUIState {
 
     /// Return on the focused row: a click, or the input for a field.
     public mutating func activateFocusedRow() -> [BrowserTUIIntent] {
-        guard mode == .semantic else { return [] }
+        guard mode != .pixel else { return [] }
         guard let row = focusedRow, let number = row.elementNumber else {
             status = rows.isEmpty ? "nothing to act on yet" : "move to an element with ↑ and ↓ first"
             return []
@@ -178,6 +198,7 @@ extension BrowserTUIState {
     public mutating func cancelPrompt() {
         prompt = .idle
         promptText = ""
+        hints = []
     }
 
     /// Return in the prompt: runs the command line, or sends the text of the input to its element.
@@ -187,10 +208,12 @@ extension BrowserTUIState {
         let submitted = prompt
         cancelPrompt()
         switch submitted {
-        case .idle:
+        case .idle, .hint, .pixelInsert:
             return []
         case .command:
             return run(commandLine: text)
+        case .search:
+            return search(text)
         case .editor(let editor):
             guard lease.isHeldHere else {
                 status = Self.takeoverHint
@@ -220,6 +243,12 @@ extension BrowserTUIState {
         case .failure(let message):
             status = message
             return []
+        case .toggleLogs:
+            return run(.toggleLogs).intents
+        case .find(let query):
+            return search(query)
+        case .graphics(let protocolName):
+            return setGraphics(protocolName)
         }
     }
 }
