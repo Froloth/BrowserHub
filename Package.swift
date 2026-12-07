@@ -54,7 +54,7 @@ let package = Package(
         .executableTarget(
             name: "agent-browser",
             dependencies: [
-                "ABClient", "ABCore", "ABProtocol", "ABSystem", nioPosix,
+                "ABChromium", "ABClient", "ABCore", "ABProtocol", "ABSystem", nioPosix,
                 .product(name: "ArgumentParser", package: "swift-argument-parser")
             ],
             swiftSettings: strict

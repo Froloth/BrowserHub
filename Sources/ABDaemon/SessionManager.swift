@@ -328,7 +328,9 @@ extension SessionManager {
 extension SessionManager {
     /// Starts a browser for the session on its profile and watches it for an exit.
     func startBrowser(_ id: SessionID, profile: ProfileName?, headless: Bool) async throws(ABError) -> ChromiumBrowser {
-        let executable = try BrowserLocator.locate(explicitPath: nil, environment: environment) { path in
+        let executable = try BrowserLocator.locate(
+            explicitPath: nil, environment: environment, home: paths.home
+        ) { path in
             FileManager.default.isExecutableFile(atPath: path)
         }
         let sessionDirectory = paths.sessionDirectory(id)

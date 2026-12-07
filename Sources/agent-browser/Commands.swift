@@ -46,7 +46,8 @@ struct Root: AsyncParsableCommand {
             EmulateCommand.self,
             EventsCommand.self,
             SessionCommand.self,
-            DaemonCommand.self
+            DaemonCommand.self,
+            InstallCommand.self
         ]
     )
 }

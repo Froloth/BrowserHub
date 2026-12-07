@@ -1,8 +1,3 @@
-// `agent-browser` does not depend on `ABChromium` yet, so this file is compiled out until it does.
-// To enable it: add "ABChromium" to the `agent-browser` target dependencies in Package.swift, delete the
-// `#if AB_INSTALL_COMMAND` guard below, and list `InstallCommand.self` in `Root.configuration.subcommands`.
-#if AB_INSTALL_COMMAND
-
 import ABChromium
 import ABCore
 import ABSystem
@@ -71,5 +66,3 @@ struct InstallCommand: ABCommand {
         return try CommandOutput(outcome, text: text)
     }
 }
-
-#endif
