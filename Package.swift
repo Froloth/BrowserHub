@@ -28,6 +28,9 @@ let package = Package(
         .target(name: "ABCore", swiftSettings: strict),
         .target(name: "ABProtocol", dependencies: ["ABCore"], swiftSettings: strict),
 
+        // Pure views, layout and cell encoding plus the two TUI actors. No I/O, no NIO, no platform libc.
+        .target(name: "ABTUI", dependencies: ["ABCore", "ABProtocol"], swiftSettings: strict),
+
         // Boundary modules.
         .target(name: "ABSystem", swiftSettings: strict),
         .target(name: "ABTransport", dependencies: ["ABCore", nioCore, nioPosix], swiftSettings: strict),
@@ -69,6 +72,9 @@ let package = Package(
         .testTarget(name: "ABCoreTests", dependencies: ["ABCore"], swiftSettings: strict),
         .testTarget(name: "ABProtocolTests", dependencies: ["ABCore", "ABProtocol"], swiftSettings: strict),
         .testTarget(name: "ABCDPTests", dependencies: ["ABCore", "ABCDP"], swiftSettings: strict),
+        .testTarget(
+            name: "ABTUITests", dependencies: ["ABCore", "ABProtocol", "ABTUI", "ABSystem"],
+            swiftSettings: strict),
         .testTarget(
             name: "ABDaemonTests", dependencies: ["ABCore", "ABProtocol", "ABDaemon", "ABSystem", nioPosix],
             swiftSettings: strict),

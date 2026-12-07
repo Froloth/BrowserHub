@@ -98,6 +98,16 @@
             skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
+               BlueprintIdentifier = "ABTUITests"
+               BuildableName = "ABTUITests"
+               BlueprintName = "ABTUITests"
+               ReferencedContainer = "container:">
+            </BuildableReference>
+         </TestableReference>
+         <TestableReference
+            skipped = "NO">
+            <BuildableReference
+               BuildableIdentifier = "primary"
                BlueprintIdentifier = "ABDaemonTests"
                BuildableName = "ABDaemonTests"
                BlueprintName = "ABDaemonTests"
