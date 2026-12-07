@@ -610,9 +610,9 @@ killed daemon once the janitor has run.
 | --- | --- | --- |
 | M2.0 Multi-tab and popups | `TabID`, `TabInfo`, `BrowserTabs`, per-tab `BrowserPage` event isolation, `--tab`, `openedTab`, `tab list/new/switch/close` | Done |
 | M2.1 Selector grammar and snapshot budgets | `text=…`, `role=…`, `--mode text`, `--diff`, `--viewport`, `--scope`, `--depth`, `--max-tokens` | Done |
-| M2.2 Dialogs, secret input, and policy engine | JS dialogs, `fill --secret-stdin` / `--secret-env` with `Redacted<T>`, `PolicyEngine` allow/deny rules | Next |
-| M2.3 Cookies, storage, downloads, uploads, and PDF | `Storage.*` cookies and storage, sandboxed downloads and uploads, PDF export | |
-| M2.4 Network, console, emulation, and event streaming | Network and console inspection, interception, viewport emulation, sequenced NDJSON `events --watch` deltas for `ABTUI` `Source` slots | |
+| M2.2 Dialogs, secret input, and policy engine | JS dialogs, `fill --secret-stdin` / `--secret-env` with `Redacted<T>`, `PolicyEngine` allow/deny rules | Done |
+| M2.3 Cookies, storage, downloads, uploads, and PDF | `Storage.*` cookies and storage, sandboxed downloads and uploads, PDF export | Done |
+| M2.4 Network, console, emulation, and event streaming | Network and console inspection, interception, viewport emulation, sequenced NDJSON `events --watch` deltas for `ABTUI` `Source` slots | Next |
 | M2.5 Session journal, resume, and headed relaunch | `state.json`, `session resume`, headed relaunch carrying cookies and tabs | |
 | M2.6 Managed browser install and Linux CI | `agent-browser install` (pinned Chrome for Testing), Linux CI (`ProcessTable`, unit and browser suites) | |
 
@@ -628,8 +628,8 @@ the Linux branch of `ABSystem` is unverified until that CI exists.
 
 | Milestone | Content | State |
 | --- | --- | --- |
-| M3.0 Declarative `ABTUI` core and layout | `TUIView`, `@TUIBuilder`, `SlotStore` (`SlotMask`), `VStack`/`HStack`/`ZStack`/`Grid`/`ViewThatFits`, relayout boundaries, grapheme width table and 4,096-entry LRU `TextShaper`, `CellBuffer`, `ANSIDiffEncoder` (`DECSET 2026`), `TUITestDriver`, and `PurityTests` gate | |
-| M3.1 Off-thread render pipeline, `List` stability, and raw terminal | `TUISessionActor`, `TUIRenderActor` (`withTaskGroup` shaping, latest-wins backpressure, zero idle timers), `ScrollView(anchor: .bottom)`, keyed `List` (`lazyMargin`, `lazyKeep`, LIS anchor), `exclusive` async actions, `ABSystem` raw `termios`/`TIOCGWINSZ`/`SIGWINCH`, seeded `ListStabilityTests`, and a `pty` smoke test | |
+| M3.0 Declarative `ABTUI` core and layout | `TUIView`, `@TUIBuilder`, `SlotStore` (`SlotMask`), `VStack`/`HStack`/`ZStack`/`Grid`/`ViewThatFits`, relayout boundaries, grapheme width table and 4,096-entry LRU `TextShaper`, `CellBuffer`, `ANSIDiffEncoder` (`DECSET 2026`), `TUITestDriver`, and `PurityTests` gate | Done |
+| M3.1 Off-thread render pipeline, `List` stability, and raw terminal | `TUISessionActor`, `TUIRenderActor` (`withTaskGroup` shaping, latest-wins backpressure, zero idle timers), `ScrollView(anchor: .bottom)`, keyed `List` (`lazyMargin`, `lazyKeep`, LIS anchor), `exclusive` async actions, `ABSystem` raw `termios`/`TIOCGWINSZ`/`SIGWINCH`, seeded `ListStabilityTests`, and a `pty` smoke test | Done |
 | M3.2 Control lease, gate detection, and CLI takeover | `ControlLease` in `ABCore`, auth and CAPTCHA gate detection, `takeover`, `handback`, `wait --for human-done`, exit code 7, and redacted human input logging | |
 | M3.3 Interactive `agent-browser tui` screens and Level 1 takeover | Session and tab bar, URL bar, LIS-anchored `@eN` tree with focus and `SecureField` masked input, bottom-pinned action, console, and network panes over `events --watch` `Source` streams, command bar, and `pty` plus Chrome takeover tests | |
 | M3.4 `ABMCP` stdio bridge and external `connect` | One-to-one MCP tools generated from `CommandCatalog` (including `takeover` and `handback`), plus WebSocket `connect` to an externally started browser | |
