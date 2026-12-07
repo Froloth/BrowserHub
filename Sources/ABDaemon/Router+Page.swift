@@ -62,8 +62,10 @@ extension Router {
             outcome = try await pageFill(try decode(PageFillParams.self, from: request))
         case .pageType:
             outcome = try await pageType(try decode(PageTypeParams.self, from: request))
-        default:
+        case .pagePress:
             outcome = try await pagePress(try decode(PagePressParams.self, from: request))
+        default:
+            outcome = try await pointerAction(method, request)
         }
         return try reply(request, Self.actionResult(outcome))
     }
@@ -102,7 +104,7 @@ extension Router {
 
     /// Runs an action. When it navigates the tab to a host the session policy blocks, the tab is left on
     /// `about:blank` and the action fails with `policy_blocked`.
-    private func performAction(
+    func performAction(
         session: SessionID,
         tab: TabID?,
         timeout: Duration,

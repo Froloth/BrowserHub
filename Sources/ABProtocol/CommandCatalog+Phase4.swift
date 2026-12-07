@@ -1,5 +1,5 @@
-/// The descriptors of Phase 4 screencast, HAR, trace, and action-recording commands, as the closing
-/// family in the `CommandCatalog` ring.
+/// The descriptors of Phase 4 screencast, HAR, trace, and action-recording commands: the family of the
+/// `CommandCatalog` ring before the closing one in `CommandCatalog+AdvancedActions`.
 extension CommandCatalog {
     static func phase4Descriptor(for method: RPCMethod) -> CommandDescriptor {
         switch method {
@@ -10,7 +10,7 @@ extension CommandCatalog {
         case .recordStart: recordStartDescriptor
         case .recordStop: recordStopDescriptor
         case .recordStatus: recordStatusDescriptor
-        default: daemonDescriptor(for: method)
+        default: advancedActionDescriptor(for: method)
         }
     }
 

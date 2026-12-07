@@ -67,34 +67,61 @@ extension BrowserPage {
 
 // MARK: - Pointer input of the pixel view
 
-/// What a person does with the pointer on the picture of the page.
+/// What a person does with the pointer or the keyboard on the picture of the page.
 private enum PointerInput: Sendable {
-    case click
-    case wheel(deltaY: Double)
+    case click(at: TargetResolver.Point, button: MouseButton, count: Int)
+    case wheel(at: TargetResolver.Point, deltaY: Double)
+    case move(to: TargetResolver.Point)
+    case drag(from: TargetResolver.Point, to: TargetResolver.Point)
+    /// Text for whatever has the focus; it names no point.
+    case insertText(String)
 }
 
 extension BrowserPage {
     /// How long a pointer action waits for the screencast to show what it did.
     static let pointerFrameWait: Duration = .milliseconds(400)
 
-    /// Presses and releases the left button at a viewport point in CSS pixels. The browser decides what
-    /// is under the point, as it does for a real pointer.
+    /// Presses and releases a button at a viewport point in CSS pixels. The browser decides what is
+    /// under the point, as it does for a real pointer.
     public func viewportClick(
-        x: Double, y: Double, timeout: Duration = .seconds(10)
+        x: Double, y: Double, button: MouseButton = .left, clickCount: Int = 1, timeout: Duration = .seconds(10)
     ) async throws(ABError) -> ActionOutcome {
-        try await runPointer(.click, at: TargetResolver.Point(x: x, y: y), timeout: timeout)
+        try await runPointer(
+            .click(at: TargetResolver.Point(x: x, y: y), button: button, count: clickCount), timeout: timeout)
     }
 
     /// Turns the wheel at a viewport point. A positive `deltaY` scrolls toward the end of the page.
     public func viewportScroll(
         x: Double, y: Double, deltaY: Double, timeout: Duration = .seconds(10)
     ) async throws(ABError) -> ActionOutcome {
-        try await runPointer(.wheel(deltaY: deltaY), at: TargetResolver.Point(x: x, y: y), timeout: timeout)
+        try await runPointer(.wheel(at: TargetResolver.Point(x: x, y: y), deltaY: deltaY), timeout: timeout)
     }
 
-    private func runPointer(
-        _ input: PointerInput, at point: TargetResolver.Point, timeout: Duration
+    /// Moves the pointer to a viewport point without pressing a button.
+    public func viewportMove(
+        x: Double, y: Double, timeout: Duration = .seconds(10)
     ) async throws(ABError) -> ActionOutcome {
+        try await runPointer(.move(to: TargetResolver.Point(x: x, y: y)), timeout: timeout)
+    }
+
+    /// Presses the left button at one viewport point and releases it at another. When the element under
+    /// the first point is draggable, the page also gets the HTML5 drag-and-drop events.
+    public func viewportDrag(
+        fromX: Double, fromY: Double, toX: Double, toY: Double, timeout: Duration = .seconds(10)
+    ) async throws(ABError) -> ActionOutcome {
+        let start = TargetResolver.Point(x: fromX, y: fromY)
+        return try await runPointer(.drag(from: start, to: TargetResolver.Point(x: toX, y: toY)), timeout: timeout)
+    }
+
+    /// Sends text to whatever has the focus in the page, as a paste or an input method does. The text is
+    /// never part of a log line or an error.
+    public func viewportInsertText(
+        _ text: String, timeout: Duration = .seconds(10)
+    ) async throws(ABError) -> ActionOutcome {
+        try await runPointer(.insertText(text), timeout: timeout)
+    }
+
+    private func runPointer(_ input: PointerInput, timeout: Duration) async throws(ABError) -> ActionOutcome {
         try await ensureAttached()
         let preGeneration = refs.generation
         let preURL = currentURL
@@ -102,9 +129,10 @@ extension BrowserPage {
             let deadline = clock.now + timeout
             let preLoaderID = mainLoaderID
             let preFrame = screencast.sequence
-            try await dispatch(input, at: point, deadline: deadline)
+            try await dispatch(input, deadline: deadline)
             try await waitForActionSettle(preMainLoaderID: preLoaderID, deadline: deadline)
-            await waitForScreencastFrame(after: preFrame, until: min(deadline, clock.now + Self.pointerFrameWait))
+            let frameWait = if case .insertText = input { Self.actionFrameWait } else { Self.pointerFrameWait }
+            await waitForScreencastFrame(after: preFrame, until: min(deadline, clock.now + frameWait))
             await waitForPendingOOPIFs(until: deadline)
             let summary = await readPageSummary()
             let navigated = refs.generation != preGeneration || summary.url != preURL
@@ -120,14 +148,13 @@ extension BrowserPage {
     }
 
     /// Sends the input to the main frame; the browser routes it to the frame under the point.
-    private func dispatch(
-        _ input: PointerInput, at point: TargetResolver.Point, deadline: ContinuousClock.Instant
-    ) async throws(ABError) {
+    private func dispatch(_ input: PointerInput, deadline: ContinuousClock.Instant) async throws(ABError) {
         switch input {
-        case .click:
+        case let .click(point, button, count):
             try await ActionExecutor.dispatchMouseClick(
-                point: point, button: .left, count: 1, sessionID: mainSessionID, on: self)
-        case .wheel(let deltaY):
+                point: point, button: button, count: count, sessionID: mainSessionID, on: self)
+        case let .wheel(point, deltaY):
+            // The frame under the point may belong to another process, so the scroll is not waited for.
             let params: JSONValue = [
                 "type": "mouseWheel", "x": .number(point.x), "y": .number(point.y), "deltaX": 0,
                 "deltaY": .number(deltaY)
@@ -135,6 +162,58 @@ extension BrowserPage {
             _ = try await sendWithDeadline(deadline, what: "wheel input") { [self] in
                 try await self.send("Input.dispatchMouseEvent", params: params, sessionID: self.mainSessionID)
             }
+        case .move(let point):
+            try await ActionExecutor.movePointer(to: point, sessionID: mainSessionID, on: self)
+        case let .drag(start, end):
+            let gesture = ActionExecutor.DragGesture(from: start, to: end, sessionID: mainSessionID)
+            let handles = try await viewportDragHandles(from: start, to: end)
+            try await ActionExecutor.drag(gesture, handles: handles, deadline: deadline, on: self)
+        case .insertText(let text):
+            let sessionID = await focusedFrameSessionID()
+            _ = try await sendWithDeadline(deadline, what: "text input") { [self] in
+                try await self.send("Input.insertText", params: ["text": .string(text)], sessionID: sessionID)
+            }
         }
+    }
+
+    /// The elements of the main document under the two ends of a drag. Nil when either point is empty.
+    private func viewportDragHandles(
+        from start: TargetResolver.Point, to end: TargetResolver.Point
+    ) async throws(ABError) -> ActionExecutor.DragHandles? {
+        let contextID = try await isolatedContextID(frameID: mainFrameID, sessionID: mainSessionID)
+        var objectIDs: [String] = []
+        for point in [start, end] {
+            let found = try await send(
+                "Runtime.evaluate",
+                params: [
+                    "expression": .string("document.elementFromPoint(\(point.x), \(point.y))"),
+                    "contextId": .number(Double(contextID)),
+                    "returnByValue": false
+                ],
+                sessionID: mainSessionID)
+            guard let objectID = found["result"]?["objectId"]?.stringValue else { return nil }
+            objectIDs.append(objectID)
+        }
+        return ActionExecutor.DragHandles(source: objectIDs[0], destination: objectIDs[1], sessionID: mainSessionID)
+    }
+
+    /// The CDP session of the frame that has the focus: the main one, or the session of the out-of-process
+    /// frame the focus is in. A frame of the same process shares its parent's session.
+    private func focusedFrameSessionID() async -> String {
+        var sessionID = mainSessionID
+        // A page nests frames a few levels deep at most; the bound keeps a broken page from looping.
+        for _ in 0..<8 {
+            guard let active = try? await sendAllowingRemoteFailure(
+                "Runtime.evaluate", params: ["expression": "document.activeElement", "returnByValue": false],
+                sessionID: sessionID),
+                let objectID = active["result"]?["objectId"]?.stringValue,
+                let described = try? await sendAllowingRemoteFailure(
+                    "DOM.describeNode", params: ["objectId": .string(objectID)], sessionID: sessionID),
+                let frameID = described["node"]?["frameId"]?.stringValue,
+                let child = frameSessions[frameID], child != sessionID
+            else { break }
+            sessionID = child
+        }
+        return sessionID
     }
 }

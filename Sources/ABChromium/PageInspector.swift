@@ -299,23 +299,6 @@ extension PageInspector {
         return nil
     }
 
-    static func nodeAtLocation(
-        _ point: TargetResolver.Point,
-        sessionID: String,
-        on page: isolated BrowserPage
-    ) async throws(ABError) -> Int? {
-        let hit = try await page.sendAllowingRemoteFailure(
-            "DOM.getNodeForLocation",
-            params: [
-                "x": .number(Double(Int(point.x.rounded()))),
-                "y": .number(Double(Int(point.y.rounded()))),
-                "includeUserAgentShadowDOM": true
-            ],
-            sessionID: sessionID
-        )
-        return hit?["backendNodeId"]?.intValue
-    }
-
     /// Walks from `sessionID` up through OOPIF parents, returning each resolvable frame owner innermost first.
     private static func frameOwners(
         forSession sessionID: String,

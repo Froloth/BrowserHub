@@ -5,7 +5,7 @@ internal import Foundation
 /// Wait conditions and property reads are delegated to `PageWaiter` and `PageInspector`.
 enum ActionExecutor {
     /// Page state captured before the first step, used to classify the action's effect.
-    private struct ActionBaseline {
+    struct ActionBaseline {
         var deadline: ContinuousClock.Instant
         var generation: Int
         var url: String
@@ -14,13 +14,17 @@ enum ActionExecutor {
     }
 
     /// State carried between plan steps.
-    private struct ExecutionState {
+    struct ExecutionState {
         var targetSpec: TargetResolver.TargetSpec?
         var resolvedElement: BrowserPage.ResolvedElement?
         var clickPoint: TargetResolver.Point?
         var isSelectOptionClick = false
         var targetDOMSeqBefore: Int?
         var shouldScrollIntoView = false
+        /// Where a drag ends.
+        var destinationSpec: TargetResolver.TargetSpec?
+        var destinationElement: BrowserPage.ResolvedElement?
+        var destinationPoint: TargetResolver.Point?
 
         func element(for step: String) throws(ABError) -> BrowserPage.ResolvedElement {
             guard let resolvedElement else {
@@ -98,6 +102,8 @@ enum ActionExecutor {
             try await dispatchKey(keyPress, focusing: state.resolvedElement, on: page)
         case .settle:
             try await page.waitForActionSettle(preMainLoaderID: baseline.mainLoaderID, deadline: baseline.deadline)
+        case .mouseMove, .selectOptions, .resolveDestination, .requireDestinationActionable, .mouseDrag, .mouseWheel:
+            try await performAdvanced(step, state: &state, deadline: baseline.deadline, on: page)
         }
     }
 
@@ -338,59 +344,5 @@ extension ActionExecutor {
                 sessionID: element.sessionID
             )
         }
-    }
-
-    private static func typeText(
-        _ text: String,
-        into element: BrowserPage.ResolvedElement,
-        on page: isolated BrowserPage
-    ) async throws(ABError) {
-        _ = try await page.send(
-            "DOM.focus", params: ["backendNodeId": .number(Double(element.backendNodeID))],
-            sessionID: element.sessionID)
-        for character in text {
-            if character == "\n" || character == "\r" {
-                if let enter = try? KeyPress(parsing: "Enter") {
-                    try await dispatchKeyPress(enter, sessionID: element.sessionID, on: page)
-                }
-            } else if character.isASCII, let keyPress = try? KeyPress(parsing: String(character)) {
-                try await dispatchKeyPress(keyPress, sessionID: element.sessionID, on: page)
-            } else {
-                _ = try await page.send(
-                    "Input.insertText",
-                    params: ["text": .string(String(character))],
-                    sessionID: element.sessionID
-                )
-            }
-        }
-    }
-
-    private static func dispatchKeyPress(
-        _ keyPress: KeyPress,
-        sessionID: String,
-        on page: isolated BrowserPage
-    ) async throws(ABError) {
-        let downType = keyPress.text != nil ? "keyDown" : "rawKeyDown"
-        var downParams: [String: JSONValue] = [
-            "type": .string(downType),
-            "key": .string(keyPress.key),
-            "modifiers": .number(Double(keyPress.modifiers)),
-            "windowsVirtualKeyCode": .number(Double(keyPress.windowsVirtualKeyCode)),
-            "nativeVirtualKeyCode": .number(Double(keyPress.windowsVirtualKeyCode))
-        ]
-        if !keyPress.code.isEmpty {
-            downParams["code"] = .string(keyPress.code)
-        }
-        if let text = keyPress.text {
-            downParams["text"] = .string(text)
-            downParams["unmodifiedText"] = .string(text)
-        }
-        _ = try await page.send("Input.dispatchKeyEvent", params: .object(downParams), sessionID: sessionID)
-
-        var upParams = downParams
-        upParams["type"] = "keyUp"
-        upParams["text"] = nil
-        upParams["unmodifiedText"] = nil
-        _ = try await page.send("Input.dispatchKeyEvent", params: .object(upParams), sessionID: sessionID)
     }
 }

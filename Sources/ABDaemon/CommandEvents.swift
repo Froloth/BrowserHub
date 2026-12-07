@@ -8,7 +8,8 @@ enum CommandEvents {
         switch method {
         case .pageOpen, .pageBack, .pageForward, .pageReload:
             return navigation(session, result)
-        case .pageClick, .pageFill, .pageType, .pagePress, .pageUpload:
+        case .pageClick, .pageFill, .pageType, .pagePress, .pageUpload, .pageHover, .pageSelect, .pageDrag,
+            .pageScroll:
             return action(method, session, result)
         case .tabNew:
             return tab(.tabOpened, session, result["tab"])

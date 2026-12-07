@@ -1882,7 +1882,7 @@
           "kind": "string",
           "name": "action",
           "required": true,
-          "summary": "click, fill, type, press, navigate, back, forward, reload, tabSwitch, mouseClick, or mouseScroll."
+          "summary": "click, fill, type, press, navigate, back, forward, reload, tabSwitch, mouseClick, mouseScroll, select, insertText, mouseMove, or mouseDrag."
         },
         {
           "kind": "string",
@@ -1900,7 +1900,7 @@
           "kind": "string",
           "name": "text",
           "required": false,
-          "summary": "Text for fill and type. Never logged or broadcast."
+          "summary": "Text for fill, type, and insertText. Never logged or broadcast."
         },
         {
           "kind": "string",
@@ -1918,13 +1918,13 @@
           "kind": "number",
           "name": "x",
           "required": false,
-          "summary": "Viewport X coordinate in CSS pixels for mouseClick and mouseScroll."
+          "summary": "Viewport X coordinate in CSS pixels for mouseClick, mouseScroll, mouseMove, and mouseDrag."
         },
         {
           "kind": "number",
           "name": "y",
           "required": false,
-          "summary": "Viewport Y coordinate in CSS pixels for mouseClick and mouseScroll."
+          "summary": "Viewport Y coordinate in CSS pixels for mouseClick, mouseScroll, mouseMove, and mouseDrag."
         },
         {
           "kind": "number",
@@ -1937,6 +1937,36 @@
           "name": "timeoutMs",
           "required": false,
           "summary": "Timeout in milliseconds."
+        },
+        {
+          "kind": "stringList",
+          "name": "values",
+          "required": false,
+          "summary": "Option values or labels for select. Never logged or broadcast."
+        },
+        {
+          "kind": "string",
+          "name": "button",
+          "required": false,
+          "summary": "Mouse button for mouseClick: left, middle, or right."
+        },
+        {
+          "kind": "integer",
+          "name": "clickCount",
+          "required": false,
+          "summary": "Number of clicks for mouseClick: 1 or 2."
+        },
+        {
+          "kind": "number",
+          "name": "toX",
+          "required": false,
+          "summary": "Viewport X coordinate in CSS pixels where mouseDrag ends."
+        },
+        {
+          "kind": "number",
+          "name": "toY",
+          "required": false,
+          "summary": "Viewport Y coordinate in CSS pixels where mouseDrag ends."
         }
       ],
       "summary": "Run one action of the person who holds the control lease."
@@ -2104,6 +2134,218 @@
         }
       ],
       "summary": "Show whether action recording is active and how many steps are recorded."
+    },
+    {
+      "mcpTool": "page_hover",
+      "method": "page.hover",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": true,
+          "summary": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Move the pointer over an element."
+    },
+    {
+      "mcpTool": "page_select",
+      "method": "page.select",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": true,
+          "summary": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "stringList",
+          "name": "values",
+          "required": true,
+          "summary": "Option values or labels to select; more than one needs a multiple select."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Select options of a select element by value or label."
+    },
+    {
+      "mcpTool": "page_drag",
+      "method": "page.drag",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "source",
+          "required": true,
+          "summary": "Element to drag: @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "string",
+          "name": "destination",
+          "required": true,
+          "summary": "Element to drop on: @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Drag one element onto another."
+    },
+    {
+      "mcpTool": "page_scroll",
+      "method": "page.scroll",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": false,
+          "summary": "Optional @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"] to scroll over. Not together with x and y."
+        },
+        {
+          "kind": "number",
+          "name": "x",
+          "required": false,
+          "summary": "Viewport X coordinate in CSS pixels. Needs y; defaults to the viewport center."
+        },
+        {
+          "kind": "number",
+          "name": "y",
+          "required": false,
+          "summary": "Viewport Y coordinate in CSS pixels. Needs x; defaults to the viewport center."
+        },
+        {
+          "kind": "number",
+          "name": "deltaX",
+          "required": false,
+          "summary": "Horizontal wheel delta in CSS pixels. Defaults to 0."
+        },
+        {
+          "kind": "number",
+          "name": "deltaY",
+          "required": false,
+          "summary": "Vertical wheel delta in CSS pixels. Defaults to 400 when deltaX is not given either."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Turn the mouse wheel over an element, a viewport point, or the page."
     }
   ],
   "envelope": {
@@ -4229,8 +4471,16 @@
         "additionalProperties": false,
         "properties": {
           "action": {
-            "description": "click, fill, type, press, navigate, back, forward, reload, tabSwitch, mouseClick, or mouseScroll.",
+            "description": "click, fill, type, press, navigate, back, forward, reload, tabSwitch, mouseClick, mouseScroll, select, insertText, mouseMove, or mouseDrag.",
             "type": "string"
+          },
+          "button": {
+            "description": "Mouse button for mouseClick: left, middle, or right.",
+            "type": "string"
+          },
+          "clickCount": {
+            "description": "Number of clicks for mouseClick: 1 or 2.",
+            "type": "integer"
           },
           "deltaY": {
             "description": "Vertical wheel delta in CSS pixels for mouseScroll.",
@@ -4257,23 +4507,38 @@
             "type": "string"
           },
           "text": {
-            "description": "Text for fill and type. Never logged or broadcast.",
+            "description": "Text for fill, type, and insertText. Never logged or broadcast.",
             "type": "string"
           },
           "timeoutMs": {
             "description": "Timeout in milliseconds.",
             "type": "integer"
           },
+          "toX": {
+            "description": "Viewport X coordinate in CSS pixels where mouseDrag ends.",
+            "type": "number"
+          },
+          "toY": {
+            "description": "Viewport Y coordinate in CSS pixels where mouseDrag ends.",
+            "type": "number"
+          },
           "url": {
             "description": "URL for navigate.",
             "type": "string"
           },
+          "values": {
+            "description": "Option values or labels for select. Never logged or broadcast.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "x": {
-            "description": "Viewport X coordinate in CSS pixels for mouseClick and mouseScroll.",
+            "description": "Viewport X coordinate in CSS pixels for mouseClick, mouseScroll, mouseMove, and mouseDrag.",
             "type": "number"
           },
           "y": {
-            "description": "Viewport Y coordinate in CSS pixels for mouseClick and mouseScroll.",
+            "description": "Viewport Y coordinate in CSS pixels for mouseClick, mouseScroll, mouseMove, and mouseDrag.",
             "type": "number"
           }
         },
@@ -4488,6 +4753,206 @@
       },
       "name": "record_status",
       "title": "record.status"
+    },
+    {
+      "annotations": {
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Move the pointer over an element.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedGeneration": {
+            "description": "Expected snapshot generation.",
+            "type": "integer"
+          },
+          "includeSnapshot": {
+            "description": "Include the post-action snapshot.",
+            "type": "boolean"
+          },
+          "session": {
+            "description": "Session name.",
+            "type": "string"
+          },
+          "tab": {
+            "description": "Target tab identifier, such as t1. Defaults to the active tab.",
+            "type": "string"
+          },
+          "target": {
+            "description": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"].",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "description": "Timeout in milliseconds.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session",
+          "target"
+        ],
+        "type": "object"
+      },
+      "name": "page_hover",
+      "title": "page.hover"
+    },
+    {
+      "annotations": {
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Select options of a select element by value or label.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expectedGeneration": {
+            "description": "Expected snapshot generation.",
+            "type": "integer"
+          },
+          "includeSnapshot": {
+            "description": "Include the post-action snapshot.",
+            "type": "boolean"
+          },
+          "session": {
+            "description": "Session name.",
+            "type": "string"
+          },
+          "tab": {
+            "description": "Target tab identifier, such as t1. Defaults to the active tab.",
+            "type": "string"
+          },
+          "target": {
+            "description": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"].",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "description": "Timeout in milliseconds.",
+            "type": "integer"
+          },
+          "values": {
+            "description": "Option values or labels to select; more than one needs a multiple select.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "session",
+          "target",
+          "values"
+        ],
+        "type": "object"
+      },
+      "name": "page_select",
+      "title": "page.select"
+    },
+    {
+      "annotations": {
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Drag one element onto another.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "description": "Element to drop on: @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"].",
+            "type": "string"
+          },
+          "expectedGeneration": {
+            "description": "Expected snapshot generation.",
+            "type": "integer"
+          },
+          "includeSnapshot": {
+            "description": "Include the post-action snapshot.",
+            "type": "boolean"
+          },
+          "session": {
+            "description": "Session name.",
+            "type": "string"
+          },
+          "source": {
+            "description": "Element to drag: @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"].",
+            "type": "string"
+          },
+          "tab": {
+            "description": "Target tab identifier, such as t1. Defaults to the active tab.",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "description": "Timeout in milliseconds.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session",
+          "source",
+          "destination"
+        ],
+        "type": "object"
+      },
+      "name": "page_drag",
+      "title": "page.drag"
+    },
+    {
+      "annotations": {
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Turn the mouse wheel over an element, a viewport point, or the page.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "deltaX": {
+            "description": "Horizontal wheel delta in CSS pixels. Defaults to 0.",
+            "type": "number"
+          },
+          "deltaY": {
+            "description": "Vertical wheel delta in CSS pixels. Defaults to 400 when deltaX is not given either.",
+            "type": "number"
+          },
+          "expectedGeneration": {
+            "description": "Expected snapshot generation.",
+            "type": "integer"
+          },
+          "includeSnapshot": {
+            "description": "Include the post-action snapshot.",
+            "type": "boolean"
+          },
+          "session": {
+            "description": "Session name.",
+            "type": "string"
+          },
+          "tab": {
+            "description": "Target tab identifier, such as t1. Defaults to the active tab.",
+            "type": "string"
+          },
+          "target": {
+            "description": "Optional @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"] to scroll over. Not together with x and y.",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "description": "Timeout in milliseconds.",
+            "type": "integer"
+          },
+          "x": {
+            "description": "Viewport X coordinate in CSS pixels. Needs y; defaults to the viewport center.",
+            "type": "number"
+          },
+          "y": {
+            "description": "Viewport Y coordinate in CSS pixels. Needs x; defaults to the viewport center.",
+            "type": "number"
+          }
+        },
+        "required": [
+          "session"
+        ],
+        "type": "object"
+      },
+      "name": "page_scroll",
+      "title": "page.scroll"
     }
   ],
   "protocolVersion": 1,

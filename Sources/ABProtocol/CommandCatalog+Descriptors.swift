@@ -19,7 +19,7 @@ extension CommandCatalog {
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
             .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
-            .recordStatus:
+            .recordStatus, .pageHover, .pageSelect, .pageDrag, .pageScroll:
             sessionDescriptor(for: method)
         }
     }
@@ -41,7 +41,7 @@ extension CommandCatalog {
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
             .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
-            .recordStatus:
+            .recordStatus, .pageHover, .pageSelect, .pageDrag, .pageScroll:
             pageNavigationDescriptor(for: method)
         }
     }
@@ -62,7 +62,7 @@ extension CommandCatalog {
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
             .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
-            .recordStatus:
+            .recordStatus, .pageHover, .pageSelect, .pageDrag, .pageScroll:
             pageActionDescriptor(for: method)
         }
     }
@@ -84,7 +84,7 @@ extension CommandCatalog {
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
             .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
-            .recordStatus:
+            .recordStatus, .pageHover, .pageSelect, .pageDrag, .pageScroll:
             pageQueryDescriptor(for: method)
         }
     }
@@ -105,7 +105,7 @@ extension CommandCatalog {
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
             .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
-            .recordStatus:
+            .recordStatus, .pageHover, .pageSelect, .pageDrag, .pageScroll:
             tabDescriptor(for: method)
         }
     }
@@ -126,7 +126,7 @@ extension CommandCatalog {
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
             .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
-            .recordStatus:
+            .recordStatus, .pageHover, .pageSelect, .pageDrag, .pageScroll:
             controlDescriptor(for: method)
         }
     }

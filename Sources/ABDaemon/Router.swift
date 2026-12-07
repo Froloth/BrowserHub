@@ -42,9 +42,11 @@ struct Router: Sendable {
         }
         try CommandCatalog.validate(request.params, for: method)
         let admitted = try await admit(method, request)
+        // Read before the command runs: a click that navigates leaves nothing of its target behind.
+        let capture = await captureForRecording(before: method, request: request)
         let reply = try await admitted.route(method, request, greeted: &greeted)
         await publishEvents(after: method, request: request, reply: reply)
-        await recordStep(after: method, request: request, reply: reply)
+        await recordStep(after: method, request: request, reply: reply, capture: capture)
         await recordJournal(after: method, request: request)
         try await pauseAtGate(after: method, request: request, reply: reply)
         return reply
@@ -60,7 +62,7 @@ struct Router: Sendable {
             return try await routeSessionLifecycle(method, request)
         case .pageOpen, .pageBack, .pageForward, .pageReload:
             return try await routePageNavigation(method, request)
-        case .pageClick, .pageFill, .pageType, .pagePress:
+        case .pageClick, .pageFill, .pageType, .pagePress, .pageHover, .pageSelect, .pageDrag, .pageScroll:
             return try await routePageAction(method, request)
         case .pageSnapshot, .pageWait, .pageEval, .pageScreenshot, .pageGet:
             return try await routePageQuery(method, request)

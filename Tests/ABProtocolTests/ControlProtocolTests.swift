@@ -34,7 +34,8 @@ import Testing
             .sessionClose, .daemonStop
         ])
         #expect(CommandCatalog.pageActingMethods == [
-            .pageClick, .pageFill, .pageType, .pagePress, .pageEval, .pageUpload
+            .pageClick, .pageFill, .pageType, .pagePress, .pageEval, .pageUpload, .pageHover, .pageSelect,
+            .pageDrag, .pageScroll
         ])
         // Everything exempt or page-acting is a mutating command: the sets name no reader by mistake.
         for method in CommandCatalog.leaseExemptMethods.union(CommandCatalog.pageActingMethods) {
@@ -252,8 +253,13 @@ import Testing
         for summary in [click.redactedSummary, wheel.redactedSummary] {
             #expect(!summary.contains("417") && !summary.contains("233") && !summary.contains("960"))
         }
-        #expect(HumanAction.allCases.count == 11)
-        #expect(HumanAction.allCases.suffix(2) == [.mouseClick, .mouseScroll])
+        // The first eleven actions keep their order and wire names; the newer ones follow them.
+        #expect(HumanAction.allCases.count == 15)
+        #expect(HumanAction.allCases.prefix(11).map(\.rawValue) == [
+            "click", "fill", "type", "press", "navigate", "back", "forward", "reload", "tabSwitch", "mouseClick",
+            "mouseScroll"
+        ])
+        #expect(HumanAction.allCases.suffix(4).map(\.rawValue) == ["select", "insertText", "mouseMove", "mouseDrag"])
     }
 
     @Test func screencastParamsMatchTheCatalogAndCheckTheirRanges() throws {

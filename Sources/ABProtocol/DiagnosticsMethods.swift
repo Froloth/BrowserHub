@@ -144,6 +144,20 @@ public struct RecordedStep: Sendable, Equatable, Codable {
     public var doubleClick: Bool?
     public var secretEnv: String?
     public var redacted: Bool?
+    /// Selectors read from the element before the action ran, for a target that is an `@eN` ref. A ref
+    /// names a position in one snapshot; `replay` tries these first, so a page that numbers its
+    /// elements differently still replays.
+    public var fallbackTargets: [ActionTarget]?
+    /// Where `page.drag` ends.
+    public var destination: ActionTarget?
+    public var destinationFallbacks: [ActionTarget]?
+    /// The options of `page.select`.
+    public var values: [String]?
+    /// The viewport point of `page.scroll`.
+    public var x: Double?
+    public var y: Double?
+    public var deltaX: Double?
+    public var deltaY: Double?
 
     public init(method: RPCMethod, tab: TabID? = nil) {
         self.method = method.rawValue

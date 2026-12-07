@@ -143,6 +143,8 @@ struct ReplayCommand: ABCommand {
         var session: SessionID
         var path: String
         var steps: Int
+        /// `@eN` targets that a selector recorded with the step replaced.
+        var resolvedRefs: Int
     }
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
@@ -154,17 +156,21 @@ struct ReplayCommand: ABCommand {
         let recording = try ActionRecording.decode(Array(data))
         // Every step is checked, and every secret resolved, before the first one runs.
         let calls = try ReplayPlanner.calls(for: recording, session: session, environment: context.environment)
-        try await context.daemon(autoStart: true) { connection throws(ABError) in
+        let resolvedRefs = try await context.daemon(autoStart: true) { connection throws(ABError) in
+            var replaced = 0
             for call in calls {
-                if call.needsRefs {
+                let resolved = try await ReplayResolver.resolve(call, session: session, on: connection)
+                if resolved.needsSnapshot {
                     _ = try await connection.call(
                         .pageSnapshot, params: PageSnapshotParams(session: session, tab: call.tab), as: JSONValue.self)
                 }
-                _ = try await connection.call(call.method, params: call.params, as: JSONValue.self)
+                _ = try await connection.call(call.method, params: resolved.params, as: JSONValue.self)
+                replaced += resolved.replacedRefs
             }
+            return replaced
         }
         return try CommandOutput(
-            Output(session: session, path: file, steps: calls.count),
+            Output(session: session, path: file, steps: calls.count, resolvedRefs: resolvedRefs),
             text: "replayed \(calls.count) step(s) in \(session)")
     }
 }
@@ -174,8 +180,11 @@ struct ReplayCall: Sendable {
     var method: RPCMethod
     var params: any Encodable & Sendable
     var tab: TabID?
+    /// The `@eN` targets of the step, each with the selectors recorded for its element.
+    var refSlots: [ReplayRefSlot] = []
+
     /// True when the step targets an `@eN` ref, which only exists after a snapshot.
-    var needsRefs: Bool
+    var needsRefs: Bool { !refSlots.isEmpty }
 }
 
 /// Turns recorded steps into daemon calls. Pure apart from reading `environment`.
@@ -195,11 +204,23 @@ enum ReplayPlanner {
                 throw refusal(index, step, "a person acted here and their input was never recorded")
             }
             let params = try params(for: method, step: step, index: index, session: session, environment: environment)
-            var needsRefs = false
-            if case .elementRef = step.target { needsRefs = true }
-            calls.append(ReplayCall(method: method, params: params, tab: step.tab, needsRefs: needsRefs))
+            calls.append(
+                ReplayCall(method: method, params: params, tab: step.tab, refSlots: refSlots(of: step, method)))
         }
         return calls
+    }
+
+    /// The targets of a step that are refs. The source of a drag is recorded as the step's target.
+    private static func refSlots(of step: RecordedStep, _ method: RPCMethod) -> [ReplayRefSlot] {
+        var slots: [ReplayRefSlot] = []
+        if case .elementRef = step.target {
+            slots.append(
+                ReplayRefSlot(key: method == .pageDrag ? "source" : "target", fallbacks: step.fallbackTargets ?? []))
+        }
+        if case .elementRef = step.destination {
+            slots.append(ReplayRefSlot(key: "destination", fallbacks: step.destinationFallbacks ?? []))
+        }
+        return slots
     }
 
     private static func params(
@@ -245,6 +266,8 @@ enum ReplayPlanner {
         case .pagePress:
             return PagePressParams(
                 session: session, tab: step.tab, key: try required(step.key, "key", index), target: step.target)
+        case .pageHover, .pageSelect, .pageDrag, .pageScroll:
+            return try pointerParams(for: method, step: step, index: index, session: session)
         case .pageBack, .pageForward, .pageReload:
             return PageHistoryParams(session: session, tab: step.tab)
         case .tabNew:
@@ -256,6 +279,35 @@ enum ReplayPlanner {
         default:
             throw ABError(
                 .invalidArguments, "step \(index + 1) uses \(method.rawValue), which a recording cannot replay")
+        }
+    }
+
+    private static func pointerParams(
+        for method: RPCMethod,
+        step: RecordedStep,
+        index: Int,
+        session: SessionID
+    ) throws(ABError) -> any Encodable & Sendable {
+        switch method {
+        case .pageHover:
+            return PageHoverParams(session: session, tab: step.tab, target: try required(step.target, "target", index))
+        case .pageSelect:
+            return try PageSelectParams(
+                session: session, tab: step.tab, target: try required(step.target, "target", index),
+                values: try required(step.values, "values", index)
+            ).validated()
+        case .pageDrag:
+            return PageDragParams(
+                session: session, tab: step.tab, source: try required(step.target, "target", index),
+                destination: try required(step.destination, "destination", index))
+        default:
+            var scroll = PageScrollParams(session: session, tab: step.tab, target: step.target)
+            scroll.x = step.x
+            scroll.y = step.y
+            scroll.deltaX = step.deltaX
+            scroll.deltaY = step.deltaY
+            _ = try scroll.scrollRequest()
+            return scroll
         }
     }
 

@@ -66,14 +66,6 @@ enum TargetResolver {
         }
         """
 
-    private static let hitBelongsToTargetScript = """
-        function(hit) {
-          return this === hit || this.contains(hit)
-            || (hit && hit.control === this)
-            || (this.shadowRoot && this.shadowRoot.contains(hit));
-        }
-        """
-
     // MARK: - Resolution
 
     static func resolveOnce(
@@ -358,23 +350,10 @@ extension TargetResolver {
         element: BrowserPage.ResolvedElement,
         on page: isolated BrowserPage
     ) async throws {
-        let hitResolved = try await page.sendAllowingRemoteFailure(
-            "DOM.resolveNode",
-            params: ["backendNodeId": .number(Double(hitBackendID))],
-            sessionID: element.sessionID
-        )
-        guard let hitObjectID = hitResolved?["object"]?["objectId"]?.stringValue else {
+        guard let belongs = try await PageInspector.hit(hitBackendID, belongsTo: element, on: page) else {
             throw ActionabilityFailure.retry("another element intercepts pointer events")
         }
-        let matches = try await PageInspector.callElementFunction(
-            element.objectID,
-            hitBelongsToTargetScript,
-            arguments: [.string(hitObjectID)],
-            objectIDArguments: true,
-            sessionID: element.sessionID,
-            on: page
-        )
-        if matches.boolValue != true {
+        if !belongs {
             throw ActionabilityFailure.retry("element is obscured by another element")
         }
     }

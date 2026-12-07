@@ -17,7 +17,7 @@ extension CommandCatalog {
             .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect, .pageScreencast, .networkHar, .traceStart, .traceStop,
-            .recordStart, .recordStop, .recordStatus:
+            .recordStart, .recordStop, .recordStatus, .pageHover, .pageSelect, .pageDrag, .pageScroll:
             dialogDescriptor(for: method)
         }
     }
@@ -31,7 +31,8 @@ extension CommandCatalog {
 
     /// Commands that act inside the page. A gate that waits for a person refuses them.
     public static let pageActingMethods: Set<RPCMethod> = [
-        .pageClick, .pageFill, .pageType, .pagePress, .pageEval, .pageUpload
+        .pageClick, .pageFill, .pageType, .pagePress, .pageEval, .pageUpload, .pageHover, .pageSelect, .pageDrag,
+        .pageScroll
     ]
 
     private static let ownerParameter = CommandParameter(
@@ -78,22 +79,38 @@ extension CommandCatalog {
             CommandParameter(
                 "action", .string,
                 summary: "click, fill, type, press, navigate, back, forward, reload, tabSwitch, mouseClick, " +
-                    "or mouseScroll."),
+                    "mouseScroll, select, insertText, mouseMove, or mouseDrag."),
             tabParameter,
             CommandParameter("target", .string, isRequired: false, summary: "Target \(targetForms)."),
             CommandParameter(
-                "text", .string, isRequired: false, summary: "Text for fill and type. Never logged or broadcast."),
+                "text", .string, isRequired: false,
+                summary: "Text for fill, type, and insertText. Never logged or broadcast."),
             CommandParameter("key", .string, isRequired: false, summary: "Key name or combination for press."),
             CommandParameter("url", .string, isRequired: false, summary: "URL for navigate."),
             CommandParameter(
                 "x", .number, isRequired: false,
-                summary: "Viewport X coordinate in CSS pixels for mouseClick and mouseScroll."),
+                summary: "Viewport X coordinate in CSS pixels for mouseClick, mouseScroll, mouseMove, and mouseDrag."),
             CommandParameter(
                 "y", .number, isRequired: false,
-                summary: "Viewport Y coordinate in CSS pixels for mouseClick and mouseScroll."),
+                summary: "Viewport Y coordinate in CSS pixels for mouseClick, mouseScroll, mouseMove, and mouseDrag."),
             CommandParameter(
                 "deltaY", .number, isRequired: false,
                 summary: "Vertical wheel delta in CSS pixels for mouseScroll."),
             timeoutParameter
-        ])
+        ] + humanInputPointerParameters)
+
+    /// The optional parameters added after schema v1 was first frozen; they stay at the end of the list.
+    private static let humanInputPointerParameters = [
+        CommandParameter(
+            "values", .stringList, isRequired: false,
+            summary: "Option values or labels for select. Never logged or broadcast."),
+        CommandParameter(
+            "button", .string, isRequired: false, summary: "Mouse button for mouseClick: left, middle, or right."),
+        CommandParameter(
+            "clickCount", .integer, isRequired: false, summary: "Number of clicks for mouseClick: 1 or 2."),
+        CommandParameter(
+            "toX", .number, isRequired: false, summary: "Viewport X coordinate in CSS pixels where mouseDrag ends."),
+        CommandParameter(
+            "toY", .number, isRequired: false, summary: "Viewport Y coordinate in CSS pixels where mouseDrag ends.")
+    ]
 }

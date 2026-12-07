@@ -14,6 +14,18 @@ public enum ActionStep: Sendable, Equatable {
     case typeText(String)
     case dispatchKey(KeyPress)
     case settle
+    /// Moves the pointer onto the resolved target without pressing a button.
+    case mouseMove
+    /// Selects the options of the resolved `<select>` that match these values or labels.
+    case selectOptions([String])
+    /// Names the element a drag ends on.
+    case resolveDestination(ActionTarget, expectedGeneration: Int?)
+    /// Brings the drag destination into view and checks that the pointer can reach it.
+    case requireDestinationActionable
+    /// Presses on the resolved target, moves to the destination and releases there.
+    case mouseDrag
+    /// Turns the wheel over the resolved target, at `point`, or at the centre of the viewport.
+    case mouseWheel(at: ViewportPoint?, deltaX: Double, deltaY: Double)
 }
 
 public struct ClickOptions: Sendable, Equatable {
@@ -31,6 +43,10 @@ public enum ActionCommand: Sendable, Equatable {
     case fill(target: ActionTarget, value: String, expectedGeneration: Int?)
     case type(target: ActionTarget, text: String, expectedGeneration: Int?)
     case press(key: KeyPress, target: ActionTarget?, expectedGeneration: Int?)
+    case hover(target: ActionTarget, expectedGeneration: Int?)
+    case select(target: ActionTarget, values: [String], expectedGeneration: Int?)
+    case drag(source: ActionTarget, destination: ActionTarget, expectedGeneration: Int?)
+    case scroll(ScrollRequest, expectedGeneration: Int?)
 }
 
 public enum ActionPlanner {
@@ -75,6 +91,14 @@ public enum ActionPlanner {
                     .settle
                 ]
             }
+        case let .hover(target, expectedGeneration):
+            hoverSteps(target, expectedGeneration)
+        case let .select(target, values, expectedGeneration):
+            selectSteps(target, values, expectedGeneration)
+        case let .drag(source, destination, expectedGeneration):
+            dragSteps(from: source, to: destination, expectedGeneration)
+        case let .scroll(request, expectedGeneration):
+            scrollSteps(request, expectedGeneration)
         }
     }
 }

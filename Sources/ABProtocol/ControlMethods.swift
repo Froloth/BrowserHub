@@ -161,10 +161,18 @@ public enum HumanAction: String, Sendable, Codable, CaseIterable {
     case forward
     case reload
     case tabSwitch
-    /// A left click at a viewport point, for the pixel view.
+    /// A click at a viewport point, for the pixel view. The left button, once, unless the params say more.
     case mouseClick
     /// A turn of the wheel at a viewport point, for the pixel view.
     case mouseScroll
+    /// Choosing options of a `<select>` by value or label.
+    case select
+    /// Text that goes to whatever has the focus in the page, as a paste or an input method sends it.
+    case insertText
+    /// Moving the pointer to a viewport point without pressing a button.
+    case mouseMove
+    /// Pressing the left button at one viewport point and releasing it at another.
+    case mouseDrag
 }
 
 /// Params of `control.humanInput`: one semantic action of the person who holds the lease.
@@ -174,17 +182,28 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
     public var action: HumanAction
     public var tab: TabID?
     public var target: ActionTarget?
-    /// The text of `fill` and `type`. Redacted so it never reaches a log, an event, or an error message.
+    /// The text of `fill`, `type` and `insertText`. Redacted so it never reaches a log, an event, or an
+    /// error message.
     public var text: Redacted<String>?
     public var key: String?
     public var url: PageURL?
-    /// Viewport X in CSS pixels, for `mouseClick` and `mouseScroll`.
+    /// Viewport X in CSS pixels, for the pointer actions. Where `mouseDrag` starts.
     public var x: Double?
-    /// Viewport Y in CSS pixels, for `mouseClick` and `mouseScroll`.
+    /// Viewport Y in CSS pixels, for the pointer actions. Where `mouseDrag` starts.
     public var y: Double?
     /// Vertical wheel distance in CSS pixels, for `mouseScroll`. Positive scrolls toward the end of the page.
     public var deltaY: Double?
     public var timeoutMs: Int?
+    /// The option values or labels of `select`. Never logged or broadcast.
+    public var values: [String]?
+    /// The button of `mouseClick`. Left when absent.
+    public var button: MouseButton?
+    /// How often `mouseClick` clicks: 1 or 2. Once when absent.
+    public var clickCount: Int?
+    /// Viewport X in CSS pixels where `mouseDrag` ends.
+    public var toX: Double?
+    /// Viewport Y in CSS pixels where `mouseDrag` ends.
+    public var toY: Double?
 
     public init(session: SessionID, owner: ControlOwner, action: HumanAction, tab: TabID? = nil) {
         self.session = session
@@ -193,67 +212,10 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
         self.tab = tab
     }
 
-    /// Checks that the action has what it needs and nothing that belongs to another action.
-    @discardableResult
-    public func validated() throws(ABError) -> Self {
-        let required = requiredFields
-        let present = presentFields
-        if let missing = required.subtracting(present).min() {
-            throw ABError(.invalidArguments, "the human action \(action.rawValue) requires \(missing)")
-        }
-        // `press` may name a target to focus first, and every action may name the tab it runs in.
-        let allowed = required.union(action == .press ? ["target", "tab"] : ["tab"])
-        if let surplus = present.subtracting(allowed).min() {
-            throw ABError(.invalidArguments, "the human action \(action.rawValue) takes no \(surplus)")
-        }
-        try validateCoordinates()
-        return self
-    }
-
-    /// A click needs a finite point inside the viewport quadrant; a wheel turn needs finite numbers.
-    private func validateCoordinates() throws(ABError) {
-        let fields = [("x", x), ("y", y), ("deltaY", deltaY)]
-        for (name, value) in fields {
-            guard let value else { continue }
-            guard value.isFinite else {
-                throw ABError(.invalidArguments, "the human action \(action.rawValue) needs a finite \(name)")
-            }
-            if action == .mouseClick, value < 0 {
-                throw ABError(.invalidArguments, "the human action \(action.rawValue) needs \(name) of 0 or more")
-            }
-        }
-    }
-
-    private var requiredFields: Set<String> {
-        switch action {
-        case .click: ["target"]
-        case .fill, .type: ["target", "text"]
-        case .press: ["key"]
-        case .navigate: ["url"]
-        case .back, .forward, .reload: []
-        case .tabSwitch: ["tab"]
-        case .mouseClick: ["x", "y"]
-        case .mouseScroll: ["x", "y", "deltaY"]
-        }
-    }
-
-    private var presentFields: Set<String> {
-        var fields: Set<String> = []
-        if target != nil { fields.insert("target") }
-        if text != nil { fields.insert("text") }
-        if key != nil { fields.insert("key") }
-        if url != nil { fields.insert("url") }
-        if tab != nil { fields.insert("tab") }
-        if x != nil { fields.insert("x") }
-        if y != nil { fields.insert("y") }
-        if deltaY != nil { fields.insert("deltaY") }
-        return fields
-    }
-
     /// The only form in which a human action is logged or broadcast.
     ///
-    /// It holds the kind of action, a ref and a character count. Typed text, key characters, selectors,
-    /// URLs and pointer coordinates are never part of it: `human typed 12 chars into @e2 [redacted]`.
+    /// It holds the kind of action, a ref and a character count. Typed text, option values, key characters,
+    /// selectors, URLs and pointer coordinates are never part of it: `human typed 12 chars into @e2 [redacted]`.
     public var redactedSummary: String {
         let place = Self.label(of: target)
         switch action {
@@ -265,22 +227,36 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
             // A single character is typing, so it is counted and not named.
             guard let key, key.count > 1 else { return "human typed 1 chars into \(place) [redacted]" }
             return "human pressed \(Self.keyLabel(key))"
-        case .navigate, .back, .forward, .reload, .tabSwitch, .mouseClick, .mouseScroll:
-            return placelessSummary
+        case .select:
+            return "human selected option in \(place) [redacted]"
+        case .insertText:
+            return "human typed \(text?.expose().count ?? 0) chars into the page [redacted]"
+        case .navigate, .back, .forward, .reload, .tabSwitch:
+            return navigationSummary
+        case .mouseClick, .mouseScroll, .mouseMove, .mouseDrag:
+            return pointerSummary
         }
     }
 
-    /// The summary of an action that names no element.
-    private var placelessSummary: String {
+    /// The summary of an action that moves between pages or tabs.
+    private var navigationSummary: String {
         switch action {
         case .navigate: "human navigated [redacted]"
         case .back: "human went back"
         case .forward: "human went forward"
         case .reload: "human reloaded the page"
         case .tabSwitch: "human switched to \(tab?.rawValue ?? "a tab")"
-        case .mouseClick: "human clicked viewport"
+        default: "human acted on \(Self.label(of: target))"
+        }
+    }
+
+    /// The summary of a pointer action. A viewport point can sit on anything, so no place is named.
+    private var pointerSummary: String {
+        switch action {
         case .mouseScroll: "human scrolled viewport"
-        case .click, .fill, .type, .press: "human acted on \(Self.label(of: target))"
+        case .mouseMove: "human moved pointer"
+        case .mouseDrag: "human dragged viewport"
+        default: "human clicked viewport"
         }
     }
 

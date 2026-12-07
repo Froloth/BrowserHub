@@ -70,6 +70,10 @@ public enum RPCMethod: String, Sendable, CaseIterable {
     case recordStart = "record.start"
     case recordStop = "record.stop"
     case recordStatus = "record.status"
+    case pageHover = "page.hover"
+    case pageSelect = "page.select"
+    case pageDrag = "page.drag"
+    case pageScroll = "page.scroll"
 }
 
 public struct HelloParams: Sendable, Equatable, Codable {
