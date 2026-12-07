@@ -1,6 +1,7 @@
 import ABClient
 import ABCore
 import ABProtocol
+import ABSystem
 import ArgumentParser
 
 struct GlobalOptions: ParsableArguments {
@@ -19,6 +20,7 @@ struct Root: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "froloth-browser",
         abstract: "A terminal browser for AI agents and people.",
+        version: BuildIdentity.version,
         subcommands: [
             OpenCommand.self,
             SnapshotCommand.self,

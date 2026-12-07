@@ -11,6 +11,12 @@ struct CommandLineContractTests {
         #expect(result.stdout.contains("USAGE: froloth-browser"))
     }
 
+    @Test func versionExitsZero() throws {
+        let result = try CLI().run("--version")
+        #expect(result.status == 0)
+        #expect(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "0.2.0")
+    }
+
     @Test func unknownCommandIsAUsageError() throws {
         let result = try CLI().run("no-such-command")
         #expect(result.status == ExitCode.usage.rawValue)
