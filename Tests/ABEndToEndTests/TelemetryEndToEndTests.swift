@@ -150,7 +150,7 @@ struct TelemetryEndToEndTests {
             let before = try #require(try cli.run("events", "--json").envelope().data).decode(EventsListResult.self)
 
             // `--since` replays whatever happens before the watcher is connected, so nothing is missed.
-            let watch = Task {
+            let watch = Task { @Sendable in
                 try await cli.runAsync([
                     "events", "--watch", "--since", String(before.nextSeq - 1),
                     "--kinds", "navigated,actionCompleted,tabOpened", "--max-events", "3", "--timeout-ms", "30000"

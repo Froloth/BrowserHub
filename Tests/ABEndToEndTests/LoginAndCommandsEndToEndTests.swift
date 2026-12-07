@@ -8,6 +8,10 @@ import Testing
 
 @Suite(.enabled(if: CLI.isBrowserAvailable, "no Chromium-family browser is installed"), .serialized)
 struct LoginAndCommandsEndToEndTests {
+    private final class Flag: Sendable {
+        let hit = Mutex(false)
+    }
+
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
     private static var fixturesDirectory: URL {
@@ -218,10 +222,10 @@ struct LoginAndCommandsEndToEndTests {
     }
 
     @Test func contractErrorsHistoryWaitAndConcurrentQueueSerialization() async throws {
-        let resetHit = Mutex(false)
+        let resetFlag = Flag()
         let onRequest: @Sendable (FixtureRequest) -> Void = { request in
             if request.path == "/reset" {
-                resetHit.withLock { $0 = true }
+                resetFlag.hit.withLock { $0 = true }
             }
         }
         try await withServer(onRequest: onRequest) { server in
@@ -231,7 +235,7 @@ struct LoginAndCommandsEndToEndTests {
             try verifyClientValidationStartsNoDaemon(cli)
             try verifyControlsPageErrors(cli, server: server)
             try verifyHistoryNavigation(cli, server: server)
-            try await verifyConcurrentEvalsSerialize(cli, resetHit: resetHit)
+            try await verifyConcurrentEvalsSerialize(cli, resetFlag: resetFlag)
         }
     }
 }
@@ -301,22 +305,22 @@ extension LoginAndCommandsEndToEndTests {
     }
 
     /// Two concurrent CLI eval requests on one session serialize cleanly in FIFO order.
-    private func verifyConcurrentEvalsSerialize(_ cli: CLI, resetHit: borrowing Mutex<Bool>) async throws {
-        resetHit.withLock { $0 = false }
+    private func verifyConcurrentEvalsSerialize(_ cli: CLI, resetFlag: Flag) async throws {
+        resetFlag.hit.withLock { $0 = false }
         let firstScript = "fetch('/reset').then(() => new Promise(r => setTimeout(() => { "
             + "window.__q = (window.__q || []).concat(['first']); r('1'); }, 150)))"
-        let first = Task {
+        let first = Task { @Sendable in
             try await cli.runAsync(["eval", firstScript])
         }
         let waitStart = ContinuousClock.now
-        while !resetHit.withLock({ $0 }) {
+        while !resetFlag.hit.withLock({ $0 }) {
             if ContinuousClock.now - waitStart > .seconds(5) {
                 Issue.record("first eval did not hit /reset within 5s")
                 break
             }
             try await Task.sleep(for: .milliseconds(5))
         }
-        let second = Task {
+        let second = Task { @Sendable in
             try await cli.runAsync([
                 "eval",
                 "(window.__q = (window.__q || []).concat(['second'])).join(',')"

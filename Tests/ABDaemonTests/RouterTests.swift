@@ -145,34 +145,37 @@ import Testing
     }
 
     @Test func sessionCommandQueueSerializesConcurrentWorkInFIFOOrder() async throws {
+        final class Probe: Sendable {
+            let trace = Mutex<[String]>([])
+            let firstStarted = Mutex(false)
+        }
         let queue = SessionCommandQueue()
-        let trace = Mutex<[String]>([])
-        let firstStarted = Mutex(false)
+        let probe = Probe()
 
-        let first = Task {
+        let first = Task { @Sendable in
             try await queue.enqueue {
-                trace.withLock { $0.append("start-1") }
-                firstStarted.withLock { $0 = true }
+                probe.trace.withLock { $0.append("start-1") }
+                probe.firstStarted.withLock { $0 = true }
                 try? await Task.sleep(for: .milliseconds(50))
-                trace.withLock { $0.append("end-1") }
+                probe.trace.withLock { $0.append("end-1") }
                 return 1
             }
         }
-        while !firstStarted.withLock({ $0 }) {
+        while !probe.firstStarted.withLock({ $0 }) {
             try await Task.sleep(for: .milliseconds(2))
         }
-        let second = Task {
+        let second = Task { @Sendable in
             try await queue.enqueue {
-                trace.withLock { $0.append("start-2") }
+                probe.trace.withLock { $0.append("start-2") }
                 try? await Task.sleep(for: .milliseconds(10))
-                trace.withLock { $0.append("end-2") }
+                probe.trace.withLock { $0.append("end-2") }
                 return 2
             }
         }
 
         #expect(try await first.value == 1)
         #expect(try await second.value == 2)
-        #expect(trace.withLock { $0 } == ["start-1", "end-1", "start-2", "end-2"])
+        #expect(probe.trace.withLock { $0 } == ["start-1", "end-1", "start-2", "end-2"])
         await queue.finish()
     }
 }
