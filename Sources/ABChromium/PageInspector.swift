@@ -322,14 +322,12 @@ extension PageInspector {
 
     static func scrollAncestorFrames(
         forSession sessionID: String,
+        deadline: ContinuousClock.Instant,
         on page: isolated BrowserPage
     ) async throws(ABError) {
         for owner in try await frameOwners(forSession: sessionID, on: page).reversed() {
-            _ = try await page.sendAllowingRemoteFailure(
-                "DOM.scrollIntoViewIfNeeded",
-                params: ["backendNodeId": .number(Double(owner.ownerBackendID))],
-                sessionID: owner.parentSessionID
-            )
+            try await scrollNodeIntoView(
+                backendNodeID: owner.ownerBackendID, sessionID: owner.parentSessionID, deadline: deadline, on: page)
         }
     }
 

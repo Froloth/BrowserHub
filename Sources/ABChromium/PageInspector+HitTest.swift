@@ -90,4 +90,52 @@ extension PageInspector {
         )
         return resolved?["object"]?["objectId"]?.stringValue
     }
+
+    private static let fallbackScrollScript = """
+        function() {
+          if (typeof this.scrollIntoViewIfNeeded === 'function') {
+            this.scrollIntoViewIfNeeded(true);
+          } else if (typeof this.scrollIntoView === 'function') {
+            this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+          }
+          return true;
+        }
+        """
+
+    /// Scrolls `backendNodeID` into view, falling back to synchronous DOM layout scrolling when CDP
+    /// `DOM.scrollIntoViewIfNeeded` stalls on an occluded background tab or fails remotely.
+    static func scrollNodeIntoView(
+        backendNodeID: Int,
+        sessionID: String,
+        deadline: ContinuousClock.Instant,
+        on page: isolated BrowserPage
+    ) async throws(ABError) {
+        let cap = min(deadline, page.clock.now + .milliseconds(400))
+        do {
+            _ = try await page.sendWithDeadline(cap, what: "scrollIntoView") {
+                try await page.send(
+                    "DOM.scrollIntoViewIfNeeded",
+                    params: ["backendNodeId": .number(Double(backendNodeID))],
+                    sessionID: sessionID
+                )
+            }
+            return
+        } catch {
+            if error.code == .browserCrashed || page.openDialog != nil {
+                throw error
+            }
+        }
+        guard let objectID = try await mainWorldObjectID(backendNodeID, sessionID: sessionID, on: page) else {
+            return
+        }
+        let params: JSONValue = [
+            "objectId": .string(objectID),
+            "functionDeclaration": .string(fallbackScrollScript),
+            "returnByValue": true
+        ]
+        _ = try await page.sendWithDeadline(deadline, what: "fallback scrollIntoView") {
+            try await page.sendAllowingRemoteFailure("Runtime.callFunctionOn", params: params, sessionID: sessionID)
+                ?? .null
+        }
+    }
 }

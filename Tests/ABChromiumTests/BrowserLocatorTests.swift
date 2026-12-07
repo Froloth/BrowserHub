@@ -152,6 +152,9 @@ import Testing
         #expect(arguments.contains("--remote-debugging-pipe"))
         #expect(arguments.contains("--user-data-dir=/profiles/a b"))
         #expect(arguments.contains("--headless=new"))
+        #expect(arguments.contains("--disable-background-timer-throttling"))
+        #expect(arguments.contains("--disable-backgrounding-occluded-windows"))
+        #expect(arguments.contains("--disable-renderer-backgrounding"))
         #expect(!arguments.contains { $0.hasPrefix("--remote-debugging-port") })
         #expect(arguments.last == "about:blank")
     }

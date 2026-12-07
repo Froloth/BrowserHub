@@ -50,6 +50,9 @@ public enum ChromiumArguments {
             "--disable-background-networking",
             "--disable-component-update",
             "--disable-sync",
+            "--disable-background-timer-throttling",
+            "--disable-backgrounding-occluded-windows",
+            "--disable-renderer-backgrounding",
             "--lang=en-US",
             "--accept-lang=en-US",
             "--window-size=1280,800"

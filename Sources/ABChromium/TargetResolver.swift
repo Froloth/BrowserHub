@@ -185,7 +185,7 @@ extension TargetResolver {
             if let element = try await resolveOnce(spec.target, expectedGeneration: spec.expectedGeneration, on: page) {
                 lastWasMissing = false
                 switch try await attemptPrepare(
-                    element, requirement: requirement, scrollIntoView: scrollIntoView, on: page) {
+                    element, requirement: requirement, scrollIntoView: scrollIntoView, deadline: deadline, on: page) {
                 case .ready(let prepared):
                     return prepared
                 case .retry(let reason):
@@ -211,11 +211,12 @@ extension TargetResolver {
         _ element: BrowserPage.ResolvedElement,
         requirement: ActionabilityRequirement,
         scrollIntoView: Bool,
+        deadline: ContinuousClock.Instant,
         on page: isolated BrowserPage
     ) async throws(ABError) -> PrepareAttempt {
         do {
             let prepared = try await checkAndPrepareElement(
-                element, requirement: requirement, scrollIntoView: scrollIntoView, on: page)
+                element, requirement: requirement, scrollIntoView: scrollIntoView, deadline: deadline, on: page)
             return .ready(prepared)
         } catch ActionabilityFailure.permanent(let error) {
             throw error
@@ -232,6 +233,7 @@ extension TargetResolver {
         _ element: BrowserPage.ResolvedElement,
         requirement: ActionabilityRequirement,
         scrollIntoView: Bool,
+        deadline: ContinuousClock.Instant,
         on page: isolated BrowserPage
     ) async throws -> PreparedTarget {
         let info = try await PageInspector.callElementFunction(
@@ -242,12 +244,10 @@ extension TargetResolver {
 
         if scrollIntoView {
             // Scroll ancestor OOPIF owners first, then the target inside its own frame.
-            try await PageInspector.scrollAncestorFrames(forSession: element.sessionID, on: page)
-            _ = try await page.sendAllowingRemoteFailure(
-                "DOM.scrollIntoViewIfNeeded",
-                params: ["backendNodeId": .number(Double(element.backendNodeID))],
-                sessionID: element.sessionID
-            )
+            try await PageInspector.scrollAncestorFrames(
+                forSession: element.sessionID, deadline: deadline, on: page)
+            try await PageInspector.scrollNodeIntoView(
+                backendNodeID: element.backendNodeID, sessionID: element.sessionID, deadline: deadline, on: page)
         }
 
         if requirement != .clickable {
