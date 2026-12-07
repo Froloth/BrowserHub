@@ -1,0 +1,203 @@
+import ABCore
+import TerminalUI
+
+/// The first line: the session, its tabs, the browser mode and who has control.
+struct HeaderBar: View {
+    static let titleLimit = 18
+
+    let store: ObservableStore<BrowserTUIState>
+    let input: TUIInput
+
+    var body: some View {
+        let actions = input
+        let tabs = store.tabs
+        let lease = store.lease
+        return HStack(alignment: .top, spacing: 1) {
+            Text("●").foregroundStyle(Self.color(of: store.connection))
+            Text(store.session.rawValue).bold()
+            ForEach(tabs, id: \.id) { tab in
+                ClickLabel(text: Self.chip(tab)) { actions.request(.switchTab(tab.id)) }
+            }
+            Spacer(minLength: 1)
+            Text(Self.browserMode(store.headless)).dim()
+            Text("·").dim()
+            Text(Self.leaseLabel(lease)).bold().foregroundStyle(Self.leaseColor(lease))
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: 1, alignment: .topLeading)
+    }
+
+    static func chip(_ tab: TabInfo) -> Text {
+        let title = tab.title.isEmpty ? tab.url : tab.title
+        let label = Text("[\(tab.id.rawValue) \(TUIText.clipped(title, to: titleLimit))]")
+        return tab.active ? label.bold().underline() : label.dim()
+    }
+
+    static func color(of connection: TUIConnection) -> Color {
+        switch connection {
+        case .connecting: .yellow
+        case .connected: .green
+        case .disconnected: .red
+        }
+    }
+
+    static func browserMode(_ headless: Bool?) -> String {
+        switch headless {
+        case true?: "headless"
+        case false?: "headed"
+        case nil: "browser"
+        }
+    }
+
+    static func leaseLabel(_ lease: TUILease) -> String {
+        switch lease.state {
+        case .agentControl: "AGENT"
+        case .handoffRequested: "HUMAN REQUIRED"
+        case .humanControl: lease.isHeldHere ? "HUMAN (you)" : "HUMAN (other)"
+        }
+    }
+
+    static func leaseColor(_ lease: TUILease) -> Color {
+        switch lease.state {
+        case .agentControl: .green
+        case .handoffRequested: .yellow
+        case .humanControl: .cyan
+        }
+    }
+}
+
+/// The second line: back, forward and reload, the address, and the switch between tree and pixels.
+struct URLBar: View {
+    let store: ObservableStore<BrowserTUIState>
+    let input: TUIInput
+
+    var body: some View {
+        let actions = input
+        let mode = store.mode
+        let address = store.url
+        return HStack(alignment: .top, spacing: 1) {
+            ClickLabel(text: Text("←")) { actions.request(.back) }
+            ClickLabel(text: Text("→")) { actions.request(.forward) }
+            ClickLabel(text: Text("⟳")) { actions.request(.reload) }
+            BusyMark(store: store)
+            Text(address.isEmpty ? "about:blank" : address)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            ClickLabel(text: Self.modeLabel("Semantic", isActive: mode == .semantic)) {
+                actions.request(.setMode(.semantic))
+            }
+            ClickLabel(text: Self.modeLabel("Pixel", isActive: mode == .pixel)) {
+                actions.request(.setMode(.pixel))
+            }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .frame(height: 1, alignment: .topLeading)
+    }
+
+    static func modeLabel(_ name: String, isActive: Bool) -> Text {
+        isActive ? Text("[\(name)]").bold() : Text(" \(name) ").dim()
+    }
+}
+
+/// One cell that says a read or an action is under way. Its own view, so the flag repaints one cell
+/// and not the whole address line.
+struct BusyMark: View {
+    let store: ObservableStore<BrowserTUIState>
+
+    var body: some View {
+        Text(store.isBusy ? "…" : " ")
+    }
+}
+
+/// One line that says what needs a person: a gate, a held lease, or a lost connection. It takes no
+/// row when there is nothing to say.
+struct BannerBar: View {
+    let store: ObservableStore<BrowserTUIState>
+
+    var body: some View {
+        if let banner = BrowserTUIState.banner(connection: store.connection, lease: store.lease) {
+            Text("▌ " + banner.text)
+                .bold()
+                .foregroundStyle(banner.tone.color)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(height: 1, alignment: .topLeading)
+        }
+    }
+}
+
+/// The last line: key hints and status, the `:` command line, or the input of one element.
+struct PromptBar: View {
+    static let hints = "↑↓ focus · ⏎ act · t take over · h hand back · p pixel · r read · : cmd · q quit"
+
+    let store: ObservableStore<BrowserTUIState>
+    let input: TUIInput
+    let focus: FocusState<TUIFocusField?>.Binding
+
+    var body: some View {
+        let actions = input
+        let prompt = store.prompt
+        let keyboard = focus
+        // The bar reads the focus itself, so it is drawn again when a field that goes away gives the
+        // keyboard up. A write that only views on their way out read wakes no one, and the scene then
+        // stays as it is until the next key.
+        _ = keyboard.wrappedValue
+        return content(prompt)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .frame(height: 1, alignment: .topLeading)
+            .onSubmit { actions.submit() }
+            .onChange(of: Self.field(of: prompt), initial: true) { _, next in keyboard.wrappedValue = next }
+    }
+
+    /// The field that has the keyboard while a prompt is open.
+    static func field(of prompt: TUIPrompt) -> TUIFocusField? {
+        switch prompt {
+        case .idle: nil
+        case .command: .command
+        case .editor: .editor
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ prompt: TUIPrompt) -> some View {
+        let text = store.binding(\.promptText)
+        // A field made anew starts with its cursor at the end of the text it is given.
+        let edits = store.promptEdits
+        switch prompt {
+        case .idle:
+            IdlePrompt(store: store)
+        case .command:
+            HStack(alignment: .top, spacing: 0) {
+                Text(":").bold()
+                TextField("command", text: text).id(edits).focused(focus, equals: .command)
+            }
+        case .editor(let editor):
+            HStack(alignment: .top, spacing: 1) {
+                Text("\(editor.kind.rawValue) @e\(editor.ref) \(TUIText.clipped(editor.label, to: 28)) ▸").bold()
+                if editor.isSecure {
+                    SecureField("masked input", text: text).id(edits).focused(focus, equals: .editor)
+                } else {
+                    TextField("text", text: text).id(edits).focused(focus, equals: .editor)
+                }
+                Text("⏎ send · esc cancel").dim()
+            }
+        }
+    }
+}
+
+/// The prompt line at rest: the status of the last action, or the key hints.
+struct IdlePrompt: View {
+    let store: ObservableStore<BrowserTUIState>
+
+    var body: some View {
+        let status = store.status
+        if status.isEmpty {
+            Text(PromptBar.hints).dim()
+        } else {
+            Text(status)
+        }
+    }
+}

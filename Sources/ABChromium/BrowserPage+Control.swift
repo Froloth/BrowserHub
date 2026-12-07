@@ -64,3 +64,77 @@ extension BrowserPage {
         })()
         """
 }
+
+// MARK: - Pointer input of the pixel view
+
+/// What a person does with the pointer on the picture of the page.
+private enum PointerInput: Sendable {
+    case click
+    case wheel(deltaY: Double)
+}
+
+extension BrowserPage {
+    /// How long a pointer action waits for the screencast to show what it did.
+    static let pointerFrameWait: Duration = .milliseconds(400)
+
+    /// Presses and releases the left button at a viewport point in CSS pixels. The browser decides what
+    /// is under the point, as it does for a real pointer.
+    public func viewportClick(
+        x: Double, y: Double, timeout: Duration = .seconds(10)
+    ) async throws(ABError) -> ActionOutcome {
+        try await runPointer(.click, at: TargetResolver.Point(x: x, y: y), timeout: timeout)
+    }
+
+    /// Turns the wheel at a viewport point. A positive `deltaY` scrolls toward the end of the page.
+    public func viewportScroll(
+        x: Double, y: Double, deltaY: Double, timeout: Duration = .seconds(10)
+    ) async throws(ABError) -> ActionOutcome {
+        try await runPointer(.wheel(deltaY: deltaY), at: TargetResolver.Point(x: x, y: y), timeout: timeout)
+    }
+
+    private func runPointer(
+        _ input: PointerInput, at point: TargetResolver.Point, timeout: Duration
+    ) async throws(ABError) -> ActionOutcome {
+        try await ensureAttached()
+        let preGeneration = refs.generation
+        let preURL = currentURL
+        return try await runDialogAware { () async throws(ABError) -> ActionOutcome in
+            let deadline = clock.now + timeout
+            let preLoaderID = mainLoaderID
+            let preFrame = screencast.sequence
+            try await dispatch(input, at: point, deadline: deadline)
+            try await waitForActionSettle(preMainLoaderID: preLoaderID, deadline: deadline)
+            await waitForScreencastFrame(after: preFrame, until: min(deadline, clock.now + Self.pointerFrameWait))
+            await waitForPendingOOPIFs(until: deadline)
+            let summary = await readPageSummary()
+            let navigated = refs.generation != preGeneration || summary.url != preURL
+            return ActionOutcome(
+                tab: tabID.rawValue, url: summary.url, generation: refs.generation, navigated: navigated,
+                domChanged: navigated, snapshot: nil)
+        } interrupted: { dialog in
+            let navigated = refs.generation != preGeneration || currentURL != preURL
+            return ActionOutcome(
+                tab: tabID.rawValue, url: currentURL, generation: refs.generation, navigated: navigated,
+                domChanged: navigated, snapshot: nil, openedTab: nil, dialog: dialog)
+        }
+    }
+
+    /// Sends the input to the main frame; the browser routes it to the frame under the point.
+    private func dispatch(
+        _ input: PointerInput, at point: TargetResolver.Point, deadline: ContinuousClock.Instant
+    ) async throws(ABError) {
+        switch input {
+        case .click:
+            try await ActionExecutor.dispatchMouseClick(
+                point: point, button: .left, count: 1, sessionID: mainSessionID, on: self)
+        case .wheel(let deltaY):
+            let params: JSONValue = [
+                "type": "mouseWheel", "x": .number(point.x), "y": .number(point.y), "deltaX": 0,
+                "deltaY": .number(deltaY)
+            ]
+            _ = try await sendWithDeadline(deadline, what: "wheel input") { [self] in
+                try await self.send("Input.dispatchMouseEvent", params: params, sessionID: self.mainSessionID)
+            }
+        }
+    }
+}

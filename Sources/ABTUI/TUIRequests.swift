@@ -1,0 +1,105 @@
+public import ABCore
+public import ABProtocol
+public import TerminalUI
+
+/// The daemon requests the TUI makes, built as pure values.
+public enum TUIRequests {
+    /// The size of the tree the TUI asks for. Passing a budget also keeps the TUI's snapshots from
+    /// replacing the baseline of an agent's `snapshot --diff`: only a snapshot without limits does that.
+    public static let snapshotTokenBudget = 50_000
+    /// Lines of console and network history read when the TUI opens.
+    public static let historyLimit = 100
+
+    public static func snapshot(session: SessionID) -> PageSnapshotParams {
+        PageSnapshotParams(session: session, mode: .interactive, maxTokens: snapshotTokenBudget)
+    }
+
+    /// Starts the screencast with frames no larger than a pane of `cells` can show.
+    public static func screencastStart(session: SessionID, cells: TerminalSize) -> ScreencastParams {
+        let limits = PixelGeometry.frameLimits(for: cells)
+        var params = ScreencastParams(session: session, action: .start)
+        params.maxWidth = limits.width
+        params.maxHeight = limits.height
+        return params
+    }
+}
+
+/// What one round of reads brought back. A read that failed ends the round; what came before it counts.
+public struct TUIReading: Sendable {
+    public var control: ControlStatusResult?
+    public var tabs: [TabInfo]?
+    public var snapshot: Snapshot?
+    public var frame: ScreencastResult?
+    public var failure: ABError?
+
+    public init() {}
+}
+
+extension BrowserTUIState {
+    /// Takes a round of reads and ends the busy mark. The failure comes last, so its line stays in view.
+    public mutating func apply(reading: TUIReading) {
+        if let control = reading.control { apply(control: control) }
+        if let tabs = reading.tabs { apply(tabs: tabs) }
+        if let snapshot = reading.snapshot { apply(snapshot: snapshot) }
+        if let frame = reading.frame { apply(screencast: frame) }
+        isBusy = false
+        if let failure = reading.failure { apply(failure: failure) }
+    }
+}
+
+extension BrowserTUIIntent {
+    /// The `control.humanInput` request of this intent. Nil for an intent that is no action on the page.
+    public func humanInput(session: SessionID, owner: ControlOwner) -> HumanInputParams? {
+        var params = HumanInputParams(session: session, owner: owner, action: .reload)
+        switch self {
+        case .click(let ref):
+            params.action = .click
+            params.target = .elementRef(ref)
+        case let .fill(ref, text):
+            params.action = .fill
+            params.target = .elementRef(ref)
+            params.text = text
+        case let .type(ref, text):
+            params.action = .type
+            params.target = .elementRef(ref)
+            params.text = text
+        case let .press(key, ref):
+            params.action = .press
+            params.key = key
+            params.target = ref.map { .elementRef($0) }
+        case .navigate(let url):
+            params.action = .navigate
+            params.url = url
+        case .switchTab(let tab):
+            params.action = .tabSwitch
+            params.tab = tab
+        default:
+            return pointerOrHistoryInput(params)
+        }
+        return params
+    }
+
+    private func pointerOrHistoryInput(_ base: HumanInputParams) -> HumanInputParams? {
+        var params = base
+        switch self {
+        case let .pointerClick(x, y):
+            params.action = .mouseClick
+            params.x = x
+            params.y = y
+        case let .pointerScroll(x, y, deltaY):
+            params.action = .mouseScroll
+            params.x = x
+            params.y = y
+            params.deltaY = deltaY
+        case .back:
+            params.action = .back
+        case .forward:
+            params.action = .forward
+        case .reload:
+            params.action = .reload
+        default:
+            return nil
+        }
+        return params
+    }
+}

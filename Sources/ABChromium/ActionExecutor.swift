@@ -254,7 +254,7 @@ extension ActionExecutor {
         }
         """
 
-    private static func dispatchMouseClick(
+    static func dispatchMouseClick(
         point: TargetResolver.Point,
         button: MouseButton,
         count: Int,

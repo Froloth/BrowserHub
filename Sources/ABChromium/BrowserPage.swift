@@ -75,6 +75,8 @@ public actor BrowserPage {
     var inFlightSends: [Int: Task<JSONValue, any Error>] = [:]
     /// Network and console buffers, routes, and emulation overrides.
     var telemetry = PageTelemetry()
+    /// The pixel stream of the tab and its newest frame.
+    var screencast = ScreencastState()
 
     public init(
         tabID: TabID,
