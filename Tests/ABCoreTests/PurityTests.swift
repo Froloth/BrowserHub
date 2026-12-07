@@ -4,10 +4,19 @@ import Testing
 /// The pure targets must stay free of I/O. This check reads their sources and fails on
 /// any import or symbol that would let I/O in.
 @Suite struct PurityTests {
-    private static let allowedImports: Set<String> = ["Foundation", "ABCore"]
+    private static let allowedImports: [String: Set<String>] = [
+        "ABCore": ["Foundation", "ABCore"],
+        "ABProtocol": ["Foundation", "ABCore"],
+        "ABTUI": ["Foundation", "ABCore", "ABProtocol"]
+    ]
     private static let forbiddenSymbols = [
         "FileManager", "FileHandle", "Process(", "ProcessInfo", "URLSession", "DispatchQueue", "DispatchSource",
         "Thread.", "NIO"
+    ]
+    /// `ABTUI` also stays off the platform libc, the UI frameworks, the main actor and raw memory:
+    /// terminal I/O belongs to `ABSystem`, and the render pipeline runs on its own actors.
+    private static let extraForbiddenSymbols: [String: [String]] = [
+        "ABTUI": ["Darwin", "Glibc", "Musl", "AppKit", "SwiftUI", "MainActor", "Unsafe", "withUnsafe"]
     ]
 
     /// Built from pieces so this file does not contain the strings it looks for.
@@ -39,10 +48,12 @@ import Testing
             .sorted { $0.path < $1.path }
     }
 
-    @Test(arguments: ["ABCore", "ABProtocol"])
+    @Test(arguments: ["ABCore", "ABProtocol", "ABTUI"])
     func targetIsPure(target: String) throws {
         let directory = Self.sourcesDirectory.appendingPathComponent(target)
         let files = Self.swiftFiles(under: directory)
+        let allowed = try #require(Self.allowedImports[target])
+        let forbidden = Self.forbiddenSymbols + (Self.extraForbiddenSymbols[target] ?? [])
         #expect(!files.isEmpty)
         for file in files {
             let source = try String(contentsOf: file, encoding: .utf8)
@@ -52,9 +63,9 @@ import Testing
                 let words = code.split(separator: " ")
                 if let importIndex = words.firstIndex(of: "import"), importIndex + 1 < words.count {
                     let module = String(words[importIndex + 1])
-                    #expect(Self.allowedImports.contains(module), "\(file.lastPathComponent) imports \(module)")
+                    #expect(allowed.contains(module), "\(file.lastPathComponent) imports \(module)")
                 }
-                for symbol in Self.forbiddenSymbols {
+                for symbol in forbidden {
                     #expect(!code.contains(symbol), "\(file.lastPathComponent) uses \(symbol)")
                 }
             }
