@@ -1,10 +1,14 @@
 public import ABCore
+internal import ABSystem
+internal import Foundation
 
 /// A Chromium-family executable chosen for launching.
 public struct BrowserExecutable: Sendable, Equatable {
     public enum Source: String, Sendable, Equatable {
         case explicit
         case environment
+        /// The Chrome for Testing build installed by `agent-browser install`.
+        case managed
         case system
     }
 
@@ -17,7 +21,7 @@ public struct BrowserExecutable: Sendable, Equatable {
     }
 }
 
-/// Finds the browser binary. Pure: the filesystem probe is passed in.
+/// Finds the browser binary. The executable probe is passed in; only the managed install record is read from disk.
 public enum BrowserLocator {
     public static let environmentKey = "AGENT_BROWSER_CHROME"
 
@@ -41,12 +45,16 @@ public enum BrowserLocator {
         }
     }
 
-    /// Order: explicit path, then `AGENT_BROWSER_CHROME`, then system locations.
+    /// Order: explicit path, then `AGENT_BROWSER_CHROME`, then the managed Chrome for Testing, then system locations.
     /// An explicit or environment path that is not executable is an error; it does not fall through.
+    /// A managed install whose record is missing, corrupt or points at a missing binary is skipped.
+    /// `home` overrides the agent-browser home that holds the managed install; without it the home is resolved
+    /// from `environment` and the current user.
     public static func locate(
         explicitPath: String?,
         environment: [String: String],
         platform: AppPaths.Platform = .current,
+        home: String? = nil,
         isExecutable: (String) -> Bool
     ) throws(ABError) -> BrowserExecutable {
         if let explicitPath {
@@ -61,13 +69,41 @@ public enum BrowserLocator {
             }
             return BrowserExecutable(path: fromEnvironment, source: .environment)
         }
+        let managed = managedExecutable(environment: environment, platform: platform, home: home)
+        if let managed, isExecutable(managed) {
+            return BrowserExecutable(path: managed, source: .managed)
+        }
         for candidate in systemCandidates(platform: platform, environment: environment) where isExecutable(candidate) {
             return BrowserExecutable(path: candidate, source: .system)
         }
         throw ABError(
             .browserNotFound,
             "no Chromium-family browser was found",
-            hint: "install Google Chrome or set \(environmentKey) to a Chrome, Chromium or Edge executable"
+            hint: "run `agent-browser install`, install Google Chrome, or set \(environmentKey) to a "
+                + "Chrome, Chromium or Edge executable"
         )
+    }
+
+    /// The binary named by `current.json`, or nil when there is no usable record.
+    static func managedExecutable(
+        environment: [String: String],
+        platform: AppPaths.Platform,
+        home: String?
+    ) -> String? {
+        let manifestPath: String
+        if let home {
+            manifestPath = AppPaths.currentBrowserManifestPath(home: home)
+        } else {
+            let resolved = try? AppPaths.resolve(
+                environment: environment, userHome: CurrentProcess.userHomeDirectory, platform: platform)
+            guard let resolved else { return nil }
+            manifestPath = resolved.currentBrowserManifestPath
+        }
+        guard let data = FileManager.default.contents(atPath: manifestPath),
+            let record = try? InstalledBrowserRecord.decode([UInt8](data))
+        else {
+            return nil
+        }
+        return record.executablePath
     }
 }
