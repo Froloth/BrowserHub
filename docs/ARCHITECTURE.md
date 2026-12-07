@@ -14,7 +14,7 @@ Statements about Chrome are either measured (see [Measurements](#measurements)) 
 | CDP transport | `--remote-debugging-pipe` (descriptors 3 and 4) by default. WebSocket is used only to attach to an external browser (Phase 3). |
 | Topology | Thin CLI `agent-browser` and daemon `agent-browserd`, JSON-RPC 2.0 over a Unix domain socket, one JSON document per line. One session owns one Chrome process and one profile directory. |
 | Snapshot | CDP accessibility tree, a pure normalizer, then `@eN` refs. A ref is keyed by frame document and `backendDOMNodeId`, is issued only when a snapshot is delivered, and dies on main-frame navigation. |
-| TUI | Own implementation with pure `reduce` and `render` functions. Human takeover works inside the terminal first; relaunching a headed window is the fallback. |
+| TUI | Native Swift 6 `@TUIBuilder` declarative views over a Loom-style reactive `SlotStore`, LIS list anchoring, and an off-thread `TUIRenderActor` pipeline ([ADR 0006](adr/0006-loom-inspired-async-declarative-tui.md)). Human takeover works inside the terminal first; relaunching a headed window is the fallback. |
 | Dependencies | `swift-argument-parser` and `swift-nio`. |
 | Platforms | macOS and Linux. Linux CI starts in Phase 2. |
 
@@ -424,16 +424,64 @@ Swift SDK and the protocol revision to pin are evaluated when Phase 3 starts (no
 
 ## 4. Terminal UI and human takeover (planned, Phase 3)
 
-`agent-browser tui` is a daemon client, not part of the daemon. Several TUIs may watch one session.
+`agent-browser tui` is a daemon client over the Unix domain socket, not part of the daemon ([ADR 0006](adr/0006-loom-inspired-async-declarative-tui.md)). Several TUIs may watch one session concurrently. No third-party TUI library or `@MainActor` code is used.
 
 ```
-keys · mouse · resize ─┐
-daemon events         ─┼─▶ reduce(state, event) → (state, effects) ─▶ render(state, size) → frame ─▶ diff ─▶ ANSI
-ticks                 ─┘          pure                                   pure                 pure    boundary
+Input Reader (ABSystem)       raw termios, SIGWINCH (never blocks on layout or RPC)
+        │
+        ▼
+TUISessionActor (ABTUI)       SlotStore (SlotMask), events --watch Sources, Action closures
+        │                     drops equal writes; coalesces bursts; zero timers at rest
+        │  latest generation snapshot
+        ▼
+TUIRenderActor + TaskGroup    selective reconcile -> withTaskGroup TextShaper (4,096-entry LRU)
+        │                     -> LayoutEngine (relayout boundaries, LIS List anchor)
+        │                     -> CellBuffer -> ANSIDiffEncoder (+ Phase 4 Kitty chunks)
+        │  atomic frame (one commit per pass; skips superseded generations)
+        ▼
+Output Writer (ABSystem)      CSI ? 2026 h ... ANSI runs ... CSI ? 2026 l
 ```
 
-No third-party TUI library is used. Display width of Korean text and emoji is a known risk: a
-grapheme-cluster width table lives in `ABTUI` and is pinned by golden tests.
+### Declarative views, slots, and async actions
+
+Screens are written as pure `TUIView` structs built with `@TUIBuilder`, modeled on `TelegramMessenger/Loom` while staying in typed Swift 6 instead of compiling a custom `.loom` script language.
+
+```swift
+struct SessionView: TUIView {
+    @Slot var filter = ""
+    @Slot var busy = false
+    @Source var nodes: [SnapshotRow] = []
+
+    var body: some TUIView {
+        VStack(spacing: 0) {
+            HStack(spacing: 1) {
+                TextField("Filter", text: $filter).grow()
+                Button("Take over", exclusive: true) {
+                    busy = true
+                    defer { busy = false }
+                    try await client.takeover(reason: .humanRequested)
+                }.disabled(busy)
+            }
+            List(nodes, id: \.stableKey) { row in
+                SnapshotRowView(row: row)
+            }
+            ScrollView(anchor: .bottom) { ActionLogList() }
+        }
+    }
+}
+```
+
+- **Slot dependency bitsets.** Every view expression and subtree records the slots it reads into a 64-bit word bitset (`SlotMask`). A slot write compares old and new values, drops identical updates, and re-evaluates only subtrees whose `SlotMask` intersects the dirty mask.
+- **Shared constant prefixes.** Leading constant modifiers on repeated rows evaluate once into a shared `Style` struct before dynamic bindings are applied.
+- **Live event sources.** `Source` slots bind directly to `events --watch` streams from the daemon with zero background polling timers when a screen is idle.
+- **Async actions without blocking input.** `await` is allowed only inside `Action` closures (`Button`, `.onTap`, key handlers). `exclusive: true` ignores duplicate invocations while suspended, and timeouts or screen teardown cancel pending calls cleanly.
+
+### Off-thread layout, text shaping, and list stability
+
+- **Incremental layout.** `LayoutEngine` proposes integer `(col, row)` sizes across `VStack`, `HStack` (`priority(n)` shrinking in `O(n log n)`), `ZStack`, `Grid`, `ViewThatFits`, `.padding()`, `.frame()`, `.grow()`, and `.geometry($rect)`. A changed child re-measures under its previous proposal first and skips sibling placement when its dimensions match.
+- **Grapheme-aware text shaping.** Display widths of Korean Hangul syllables, CJK wide glyphs, and ZWJ emoji live in a pure `TextShaper` cluster table pinned by golden tests. Multi-row updates and prefetched rows shape concurrently inside `withTaskGroup`, reusing a bounded 4,096-entry LRU cache where a box wrapped at width `W` serves every width down to its used column count.
+- **Lazy lists and LIS viewport anchoring.** `List` realizes rows inside `lazyMargin` (1.5 viewports), releases beyond `lazyKeep` (4 viewports), and reconciles changes via a two-ended `O(edit)` keyed diff. `ScrollView(anchor: .bottom)` keeps streaming action, console, and network logs pinned until a user scrolls upward and re-pins when returning to the bottom. When accessibility rows insert, remove, or resize above the viewport, `LayoutEngine` anchors the topmost surviving visible row on a Longest Increasing Subsequence (LIS) of keys and adjusts `scrollOffset` in the same layout pass so reading position never jumps.
+- **Latest-wins frame commits.** `Output Writer` acknowledges each `DECSET 2026` synchronized write back to `TUIRenderActor`. While terminal I/O is in flight, incoming `SlotStore` mutations advance a generation counter and coalesce into a single render pass for the newest generation.
 
 ```
 ┌ ● default   [t1 Sign in] [t2 Docs]                    headless · AGENT ┐
@@ -475,7 +523,8 @@ the same flow.
 
 ```
 agent-browser (exe) ──▶ ABClient ──▶ ABProtocol ──▶ ABCore
-        └──▶ ArgumentParser  └──▶ ABSystem, ABTransport
+        ├──▶ ArgumentParser, ABSystem, ABTransport
+        └──▶ ABTUI (Phase 3), ABMCP (Phase 3) ──▶ ABProtocol, ABCore
 agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ──▶ ABTransport ──▶ NIO
                              └──▶ ABProtocol, ABSystem, ABTransport
 ```
@@ -484,7 +533,7 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 | --- | --- | --- |
 | `ABCore` | Pure | `JSONValue`, `DelimitedFramer`, `ABError`, `ErrorCode`, `ExitCode`, `SessionID`, `ProfileName`, `TabID`, `TabInfo`, `AppPaths`, `withDeadline`, `PageURL`, `ActionTarget`, `KeyPress`, `ActionPlanner`, `WaitSpec`, `PageProperty`, `Ref`, `RefTable`, raw accessibility input types, `SnapshotNormalizer`, `SnapshotRenderer`. Later: policy engine, control lease. |
 | `ABProtocol` | Pure | JSON-RPC messages and codec, method DTOs, `CLIEnvelope`, protocol version, `CommandCatalog`. |
-| `ABSystem` | Boundary | The only target that imports the platform libc: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity, process start times. |
+| `ABSystem` | Boundary | The only target that imports the platform libc: `posix_spawn` with descriptor mapping, child reaping, `flock`, signals, private directories, build identity, process start times, raw `termios`, `TIOCGWINSZ`, `SIGWINCH`. |
 | `ABTransport` | Boundary | Adapts the pure framer to NIO: framed channels over pipes and Unix sockets. |
 | `ABCDP` | Pure codec and one actor | CDP codec, `CDPConnection`, `CDPTransport`, `PipeTransport`, `ScriptedTransport`. Hand-written domain types are added as they are needed. |
 | `ABChromium` | Boundary | Browser lookup, launch arguments, `ChromiumLauncher`, `ChromiumBrowser`, `BrowserTabs`, `BrowserPage`, `SnapshotCollector`, `ActionExecutor`. |
@@ -492,18 +541,19 @@ agent-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ─
 | `ABClient` | Boundary | Daemon auto-start, handshake, request and response. |
 | `ABFixtureServer` | Test support | Local HTTP server (`NIOHTTP1`) and fixture pages. |
 | `ab-fake-browser` | Test support | An executable that answers on the DevTools pipe like a browser (`Browser.getVersion`, `Browser.close`, an empty result for anything else). Daemon and session tests run with it where no browser can start. |
-| `ABTUI`, `ABMCP` | — | Phase 3. |
+| `ABTUI` | Pure and actors (Phase 3) | `@TUIBuilder` views, `SlotStore` (`SlotMask`), `LayoutEngine`, grapheme width table and `TextShaper`, LIS `List` anchor, `CellBuffer`, `ANSIDiffEncoder`, `TUISessionActor`, `TUIRenderActor`, `TUITestDriver`. Imports only `Foundation`, `ABCore`, and `ABProtocol`. |
+| `ABMCP` | Boundary (Phase 3) | Stdio MCP server generated from `CommandCatalog`, driving `agent-browserd` through `ABClient`. |
 
 `ABTransport` was added during M1.0: three targets need the same NIO framing code.
 
 ### Rules
 
 - `ABCore` and `ABProtocol` contain only `Sendable` value types and import nothing but Foundation (for
-  `Codable`, `Data`) and each other. `PurityTests` reads their sources and fails on any other import or
-  on I/O symbols.
+  `Codable`, `Data`) and each other. `ABTUI` joins `PurityTests` when created in Phase 3, importing only
+  `Foundation`, `ABCore`, and `ABProtocol` while keeping raw `termios`, `TIOCGWINSZ`, and `SIGWINCH` in `ABSystem`.
 - Only `ABSystem` may import `Darwin`, `Glibc` or `Musl`.
 - State that lives across suspension points is owned by an actor: `CDPConnection`, `SessionManager`,
-  `BrowserTabs`, `BrowserPage`. The daemon has no `@MainActor` code; its main thread only waits for signals.
+  `BrowserTabs`, `BrowserPage`, and (in Phase 3) `TUISessionActor` and `TUIRenderActor`. Neither the daemon nor `ABTUI` uses `@MainActor` code; `ABTUI` coalesces frames by latest generation and runs zero timers when idle.
 - All socket and pipe I/O runs on NIO event loops and reaches structured concurrency through
   `NIOAsyncChannel`. Channel handlers only adapt framing. `EventLoopFuture` does not appear in any public API.
 - Time is read through an injected `Clock` where a test needs to control it.
@@ -525,6 +575,8 @@ swift-nio-ssl, swift-log, Network.framework, `URLSession`, any TUI library.
 ### Build and test
 
 ```bash
+eyebuild xcode-check AgentBrowser.xcworkspace
+eyebuild xcodebuild dev-ws -- -workspace AgentBrowser.xcworkspace -scheme AgentBrowser -destination 'platform=macOS' test
 eyebuild swift dev -- build
 eyebuild swift dev -- test
 eyebuild swift dev -- test --filter 'ABCoreTests|ABProtocolTests|ABCDPTests'   # no browser needed
@@ -560,7 +612,7 @@ killed daemon once the janitor has run.
 | M2.1 Selector grammar and snapshot budgets | `text=…`, `role=…`, `--mode text`, `--diff`, `--viewport`, `--scope`, `--depth`, `--max-tokens` | Done |
 | M2.2 Dialogs, secret input, and policy engine | JS dialogs, `fill --secret-stdin` / `--secret-env` with `Redacted<T>`, `PolicyEngine` allow/deny rules | Next |
 | M2.3 Cookies, storage, downloads, uploads, and PDF | `Storage.*` cookies and storage, sandboxed downloads and uploads, PDF export | |
-| M2.4 Network, console, emulation, and event streaming | Network and console inspection, interception, viewport emulation, NDJSON `events --watch` | |
+| M2.4 Network, console, emulation, and event streaming | Network and console inspection, interception, viewport emulation, sequenced NDJSON `events --watch` deltas for `ABTUI` `Source` slots | |
 | M2.5 Session journal, resume, and headed relaunch | `state.json`, `session resume`, headed relaunch carrying cookies and tabs | |
 | M2.6 Managed browser install and Linux CI | `agent-browser install` (pinned Chrome for Testing), Linux CI (`ProcessTable`, unit and browser suites) | |
 
@@ -574,12 +626,22 @@ the Linux branch of `ABSystem` is unverified until that CI exists.
 
 ### Phase 3 — TUI, takeover, MCP
 
-`ABTUI`, control lease, gate detection, `takeover` and `handback`, `ABMCP`, WebSocket `connect`.
+| Milestone | Content | State |
+| --- | --- | --- |
+| M3.0 Declarative `ABTUI` core and layout | `TUIView`, `@TUIBuilder`, `SlotStore` (`SlotMask`), `VStack`/`HStack`/`ZStack`/`Grid`/`ViewThatFits`, relayout boundaries, grapheme width table and 4,096-entry LRU `TextShaper`, `CellBuffer`, `ANSIDiffEncoder` (`DECSET 2026`), `TUITestDriver`, and `PurityTests` gate | |
+| M3.1 Off-thread render pipeline, `List` stability, and raw terminal | `TUISessionActor`, `TUIRenderActor` (`withTaskGroup` shaping, latest-wins backpressure, zero idle timers), `ScrollView(anchor: .bottom)`, keyed `List` (`lazyMargin`, `lazyKeep`, LIS anchor), `exclusive` async actions, `ABSystem` raw `termios`/`TIOCGWINSZ`/`SIGWINCH`, seeded `ListStabilityTests`, and a `pty` smoke test | |
+| M3.2 Control lease, gate detection, and CLI takeover | `ControlLease` in `ABCore`, auth and CAPTCHA gate detection, `takeover`, `handback`, `wait --for human-done`, exit code 7, and redacted human input logging | |
+| M3.3 Interactive `agent-browser tui` screens and Level 1 takeover | Session and tab bar, URL bar, LIS-anchored `@eN` tree with focus and `SecureField` masked input, bottom-pinned action, console, and network panes over `events --watch` `Source` streams, command bar, and `pty` plus Chrome takeover tests | |
+| M3.4 `ABMCP` stdio bridge and external `connect` | One-to-one MCP tools generated from `CommandCatalog` (including `takeover` and `handback`), plus WebSocket `connect` to an externally started browser | |
 
 ### Phase 4 — completeness and hardening
 
-Pixel view, HAR and trace export, action recording and replay, performance budgets, schema freeze,
-distribution, engine protocol extraction and evaluation of a second adapter.
+| Milestone | Content | State |
+| --- | --- | --- |
+| M4.0 Off-thread pixel view (Level 2 takeover) | `Page.startScreencast` background decode, downscale, and Kitty graphics chunking inside `TUIRenderActor` frame commits, with mouse forwarding | |
+| M4.1 HAR, trace export, and action recording and replay | Deterministic capture and replay while keeping password and secret values redacted | |
+| M4.2 Performance budgets, TUI frame profiler, and fuzzing | CLI latency gates, `TUITestDriver` per-update counters (evaluated nodes, shaped texts, dirty cells, zero idle wakeups), and wire/codec fuzzing | |
+| M4.3 Schema freeze, distribution, and engine protocol evaluation | JSON and MCP v1 schema freeze, release packaging with binary-name review, and `BrowserEngine` extraction review (`WebDriver BiDi`, then `WKWebView`) | |
 
 ### Verification layers
 
@@ -589,7 +651,7 @@ distribution, engine protocol extraction and evaluation of a second adapter.
 | 2. Scripted CDP | `CDPConnection`; the request router without a browser | `ScriptedTransport`, no browser | Implemented |
 | 3. Real Chrome | Launch, multi-frame/shadow-root/OOPIF snapshot collection, action execution, navigation/history/wait, multi-tab and popup isolation, `text=`/`role=` across shadow roots and frames, viewport, budgets, text mode and diffs | `ABFixtureServer` and headless Chrome | Implemented |
 | 4. CLI black box | Built binaries, daemon lifecycle, output contract, profiles, idle sessions, janitor, all 13 page commands, `tab list/new/switch/close`, `--tab`, concurrent FIFO queue, login E2E | Private `AGENT_BROWSER_HOME`; JSON envelope and exit codes; missing browser; idle exit; daemon killed with `SIGKILL` against both `ab-fake-browser` and real Chrome | Implemented |
-| 5. TUI | Screens | Render goldens and a pty smoke test | Phase 3 |
+| 5. TUI | Declarative views, layout, list stability, off-thread frame coalescing, and raw terminal | Headless `TUITestDriver` (tree dumps, cell goldens, update counters, and seeded `ListStabilityTests` on an injected `Clock`) and a `pty` smoke test | Phase 3 |
 
 The fixture server listens on `127.0.0.1` with a system-chosen port. The same server answers for
 `localhost`, which Chrome treats as another site, so one server produces cross-site frames. Fixture pages
