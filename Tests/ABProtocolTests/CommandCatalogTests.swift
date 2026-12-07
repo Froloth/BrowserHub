@@ -124,7 +124,7 @@ import Testing
         let nonMutating: Set<RPCMethod> = [
             .hello, .daemonStatus, .sessionList, .pageSnapshot, .pageWait, .pageScreenshot, .pageGet, .tabList,
             .dialogStatus, .cookieList, .storageList, .storageGet, .downloadList, .pagePDF, .networkList, .consoleList,
-            .routeList, .eventsList, .eventsSubscribe
+            .routeList, .eventsList, .eventsSubscribe, .controlStatus, .controlWaitHumanDone
         ]
         for descriptor in CommandCatalog.all {
             #expect(descriptor.isMutating == !nonMutating.contains(descriptor.method))

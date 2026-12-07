@@ -15,6 +15,9 @@ struct Router: Sendable {
     let configuration: DaemonConfiguration
     let sessions: SessionManager
     let shutdown: ShutdownRequest
+    /// True on the copy of the router that runs a command the control lease holds back while a person
+    /// has the session: the lease is read again when the command reaches the front of the queue.
+    var rechecksLease = false
 
     func respond(to frame: [UInt8], greeted: inout Bool) async -> Reply {
         let request: RPCRequest
@@ -38,9 +41,11 @@ struct Router: Sendable {
             throw ABError(.protocolMismatch, "the first request on a connection must be hello")
         }
         try CommandCatalog.validate(request.params, for: method)
-        let reply = try await route(method, request, greeted: &greeted)
+        let admitted = try await admit(method, request)
+        let reply = try await admitted.route(method, request, greeted: &greeted)
         await publishEvents(after: method, request: request, reply: reply)
         await recordJournal(after: method, request: request)
+        try await pauseAtGate(after: method, request: request, reply: reply)
         return reply
     }
 
@@ -67,6 +72,9 @@ struct Router: Sendable {
         case .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe:
             return try await routeTelemetry(method, request)
+        case .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
+            .controlHumanInput:
+            return try await routeControl(method, request)
         }
     }
 
@@ -162,10 +170,13 @@ struct Router: Sendable {
         timeout: Duration,
         _ body: @escaping @Sendable (BrowserTabs) async throws(ABError) -> T
     ) async throws(ABError) -> T {
-        try await sessions.withPage(
+        let coordinator = rechecksLease ? sessions.control : nil
+        return try await sessions.withPage(
             of: session, autoOpen: autoOpen, timeout: timeout
         ) { browser, _ async throws(ABError) in
-            try await body(browser.tabs)
+            // A person may have taken over while the command waited in the queue.
+            try await coordinator?.requireAgent(session)
+            return try await body(browser.tabs)
         }
     }
 

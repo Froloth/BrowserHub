@@ -12,6 +12,14 @@ public enum SessionEventKind: String, Sendable, Codable, CaseIterable {
     case actionCompleted
     case consoleAdded
     case networkRecorded
+    /// Control of the session was offered to a person: by the agent, by a detected gate, or by a person.
+    case controlRequested = "control.requested"
+    /// A person took control of the session.
+    case controlTaken = "control.taken"
+    /// Control went back to the agent. The event carries `urlChanged` and nothing else about the page.
+    case controlReleased = "control.released"
+    /// A person acted on the page. `text` is a redacted summary, never what was typed.
+    case humanInput = "control.humanInput"
 
     /// Parses a comma-separated list such as `navigated,consoleAdded`. Empty items are ignored.
     public static func parseList(_ text: String) throws(ABError) -> Set<Self> {
@@ -51,6 +59,11 @@ public struct SessionEvent: Sendable, Equatable, Codable {
     public var dialog: PendingDialog?
     public var console: ConsoleEntry?
     public var network: NetworkRecord?
+    /// The gate of a `control.requested` event that gate detection caused.
+    public var gate: GateInfo?
+    /// For `control.released`: whether the active tab is somewhere else than at takeover. The URLs
+    /// themselves are not in the event.
+    public var urlChanged: Bool?
 
     /// An event without its number and time; `SessionEventHub` assigns those.
     public init(_ kind: SessionEventKind, session: SessionID, tab: TabID? = nil) {

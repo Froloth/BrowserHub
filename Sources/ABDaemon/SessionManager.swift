@@ -41,6 +41,8 @@ public actor SessionManager {
     var relaunching: Set<SessionID> = []
     /// The event log of every session opened since the daemon started; see `SessionManager+Events`.
     var eventHubs: [SessionID: SessionEventHub] = [:]
+    /// The control lease of every session; see `SessionManager+Control`.
+    nonisolated let control = SessionControlCoordinator()
 
     public init(paths: AppPaths, environment: [String: String], group: MultiThreadedEventLoopGroup) {
         self.paths = paths
@@ -247,6 +249,8 @@ public actor SessionManager {
         let id = entry.info.id
         let directory = paths.sessionDirectory(id)
         eventHubs[id]?.post(SessionEvent(.sessionClosed, session: id))
+        // A closed session has no lease: whoever waits for a person to finish is released.
+        await control.reset(id)
         let drainClock = clock
         let task = Task {
             do {

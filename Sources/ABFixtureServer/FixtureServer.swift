@@ -100,7 +100,7 @@ public final class FixtureServer: Sendable {
 
     public static func start(
         group: MultiThreadedEventLoopGroup,
-        handler: @escaping RequestRoutes = FixturePages.handle
+        handler: @escaping RequestRoutes = FixtureGatePages.handle
     ) async throws -> FixtureServer {
         let serverChannel = try await ServerBootstrap(group: group)
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)

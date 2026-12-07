@@ -57,6 +57,39 @@ enum CommandEvents {
         return [event]
     }
 
+    // MARK: - Control lease
+
+    /// `control.requested`: the reason by name, the agent's own words when it gave any, and the gate.
+    static func controlRequested(_ reason: ControlReason, session: SessionID) -> SessionEvent {
+        var event = SessionEvent(.controlRequested, session: session)
+        switch reason {
+        case .agentRequested(let text):
+            event.text = text.map { "\(reason.name): \($0)" } ?? reason.name
+        case .gateDetected(let gate):
+            event.text = "\(reason.name): \(gate.kind.rawValue)"
+            event.gate = gate
+            event.tab = gate.tab
+        case .humanRequested:
+            event.text = reason.name
+        }
+        return event
+    }
+
+    /// `control.released`: whether the active tab moved, and nothing else about the page.
+    static func controlReleased(urlChanged: Bool, session: SessionID) -> SessionEvent {
+        var event = SessionEvent(.controlReleased, session: session)
+        event.urlChanged = urlChanged
+        return event
+    }
+
+    /// `control.humanInput`: the redacted summary of what a person did.
+    static func humanInput(_ params: HumanInputParams) -> SessionEvent {
+        let tab = params.action == .tabSwitch ? nil : params.tab
+        var event = SessionEvent(.humanInput, session: params.session, tab: tab)
+        event.text = params.redactedSummary
+        return event
+    }
+
     private static func tabID(_ value: JSONValue?) -> TabID? {
         value?.stringValue.flatMap { try? TabID(parsing: $0) }
     }

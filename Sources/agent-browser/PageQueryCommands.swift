@@ -90,8 +90,19 @@ struct WaitCommand: ABCommand {
     @Option(name: .long, help: "Timeout in milliseconds.")
     var timeoutMs: Int?
 
+    @Option(
+        name: .customLong("for"),
+        help: "Wait for a session condition instead: human-done (the agent controls the session again).")
+    var condition: String?
+
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
+        if let condition {
+            guard condition == Self.humanDone else {
+                throw ABError(.invalidArguments, "unknown --for condition", hint: "use --for human-done")
+            }
+            return try await waitForHumanDone(session: session, context: context)
+        }
         let parsedTab = try CLIValidation.tabID(tab)
         if download || saveAs != nil {
             return try await waitForDownload(session: session, tab: parsedTab, context: context)

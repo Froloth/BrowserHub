@@ -56,6 +56,12 @@ public enum RPCMethod: String, Sendable, CaseIterable {
     case emulateReset = "emulate.reset"
     case eventsList = "events.list"
     case eventsSubscribe = "events.subscribe"
+    case controlStatus = "control.status"
+    case controlRequestHuman = "control.requestHuman"
+    case controlTakeover = "control.takeover"
+    case controlHandback = "control.handback"
+    case controlWaitHumanDone = "control.waitHumanDone"
+    case controlHumanInput = "control.humanInput"
 }
 
 public struct HelloParams: Sendable, Equatable, Codable {
