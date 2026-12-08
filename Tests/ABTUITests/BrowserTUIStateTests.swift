@@ -55,8 +55,11 @@ import Testing
         #expect(state.focusedRowID == nil)
         #expect(state.generation == 4)
         #expect(state.url == "https://shop.example/next")
+        // The same page again: focus stays on an element that is still there. Another page drops it.
         state.focusedRowID = "@e4"
-        state.apply(snapshot: TUIFixtures.loginSnapshot())
+        var same = TUIFixtures.loginSnapshot()
+        same.url = "https://shop.example/next"
+        state.apply(snapshot: same)
         #expect(state.focusedRowID == "@e4")
     }
 

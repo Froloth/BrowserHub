@@ -111,16 +111,28 @@ extension BrowserTUIState {
     private mutating func jumpToMatch(at index: Int) {
         let id = searchMatches[index]
         searchCursor = id
-        if let number = elementNumber(ofMatch: id) { focusedRowID = "@e\(number)" }
+        let number = elementNumber(ofMatch: id)
+        if let number { focusedRowID = "@e\(number)" }
+        if mode == .reader {
+            revealReaderLine { row in number.map { row.refs.contains($0) } ?? (row.blockID == id) }
+        }
         let query = TUIText.clipped(searchQuery, to: Self.queryLimit)
         status = "match \(index + 1)/\(searchMatches.count) for \"\(query)\" · n next, N prev"
     }
 
     private func elementNumber(ofMatch id: String) -> Int? {
         if mode == .reader {
-            return reader.blocks.first { $0.id == id }?.refs.first
+            guard let block = reader.blocks.first(where: { $0.id == id }) else { return nil }
+            return Self.elementNumber(in: block.text, matching: searchQuery) ?? block.refs.first
         }
         return rows.first { $0.id == id }?.elementNumber
+    }
+
+    /// The element of the first `[eN]` mark, or button mark, that ends after the first case-insensitive
+    /// match of `query` in `text`: the link the matched words belong to. Nil when no mark follows.
+    static func elementNumber(in text: String, matching query: String) -> Int? {
+        guard let match = text.range(of: query, options: .caseInsensitive) else { return nil }
+        return ReaderLineRenderer.marks(in: text).first { $0.mark.upperBound > match.lowerBound }?.ref
     }
 
     // MARK: - Link hints

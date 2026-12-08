@@ -99,12 +99,20 @@ public struct TUIEditor: Sendable, Equatable {
     public var kind: Kind
     /// True for a password field: the text is shown as bullets and never echoed.
     public var isSecure: Bool
+    /// The role of the element, such as `searchbox`. Empty when it is not known.
+    public var role: String
 
-    public init(ref: Int, label: String, kind: Kind, isSecure: Bool) {
+    public init(ref: Int, label: String, kind: Kind, isSecure: Bool, role: String = "") {
         self.ref = ref
         self.label = label
         self.kind = kind
         self.isSecure = isSecure
+        self.role = role
+    }
+
+    /// True when Return alone also submits the form: a search box that is not protected.
+    public var submitsOnReturn: Bool {
+        !isSecure && role.lowercased() == "searchbox"
     }
 }
 
@@ -155,6 +163,21 @@ public struct BrowserTUIState: Sendable, Equatable {
     public var reader = ReaderDocument()
     /// The row keyboard focus is on. Only rows with an element ref take focus.
     public var focusedRowID: String?
+    /// The URL of the last snapshot applied, used to tell a navigation from a mutation of the same page.
+    public var lastSnapshotURL = ""
+    /// Counts the snapshots that showed another page. The panes scroll back to the top when it changes.
+    public var navigationEpoch: UInt64 = 0
+    /// The reader line shown at the top of the reader pane.
+    public var readerScrollTop = 0
+    /// Counts the requests to scroll the reader pane to `readerScrollTop`, so the same top can be asked
+    /// for again after focus moved the pane.
+    public var readerScrollRevision: UInt64 = 0
+    /// The lines the reader pane shows at once, as the pane last reported.
+    public var readerViewportHeight = 20
+    /// The columns of the reader pane, as the pane last reported.
+    public var readerViewportWidth = 80
+    /// The lines of the reader document at `readerViewportWidth`.
+    public var readerLineCount = 0
     public var prompt = TUIPrompt.idle
     /// The text of the open prompt. While a protected element is edited this is a secret: it is bound
     /// to a `SecureField`, handed over inside `Redacted`, and cleared when the prompt closes.

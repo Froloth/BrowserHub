@@ -157,6 +157,13 @@ struct PromptBar: View {
             .onChange(of: Self.field(of: prompt), initial: true) { _, next in keyboard.wrappedValue = next }
     }
 
+    /// What Return does in the input of `editor`: a search box submits, another field is filled and
+    /// Control-Return submits its form, and a protected field is only sent.
+    static func editorHint(_ editor: TUIEditor) -> String {
+        if editor.isSecure { return "⏎ send · esc cancel" }
+        return editor.submitsOnReturn ? "⏎ submit · esc cancel" : "⏎ fill · ^⏎ submit · esc"
+    }
+
     /// The field that has the keyboard while a prompt is open.
     static func field(of prompt: TUIPrompt) -> TUIFocusField? {
         switch prompt {
@@ -188,7 +195,7 @@ struct PromptBar: View {
                 } else {
                     TextField("text", text: text).id(edits).focused(focus, equals: .editor)
                 }
-                Text("⏎ send · esc cancel").dim()
+                Text(Self.editorHint(editor)).dim()
             }
         case .search:
             HStack(alignment: .top, spacing: 0) {

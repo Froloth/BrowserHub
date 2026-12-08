@@ -68,6 +68,7 @@ extension BrowserTUIState {
     }
 
     private mutating func handleIdleKey(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome {
+        if mode == .reader, let motion = Self.readerMotion(for: press) { return run(motion) }
         guard press.modifiers.subtracting(.shift).isEmpty else { return .ignored }
         if let step = Self.keySteps[press.key] { return .handled(self.step(step)) }
         switch press.key {
@@ -91,7 +92,8 @@ extension BrowserTUIState {
         case .escape:
             cancelPrompt()
         case .return:
-            return .handled(submitPrompt())
+            // Control-Return asks the input to submit its form as well; the field leaves it to the scene.
+            return .handled(submitPrompt(submitting: press.modifiers.contains(.control)))
         case .delete:
             if !promptText.isEmpty { promptText.removeLast() }
             promptEdits += 1
@@ -176,7 +178,8 @@ extension BrowserTUIState {
         case .click:
             return [.click(ref: number)]
         case .edit(let secure):
-            open(TUIEditor(ref: number, label: "\(row.role) \"\(row.name)\"", kind: .fill, isSecure: secure))
+            let label = "\(row.role) \"\(row.name)\""
+            open(TUIEditor(ref: number, label: label, kind: .fill, isSecure: secure, role: row.role))
             return []
         }
     }
@@ -202,8 +205,9 @@ extension BrowserTUIState {
     }
 
     /// Return in the prompt: runs the command line, or sends the text of the input to its element.
-    /// The text leaves the state here, inside `Redacted`.
-    public mutating func submitPrompt() -> [BrowserTUIIntent] {
+    /// The text leaves the state here, inside `Redacted`. With `submitting`, or in a search box, an Enter
+    /// press follows the text so the form is submitted; a protected field never submits this way.
+    public mutating func submitPrompt(submitting: Bool = false) -> [BrowserTUIIntent] {
         let text = promptText
         let submitted = prompt
         cancelPrompt()
@@ -219,13 +223,21 @@ extension BrowserTUIState {
                 status = Self.takeoverHint
                 return []
             }
-            status = "sending input to @e\(editor.ref) [redacted]"
-            let redacted = Redacted(text)
-            return [
-                editor.kind == .fill
-                    ? .fill(ref: editor.ref, text: redacted) : .type(ref: editor.ref, text: redacted)
-            ]
+            return send(Redacted(text), to: editor, submitting: submitting)
         }
+    }
+
+    private mutating func send(
+        _ text: Redacted<String>, to editor: TUIEditor, submitting: Bool
+    ) -> [BrowserTUIIntent] {
+        let write: BrowserTUIIntent =
+            editor.kind == .fill ? .fill(ref: editor.ref, text: text) : .type(ref: editor.ref, text: text)
+        guard !editor.isSecure, submitting || editor.submitsOnReturn else {
+            status = "sending input to @e\(editor.ref) [redacted]"
+            return [write]
+        }
+        status = "submitting input to @e\(editor.ref) [redacted]"
+        return [write, .press(key: "Enter", ref: nil)]
     }
 
     private mutating func run(commandLine: String) -> [BrowserTUIIntent] {
@@ -233,11 +245,12 @@ extension BrowserTUIState {
         case .intent(let intent):
             status = ""
             return admit(intent)
-        case .edit(let editor):
+        case .edit(var editor):
             guard lease.isHeldHere else {
                 status = Self.takeoverHint
                 return []
             }
+            if editor.role.isEmpty { editor.role = rows.first { $0.elementNumber == editor.ref }?.role ?? "" }
             open(editor)
             return []
         case .failure(let message):

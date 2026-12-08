@@ -19,6 +19,10 @@ struct SemanticTreePane: View {
                 .onChange(of: state.searchCursor) { _, next in
                     if let next { proxy.scrollTo(next) }
                 }
+                // Another page starts at its top, also when it shares refs with the page before.
+                .onChange(of: state.navigationEpoch) {
+                    if let first = rows.first { proxy.scrollTo(first.id, anchor: .top) }
+                }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .border(.single, title: "Page (semantic)")

@@ -27,19 +27,64 @@ extension BrowserTUIState {
 
     public mutating func apply(snapshot: Snapshot) {
         let previous = rows
+        let previousFocus = focusedRow
+        let nextURL = TUIText.sanitized(snapshot.url)
+        let navigated = Self.urlWithoutFragment(lastSnapshotURL) != Self.urlWithoutFragment(nextURL)
         rows = SemanticTree.rows(of: snapshot)
         reader = ReaderDocument(snapshot: snapshot)
-        url = TUIText.sanitized(snapshot.url)
+        readerLineCount = reader.rows(width: readerViewportWidth).count
+        url = nextURL
+        lastSnapshotURL = nextURL
         title = TUIText.sanitized(snapshot.title)
         generation = snapshot.generation
-        if focusedRow?.elementNumber == nil { focusedRowID = nil }
+        if navigated {
+            resetForNavigation()
+        } else {
+            recoverFocus(previousFocus, previousRows: previous)
+        }
         // The element an open input belongs to is gone with its page.
         if case .editor(let editor) = prompt, !rows.contains(where: { $0.elementNumber == editor.ref }) {
             cancelPrompt()
         }
         // Hints name the elements of the page they were made for.
         if prompt == .hint, rows != previous { cancelPrompt() }
+        readerScrollTop = min(readerScrollTop, readerMaxScrollTop)
         refreshSearchMatches()
+    }
+
+    /// `url` without its `#fragment`: a jump to an anchor stays on the same page.
+    public static func urlWithoutFragment(_ url: String) -> String {
+        String(url.prefix { $0 != "#" })
+    }
+
+    /// Another page: focus, an open input and the reader scroll belong to the page that is gone.
+    private mutating func resetForNavigation() {
+        focusedRowID = nil
+        readerScrollTop = 0
+        navigationEpoch &+= 1
+        if case .editor = prompt { cancelPrompt() }
+    }
+
+    /// The same page after a change. Focus stays on its element; when the page replaced the element with
+    /// a new ref, it moves to the one element of the same role and name. The open input follows it.
+    private mutating func recoverFocus(_ previousFocus: TreeRow?, previousRows: [TreeRow]) {
+        if focusedRow?.elementNumber == nil {
+            focusedRowID = Self.replacement(of: previousFocus, in: rows)?.id
+        }
+        guard case .editor(var editor) = prompt, !rows.contains(where: { $0.elementNumber == editor.ref }) else {
+            return
+        }
+        let old = previousRows.first { $0.elementNumber == editor.ref }
+        guard let number = Self.replacement(of: old, in: rows)?.elementNumber else { return }
+        editor.ref = number
+        prompt = .editor(editor)
+    }
+
+    /// The one element row of `rows` with the role and name of `row`, or nil when there is none or more.
+    static func replacement(of row: TreeRow?, in rows: [TreeRow]) -> TreeRow? {
+        guard let row, !row.role.isEmpty else { return nil }
+        let matches = rows.filter { $0.elementNumber != nil && $0.role == row.role && $0.name == row.name }
+        return matches.count == 1 ? matches.first : nil
     }
 
     public mutating func apply(tabs listed: [TabInfo]) {

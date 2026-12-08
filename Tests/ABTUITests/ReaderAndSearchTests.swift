@@ -122,11 +122,12 @@ import Testing
         #expect(text.contains("[e4] Password: ••••"))
         #expect(text.contains("[x] [e5] Remember me"))
         #expect(!text.contains(TUIFixtures.secret))
-        for _ in 0..<6 { await scene.renderer.press(.downArrow) }
+        // In the reader, Tab and Shift-Tab move focus between elements; the arrows scroll the page.
+        for _ in 0..<6 { await scene.renderer.press(.tab) }
         #expect(await scene.renderer.text.contains("▸ [ Continue · e6 ]"))
         await scene.renderer.press(.return)
-        await scene.renderer.press(.upArrow)
-        await scene.renderer.press(.upArrow)
+        await scene.renderer.press(.backtab)
+        await scene.renderer.press(.tab, modifiers: .shift)
         await scene.renderer.press(.return)
         let prompt = await scene.renderer.line(size.height - 1)
         await scene.renderer.shutdown()

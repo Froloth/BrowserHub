@@ -14,15 +14,50 @@ struct ReaderPane: View {
         let placeholder = SemanticTreePane.placeholder(for: store.connection)
         return GeometryReader { proxy in
             ReaderLines(
-                rows: document.rows(width: proxy.size.width), placeholder: placeholder, store: state, input: actions)
+                rows: document.rows(width: proxy.size.width), viewport: proxy.size, placeholder: placeholder,
+                store: state, input: actions)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .border(.single, title: "Page (reader)")
     }
 }
 
-/// The lines of the reader, kept scrolled to the focused element and to the current search match.
+/// The lines of the reader. The pane scrolls on its own by lines and pages from `readerScrollTop`; focus
+/// and search move it through the state as well, and another page starts at its first line.
 struct ReaderLines: View {
+    let rows: [ReaderRow]
+    let viewport: TerminalSize
+    let placeholder: String
+    let store: ObservableStore<BrowserTUIState>
+    let input: TUIInput
+
+    var body: some View {
+        let state = store
+        let lines = rows
+        return ScrollViewReader { proxy in
+            ReaderList(rows: lines, placeholder: placeholder, store: state, input: input)
+                .onChange(of: state.readerScrollRevision, initial: true) {
+                    let top = min(state.state.readerScrollTop, lines.count - 1)
+                    if top >= 0 { proxy.scrollTo(lines[top].id, anchor: .top) }
+                }
+                .onChange(of: state.navigationEpoch) {
+                    if let first = lines.first { proxy.scrollTo(first.id, anchor: .top) }
+                }
+        }
+        .onChange(of: viewport, initial: true) { _, size in
+            state.commit { $0.setReaderViewport(width: size.width, height: size.height) }
+        }
+    }
+
+    /// The element number of a focus id such as `@e4`.
+    static func number(of rowID: String?) -> Int? {
+        guard let rowID, case .element(let number)? = try? Ref(parsing: rowID) else { return nil }
+        return number
+    }
+}
+
+/// The list of reader lines, or one line that says why there are none.
+struct ReaderList: View {
     let rows: [ReaderRow]
     let placeholder: String
     let store: ObservableStore<BrowserTUIState>
@@ -31,29 +66,13 @@ struct ReaderLines: View {
     var body: some View {
         let state = store
         let actions = input
-        let lines = rows
-        if lines.isEmpty {
+        if rows.isEmpty {
             Text(placeholder).dim().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
-            ScrollViewReader { proxy in
-                List(lines) { row in
-                    ReaderRowLine(row: row, store: state, input: actions)
-                }
-                .onChange(of: state.focusedRowID) { _, next in
-                    let target = Self.number(of: next).flatMap { ReaderDocument.rowID(showing: $0, in: lines) }
-                    if let target { proxy.scrollTo(target) }
-                }
-                .onChange(of: state.searchCursor) { _, next in
-                    if let next { proxy.scrollTo(next) }
-                }
+            List(rows) { row in
+                ReaderRowLine(row: row, store: state, input: actions)
             }
         }
-    }
-
-    /// The element number of a focus id such as `@e4`.
-    static func number(of rowID: String?) -> Int? {
-        guard let rowID, case .element(let number)? = try? Ref(parsing: rowID) else { return nil }
-        return number
     }
 }
 
@@ -68,13 +87,16 @@ struct ReaderRowLine: View {
         let refs = row.refs
         let focused = ReaderLines.number(of: store.focusedRowID)
         let isFocused = focused.map { refs.contains($0) } ?? false
+        // A line with several elements highlights only the focused one; a line with one stays whole.
+        let isWholeLineFocused = isFocused && refs.count < 2
         let isMatch = !row.blockID.isEmpty && store.searchMatches.contains(row.blockID)
-        let badge = TUIBadges.text(for: refs, hints: store.hints)
-        return Text(TUIBadges.gutter(isFocused: isFocused, isMatch: isMatch) + badge + row.text)
-            .bold(isFocused || !badge.isEmpty || row.style == .heading)
+        let gutter = Text(TUIBadges.gutter(isFocused: isFocused, isMatch: isMatch))
+        let content = ReaderLineRenderer.text(row.text, refs: refs, focused: focused, hints: store.hints)
+        return (gutter.foregroundStyle(isFocused ? .cyan : Self.color(row.style, isFocused: false)) + content)
+            .bold(isWholeLineFocused || row.style == .heading)
             .dim(row.style == .muted)
             .underline(isMatch)
-            .foregroundStyle(Self.color(row.style, isFocused: isFocused))
+            .foregroundStyle(Self.color(row.style, isFocused: isWholeLineFocused))
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .onMouseEvent { event, _ in
