@@ -114,7 +114,8 @@ import Testing
 
     @Test(arguments: TUIFixtures.sizes)
     func theReaderPaneShowsThePageAndActsOnItsElements(_ size: TerminalSize) async {
-        let scene = await TUIScene.start(Self.readerState(), size: size)
+        // The logo as one line, so the form fits 24 lines; the 8-line image slot is in HybridReaderImageTests.
+        let scene = await TUIScene.start(Self.readerState().withImageMode(.off), size: size)
         let text = await scene.renderer.text
         #expect(text.contains("┌─ Page (reader) "))
         #expect(text.contains("# Sign in"))

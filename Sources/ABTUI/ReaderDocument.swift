@@ -29,13 +29,19 @@ public struct ReaderBlock: Sendable, Equatable, Identifiable {
     /// The numbers of the `@eN` elements inside the block, in document order.
     public var refs: [Int]
     public var landmark: Landmark
+    /// The image of an `image` block that the reader can draw inline. Nil for a frame and every other block.
+    public var imageSlot: ReaderImageSlotRef?
 
-    public init(id: String, kind: Kind, text: String, refs: [Int] = [], landmark: Landmark = .other) {
+    public init(
+        id: String, kind: Kind, text: String, refs: [Int] = [], landmark: Landmark = .other,
+        imageSlot: ReaderImageSlotRef? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.text = text
         self.refs = refs
         self.landmark = landmark
+        self.imageSlot = imageSlot
     }
 }
 
@@ -62,13 +68,24 @@ public struct ReaderRow: Sendable, Equatable, Identifiable {
     /// The elements whose ref is on this line.
     public var refs: [Int]
     public var style: ReaderRowStyle
+    /// Set when the line stands for an inline image: the pane draws it `reservedRows` lines high.
+    public var imageSlot: ReaderImageSlotRef?
 
-    public init(id: String, blockID: String, text: String, refs: [Int], style: ReaderRowStyle) {
+    public init(
+        id: String, blockID: String, text: String, refs: [Int], style: ReaderRowStyle,
+        imageSlot: ReaderImageSlotRef? = nil
+    ) {
         self.id = id
         self.blockID = blockID
         self.text = text
         self.refs = refs
         self.style = style
+        self.imageSlot = imageSlot
+    }
+
+    /// The terminal lines the row takes: the reserved height of an image slot, one for any other line.
+    public var height: Int {
+        imageSlot?.reservedRows ?? 1
     }
 }
 
@@ -108,8 +125,11 @@ public struct ReaderDocument: Sendable, Equatable {
     }
 
     /// The lines of the document, with the chrome before the main content folded into one line when
-    /// `focusMode` is on and the fold is safe (see `foldedBlocks(measure:chromeExpanded:)`).
-    public func rows(width: Int, focusMode: Bool, chromeExpanded: Bool) -> [ReaderRow] {
+    /// `focusMode` is on and the fold is safe (see `foldedBlocks(measure:chromeExpanded:)`). Unless
+    /// `imageMode` is `.off`, each image is one row that the pane draws as a slot of fixed height.
+    public func rows(
+        width: Int, focusMode: Bool, chromeExpanded: Bool, imageMode: ReaderImageMode = .off
+    ) -> [ReaderRow] {
         let measure = Self.measure(for: width)
         let shown = focusMode ? foldedBlocks(measure: measure, chromeExpanded: chromeExpanded) : blocks
         var rows: [ReaderRow] = []
@@ -117,9 +137,27 @@ public struct ReaderDocument: Sendable, Equatable {
             if Self.spacedBefore(block.kind), let last = rows.last, !last.text.isEmpty {
                 rows.append(ReaderRow(id: block.id + "~", blockID: "", text: "", refs: [], style: .muted))
             }
-            rows += ReaderLayout.lines(of: block, measure: measure)
+            if imageMode != .off, let slot = block.imageSlot {
+                rows.append(
+                    ReaderRow(
+                        id: block.id, blockID: block.id, text: ReaderLayout.imageMark + slot.alt, refs: [],
+                        style: .muted, imageSlot: slot))
+            } else {
+                rows += ReaderLayout.lines(of: block, measure: measure)
+            }
         }
         return rows
+    }
+
+    /// The highest row that can be at the top of a pane `height` lines high with the last line still in
+    /// view, counting an image slot as all the lines it takes. Without slots, the top that fills the pane.
+    public static func maxScrollTop(heights: [Int], viewportHeight height: Int) -> Int {
+        var lines = 0
+        for index in heights.indices.reversed() {
+            lines += heights[index]
+            if lines > max(1, height) { return min(index + 1, heights.count - 1) }
+        }
+        return 0
     }
 
     /// The first line that shows element `number`.
@@ -137,8 +175,11 @@ public struct ReaderDocument: Sendable, Equatable {
 
 /// Wraps one block into lines.
 enum ReaderLayout {
+    /// The mark before the alt text of an image the reader shows as one line, and in its slot header.
+    static let imageMark = "▣ "
+
     static func lines(of block: ReaderBlock, measure: Int) -> [ReaderRow] {
-        let (first, rest) = prefixes(of: block.kind)
+        let (first, rest) = block.imageSlot == nil ? prefixes(of: block.kind) : (imageMark, "  ")
         let style = style(of: block.kind)
         let prefixWidth = max(GraphemeWidth.width(of: first), GraphemeWidth.width(of: rest))
         let texts = wrap(block.text, width: max(8, measure - prefixWidth))

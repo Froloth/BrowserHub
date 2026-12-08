@@ -32,7 +32,7 @@ extension BrowserTUIState {
         let navigated = Self.urlWithoutFragment(lastSnapshotURL) != Self.urlWithoutFragment(nextURL)
         rows = SemanticTree.rows(of: snapshot)
         reader = ReaderDocument(snapshot: snapshot)
-        readerLineCount = readerRows(width: readerViewportWidth).count
+        countReaderLines()
         url = nextURL
         lastSnapshotURL = nextURL
         title = TUIText.sanitized(snapshot.title)
@@ -42,6 +42,7 @@ extension BrowserTUIState {
         } else {
             recoverFocus(previousFocus, previousRows: previous)
         }
+        markPendingReaderImages()
         // The element an open input belongs to is gone with its page.
         if let ref = formPromptRef, !rows.contains(where: { $0.elementNumber == ref }) {
             cancelPrompt()
@@ -73,7 +74,9 @@ extension BrowserTUIState {
         readerScrollTop = 0
         readerSectionCursor = nil
         chromeExpanded = false
-        readerLineCount = readerRows(width: readerViewportWidth).count
+        readerImages = [:]
+        readerImageEpoch &+= 1
+        countReaderLines()
         navigationEpoch &+= 1
         if formPromptRef != nil { cancelPrompt() }
     }

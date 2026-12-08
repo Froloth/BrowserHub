@@ -154,6 +154,8 @@ extension TUISessionController {
             if store.state.mode == .pixel, let cells = pixelCells.withLock({ $0 }) {
                 await startScreencast(cells: cells)
             }
+        case .loadReaderImages:
+            await loadReaderImages()
         case .setMode(.pixel), .redraw, .quit:
             // The pixel pane asks for the stream once it knows its size; quitting and repainting are the
             // view's.

@@ -294,6 +294,8 @@ extension TUISessionController {
         guard !Task.isCancelled else { return }
         let result = reading
         store.commit { $0.apply(reading: result) }
+        // A reader page with image slots waiting for their picture loads them right after its text.
+        await loadReaderImages()
     }
 
     /// Reads what is wanted and what the mode shows: the tree in the text views, the frame in the pixel

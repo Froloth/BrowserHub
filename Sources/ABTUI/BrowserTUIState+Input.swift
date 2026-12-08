@@ -77,6 +77,7 @@ extension BrowserTUIState {
     private mutating func handleIdleKey(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome {
         if mode == .reader, let motion = Self.readerMotion(for: press) { return run(motion) }
         guard press.modifiers.subtracting(.shift).isEmpty else { return .ignored }
+        if mode == .reader, press.key == .character("I") { return .handled(toggleImageMode()) }
         if let step = Self.keySteps[press.key] { return .handled(self.step(step)) }
         switch press.key {
         case .return, .space:
@@ -95,7 +96,7 @@ extension BrowserTUIState {
     /// keys that arrive before the field has the keyboard. Those belong to the prompt as well: a
     /// character typed for a field must never run as a command of the scene.
     private mutating func handlePromptKey(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome {
-        if press.key == .return, multilineEditor != nil { return handleMultilineReturn(press) }
+        if multilineEditor != nil, let outcome = handleMultilineKey(press) { return outcome }
         switch press.key {
         case .escape:
             cancelPrompt()
@@ -261,27 +262,41 @@ extension BrowserTUIState {
     }
 
     private mutating func run(commandLine: String) -> [BrowserTUIIntent] {
-        switch TUICommandLine.parse(commandLine, rows: rows) {
+        let outcome = TUICommandLine.parse(commandLine, rows: rows)
+        switch outcome {
         case .intent(let intent):
             status = ""
             return admit(intent)
         case .edit(let editor):
             openFromCommandLine(editor)
             return []
-        case .focus(let isOn):
-            setFocusMode(isOn ?? !focusMode)
-            return []
         case .failure(let message):
             status = message
             return []
-        case .toggleLogs:
-            return run(.toggleLogs).intents
         case .find(let query):
             return search(query)
+        case .focus, .toggleLogs, .graphics, .help, .images:
+            return runScene(commandLine: outcome)
+        }
+    }
+
+    /// The commands of the line that change only the scene: focus mode, the logs, the image protocol,
+    /// help and inline images.
+    private mutating func runScene(commandLine outcome: TUICommandOutcome) -> [BrowserTUIIntent] {
+        switch outcome {
+        case .focus(let isOn):
+            setFocusMode(isOn ?? !focusMode)
+            return []
+        case .toggleLogs:
+            return run(.toggleLogs).intents
         case let .graphics(protocolName, force):
             return requestGraphics(protocolName, force: force)
         case .help:
             openHelp()
+            return []
+        case .images(let next):
+            return next.map { setImageMode($0) } ?? toggleImageMode()
+        case .intent, .edit, .failure, .find:
             return []
         }
     }

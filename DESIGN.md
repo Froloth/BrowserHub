@@ -1,6 +1,6 @@
 # FrolothBrowser TUI — Design Environment
 
-## Chosen Direction: 조판 리딩 데스크 · Mineral Slate (`editorial-slate`)
+## Chosen Direction: 조판 리딩 데스크 · Warm Graphite Amber (`editorial-amber`)
 - **Tagline**: 본문 72열 최적 조판 폭과 절제된 스프루스 신호의 독서 중심 워크벤치
 - **Reference Metaphor**: 인쇄 교정 데스크 + Neovim Zen 리딩 모드
 - **Rationale**: 정보 밀도를 한 단계 낮춰 본문 단락과 고정 슬롯 이미지가 호흡할 여백을 확보합니다. 기사·위키·RFC 문서를 읽는 시간이 가장 긴 사용자에게 맞춘 대비안입니다.

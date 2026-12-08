@@ -13,10 +13,12 @@ struct ReaderPane: View {
         let document = store.reader
         let focusMode = store.focusMode
         let chromeExpanded = store.chromeExpanded
+        let imageMode = store.imageMode
         let prompt = store.prompt
         let placeholder = SemanticTreePane.placeholder(for: store.connection)
         return GeometryReader { proxy in
-            let rows = document.rows(width: proxy.size.width, focusMode: focusMode, chromeExpanded: chromeExpanded)
+            let rows = document.rows(
+                width: proxy.size.width, focusMode: focusMode, chromeExpanded: chromeExpanded, imageMode: imageMode)
             ReaderLines(
                 rows: TUIFormWidgets.readerLines(rows, prompt: prompt), viewport: proxy.size,
                 placeholder: placeholder, store: state, input: actions)
@@ -39,7 +41,7 @@ struct ReaderLines: View {
         let state = store
         let lines = rows
         return ScrollViewReader { proxy in
-            ReaderList(rows: lines, placeholder: placeholder, store: state, input: input)
+            ReaderList(rows: lines, width: viewport.width, placeholder: placeholder, store: state, input: input)
                 .onChange(of: state.readerScrollRevision, initial: true) {
                     let top = min(state.state.readerScrollTop, lines.count - 1)
                     if top >= 0 { proxy.scrollTo(lines[top].id, anchor: .top) }
@@ -60,9 +62,11 @@ struct ReaderLines: View {
     }
 }
 
-/// The list of reader lines, or one line that says why there are none.
+/// The list of reader lines, or one line that says why there are none. An image line is drawn as its
+/// slot, eight lines high.
 struct ReaderList: View {
     let rows: [ReaderRow]
+    let width: Int
     let placeholder: String
     let store: ObservableStore<BrowserTUIState>
     let input: TUIInput
@@ -70,11 +74,16 @@ struct ReaderList: View {
     var body: some View {
         let state = store
         let actions = input
+        let paneWidth = width
         if rows.isEmpty {
             Text(placeholder).dim().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
             List(rows) { row in
-                ReaderRowLine(row: row, store: state, input: actions)
+                if let slot = row.imageSlot {
+                    ReaderImageSlotRow(slot: slot, width: paneWidth, store: state)
+                } else {
+                    ReaderRowLine(row: row, store: state, input: actions)
+                }
             }
         }
     }

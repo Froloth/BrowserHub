@@ -35,18 +35,10 @@ extension ObservableStore where State == BrowserTUIState {
         write(\.helpScrollTop, before, after)
         write(\.helpViewportHeight, before, after)
         write(\.rows, before, after)
-        write(\.reader, before, after)
+        writeReader(before, after)
         write(\.focusedRowID, before, after)
         write(\.lastSnapshotURL, before, after)
         write(\.navigationEpoch, before, after)
-        write(\.readerScrollTop, before, after)
-        write(\.readerScrollRevision, before, after)
-        write(\.readerViewportHeight, before, after)
-        write(\.readerViewportWidth, before, after)
-        write(\.readerLineCount, before, after)
-        write(\.focusMode, before, after)
-        write(\.chromeExpanded, before, after)
-        write(\.readerSectionCursor, before, after)
         write(\.prompt, before, after)
         write(\.promptText, before, after)
         write(\.promptEdits, before, after)
@@ -63,6 +55,23 @@ extension ObservableStore where State == BrowserTUIState {
         write(\.pixelDidDrag, before, after)
         write(\.utcOffsetSeconds, before, after)
         return result
+    }
+
+    /// The members of the reader view: its document, scroll, focus mode and image slots.
+    private func writeReader(_ before: BrowserTUIState, _ after: BrowserTUIState) {
+        write(\.reader, before, after)
+        write(\.readerScrollTop, before, after)
+        write(\.readerScrollRevision, before, after)
+        write(\.readerViewportHeight, before, after)
+        write(\.readerViewportWidth, before, after)
+        write(\.readerLineCount, before, after)
+        write(\.focusMode, before, after)
+        write(\.chromeExpanded, before, after)
+        write(\.readerSectionCursor, before, after)
+        write(\.imageMode, before, after)
+        write(\.readerImages, before, after)
+        write(\.readerImageEpoch, before, after)
+        write(\.readerSlotRows, before, after)
     }
 
     private func write<Member: Equatable & Sendable>(

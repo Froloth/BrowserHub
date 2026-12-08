@@ -45,7 +45,8 @@ public enum TUIHelp {
         "  Return         act on the focused element: toggle, open a select or input",
         "  m              focus mode: fold the navigation before the main text",
         "  {  }           previous / next section heading",
-        "  Ctrl+Return    in a textarea: send the text (Return adds a line)",
+        "  I              inline images: 8-line slots, or one line each (auto / off)",
+        "  Ctrl+Return  Ctrl+D  in a textarea: send the text (Return adds a line)",
         ""
     ]
 
@@ -78,6 +79,7 @@ public enum TUIHelp {
         "  focus [on|off|toggle]     reader focus mode (fold the navigation)",
         "  graphics kitty [--force]  draw pixels as Kitty images",
         "  graphics half-block       draw pixels as half blocks",
+        "  images [auto|half-block|off]  reader images (no argument toggles)",
         "  r  refresh  snapshot      read the session again",
         "  help                      show this help"
     ]

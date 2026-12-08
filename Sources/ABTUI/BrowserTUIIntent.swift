@@ -40,6 +40,9 @@ public enum BrowserTUIIntent: Sendable, Equatable {
     case insertText(Redacted<String>)
     /// Draw pixel frames with another image protocol; the stream restarts at a fitting size.
     case setGraphics(TerminalGraphicsProtocol)
+    /// Load the pictures of the reader image slots that are still pending. Reads the page and changes
+    /// nothing in it.
+    case loadReaderImages
     /// Clear the terminal and paint every cell again. Handled by the root view through `redrawTerminal`.
     case redraw
     /// Leave the TUI. Handled by the root view through `exitTerminal`.
@@ -48,7 +51,7 @@ public enum BrowserTUIIntent: Sendable, Equatable {
     /// True for what only the holder of the control lease may do.
     public var needsLease: Bool {
         switch self {
-        case .refresh, .takeover, .setMode, .pixelViewport, .setGraphics, .redraw, .quit: false
+        case .refresh, .takeover, .setMode, .pixelViewport, .setGraphics, .loadReaderImages, .redraw, .quit: false
         case .handback, .click, .fill, .type, .press, .select, .navigate, .back, .forward, .reload, .switchTab,
             .newTab, .closeTab, .pointerClick, .pointerScroll, .pointerButtonClick, .pointerDrag, .insertText:
             true

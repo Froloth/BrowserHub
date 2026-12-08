@@ -34,7 +34,7 @@ extension BrowserTUIState {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let count = lines.count == 1 ? "1 line" : "\(lines.count) lines"
         let header = TUITheme.gutter + "[e\(editor.ref)] \(TUIText.clipped(editor.label, to: 28)) (textarea · \(count))"
-            + " · ⏎ newline · Ctrl+⏎ submit · Esc cancel"
+            + " · ⏎ newline · Ctrl+⏎ / ^D submit · Esc cancel"
         var shown = Array(lines.suffix(drawerTextLines))
         shown[shown.count - 1] += "▏"
         shown += Array(repeating: "", count: drawerTextLines - shown.count)
@@ -99,7 +99,13 @@ extension BrowserTUIState {
     }
 
     /// Return in the textarea drawer adds a line; Control-Return sends the text with `fill` and no Enter.
-    mutating func handleMultilineReturn(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome {
+    /// Control-D sends it too, for terminals such as Terminal.app that send Control-Return as Return.
+    /// Nil for every other key, which the drawer handles as any prompt does.
+    mutating func handleMultilineKey(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome? {
+        if press.key == .character("d"), press.modifiers.contains(.control) {
+            return .handled(submitPrompt(submitting: false))
+        }
+        guard press.key == .return else { return nil }
         guard press.modifiers.contains(.control) else {
             promptText.append("\n")
             promptEdits += 1

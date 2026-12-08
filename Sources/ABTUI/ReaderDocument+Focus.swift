@@ -37,7 +37,7 @@ extension ReaderDocument {
 extension BrowserTUIState {
     /// The reader lines as the pane draws them, folded when focus mode is on.
     public func readerRows(width: Int) -> [ReaderRow] {
-        reader.rows(width: width, focusMode: focusMode, chromeExpanded: chromeExpanded)
+        reader.rows(width: width, focusMode: focusMode, chromeExpanded: chromeExpanded, imageMode: imageMode)
     }
 
     /// `m`: folds the navigation back when it was shown, or turns focus mode on or off.
@@ -67,9 +67,10 @@ extension BrowserTUIState {
         status = chromeExpanded ? "navigation shown · m folds it" : "navigation folded"
     }
 
-    /// Counts the reader lines again after the fold changed, with the top line kept in range.
-    private mutating func relayoutReader() {
-        readerLineCount = readerRows(width: readerViewportWidth).count
+    /// Counts the reader lines again after the fold or the image mode changed, with the top line kept in
+    /// range.
+    mutating func relayoutReader() {
+        countReaderLines()
         scrollReaderTo(readerScrollTop)
     }
 

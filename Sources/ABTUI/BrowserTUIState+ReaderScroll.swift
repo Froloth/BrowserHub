@@ -40,16 +40,28 @@ extension BrowserTUIState {
         }
     }
 
-    /// The highest top line that still fills the pane.
+    /// The highest top line that still fills the pane, or with image slots, that still shows the last line.
     public var readerMaxScrollTop: Int {
-        max(0, readerLineCount - max(1, readerViewportHeight))
+        guard !readerSlotRows.isEmpty else { return max(0, readerLineCount - max(1, readerViewportHeight)) }
+        var heights = Array(repeating: 1, count: readerLineCount)
+        for index in readerSlotRows where heights.indices.contains(index) {
+            heights[index] = ReaderImageSlot.reservedRows
+        }
+        return ReaderDocument.maxScrollTop(heights: heights, viewportHeight: readerViewportHeight)
+    }
+
+    /// Counts the reader lines at the width of the pane, and notes which of them are image slots.
+    mutating func countReaderLines() {
+        let rows = readerRows(width: readerViewportWidth)
+        readerLineCount = rows.count
+        readerSlotRows = rows.indices.filter { rows[$0].imageSlot != nil }
     }
 
     /// Takes what the reader pane measured: its columns and the lines it shows at once.
     public mutating func setReaderViewport(width: Int, height: Int) {
         if width != readerViewportWidth {
             readerViewportWidth = width
-            readerLineCount = readerRows(width: width).count
+            countReaderLines()
         }
         readerViewportHeight = max(1, height)
         readerScrollTop = min(readerScrollTop, readerMaxScrollTop)
@@ -101,14 +113,25 @@ extension BrowserTUIState {
         if focusMode, !chromeExpanded, !readerRows(width: readerViewportWidth).contains(where: isTarget),
            reader.rows(width: readerViewportWidth, focusMode: true, chromeExpanded: true).contains(where: isTarget) {
             chromeExpanded = true
-            readerLineCount = readerRows(width: readerViewportWidth).count
+            countReaderLines()
         }
-        guard let index = readerRows(width: readerViewportWidth).firstIndex(where: isTarget) else { return }
-        let height = max(1, readerViewportHeight)
-        if index < readerScrollTop {
+        let rows = readerRows(width: readerViewportWidth)
+        guard let index = rows.firstIndex(where: isTarget) else { return }
+        guard index >= readerScrollTop else {
             scrollReaderTo(index)
-        } else if index + below >= readerScrollTop + height {
-            scrollReaderTo(min(index, index + below - height + 1))
+            return
         }
+        // Lines, not rows: an image slot takes all the lines it reserves.
+        let height = max(1, readerViewportHeight)
+        let last = min(rows.count - 1, index + below)
+        guard rows[readerScrollTop...last].reduce(0, { $0 + $1.height }) > height else { return }
+        var top = last
+        var lines = rows[last].height
+        while top > 0, lines + rows[top - 1].height <= height {
+            top -= 1
+            lines += rows[top].height
+        }
+        // When the target and the lines below it do not fit, the target goes to the top.
+        scrollReaderTo(min(top, index))
     }
 }

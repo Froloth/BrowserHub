@@ -32,6 +32,8 @@ struct ReaderBuilder {
     private var runRefs: [Int] = []
     /// The landmark of the node being read.
     private var landmark = ReaderBlock.Landmark.other
+    /// The images read so far. A frame is not an image.
+    private var imageCount = 0
 
     // MARK: - Flow
 
@@ -97,13 +99,22 @@ struct ReaderBuilder {
         case .alert:
             append(.alert, text: Self.inlineText(node), refs: Self.refs(in: node))
         case .image:
-            append(.image, text: "[image: \(node.name.isEmpty ? "no description" : Self.clean(node.name))]")
+            appendImage(alt: node.name.isEmpty ? "no description" : Self.clean(node.name))
         case .paragraph:
             flow(node.children, as: context)
         case .frame:
             append(.image, text: "[frame: \(Self.clean(node.name))]")
             flow(node.children, as: context)
         }
+    }
+
+    /// An image block with the next image number, so the reader can draw its picture in a slot.
+    private mutating func appendImage(alt: String) {
+        let slot = ReaderImageSlotRef(index: imageCount, alt: alt)
+        imageCount += 1
+        blocks.append(
+            ReaderBlock(
+                id: "b\(blocks.count)", kind: .image, text: "[image: \(alt)]", landmark: landmark, imageSlot: slot))
     }
 
     private mutating func list(_ node: SnapshotNode, depth: Int) {

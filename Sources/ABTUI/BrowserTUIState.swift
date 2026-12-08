@@ -224,6 +224,14 @@ public struct BrowserTUIState: Sendable, Equatable {
     public var chromeExpanded = false
     /// The section `{` and `}` jumped to last. Nil once the reader scrolled another way.
     public var readerSectionCursor: Int?
+    /// How the reader draws images: in 8-line slots, or as one line of alt text.
+    public var imageMode = ReaderImageMode.auto
+    /// The picture of each reader image slot, by image number. Cleared when another page is shown.
+    public var readerImages: [Int: ReaderImageLoadState] = [:]
+    /// Counts the pages the reader images belonged to, so pictures of a page that is gone are dropped.
+    public var readerImageEpoch = 0
+    /// The reader lines that are image slots, at `readerViewportWidth`, for the scroll range.
+    public var readerSlotRows: [Int] = []
     public var prompt = TUIPrompt.idle
     /// The text of the open prompt. While a protected element is edited this is a secret: it is bound
     /// to a `SecureField`, handed over inside `Redacted`, and cleared when the prompt closes.

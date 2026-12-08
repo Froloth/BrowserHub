@@ -19,6 +19,8 @@ public enum TUICommandOutcome: Sendable, Equatable {
     case help
     /// Turn reader focus mode on or off; nil toggles it.
     case focus(Bool?)
+    /// Draw reader images in slots or as one line; nil toggles between `auto` and `off`.
+    case images(ReaderImageMode?)
 }
 
 /// Parses the `:` command line. Pure: it reads the state and changes nothing.
@@ -28,6 +30,7 @@ public enum TUICommandLine {
     public static let tabUsage = "usage: tab tN | tab new [url] | tab close [tN]"
     public static let graphicsUsage = "usage: graphics kitty [--force] | half-block"
     public static let focusUsage = "usage: focus [on|off|toggle]"
+    public static let imagesUsage = "usage: images [auto|half-block|off]"
 
     private static let simple: [String: BrowserTUIIntent] = [
         "q": .quit, "quit": .quit, "exit": .quit,
@@ -38,6 +41,9 @@ public enum TUICommandLine {
         "pixel": .setMode(.pixel), "semantic": .setMode(.semantic), "reader": .setMode(.reader)
     ]
     private static let focusArguments: [String: Bool?] = ["on": true, "off": false, "toggle": nil]
+    private static let imageModes: [String: ReaderImageMode] = [
+        "auto": .auto, "half-block": .halfBlock, "halfblock": .halfBlock, "half": .halfBlock, "off": .off
+    ]
     private static let graphicsNames: [String: TerminalGraphicsProtocol] = [
         "kitty": .kitty, "half": .halfBlock, "half-block": .halfBlock, "halfblock": .halfBlock
     ]
@@ -60,8 +66,8 @@ public enum TUICommandLine {
         }
     }
 
-    /// The commands that change only the scene: the logs, find in page, the image protocol, help and
-    /// focus mode.
+    /// The commands that change only the scene: the logs, find in page, the image protocol, help, focus
+    /// mode and inline images.
     private static func scene(_ verb: String, _ arguments: [String]) -> TUICommandOutcome {
         switch verb {
         case "logs":
@@ -74,12 +80,21 @@ public enum TUICommandLine {
         case "help":
             return arguments.isEmpty ? .help : .failure("help takes no argument")
         case "focus":
-            guard arguments.count <= 1 else { return .failure(focusUsage) }
-            guard let setting = arguments.first.map({ $0.lowercased() }) else { return .focus(nil) }
-            return focusArguments[setting].map { .focus($0) } ?? .failure(focusUsage)
+            return focus(arguments)
+        case "images":
+            guard arguments.count <= 1 else { return .failure(imagesUsage) }
+            guard let setting = arguments.first?.lowercased() else { return .images(nil) }
+            return imageModes[setting].map { .images($0) } ?? .failure(imagesUsage)
         default:
             return .failure("unknown command \(TUIText.clipped(verb, to: 24)) · :help lists commands")
         }
+    }
+
+    /// `focus`, `focus on`, `focus off` or `focus toggle`.
+    private static func focus(_ arguments: [String]) -> TUICommandOutcome {
+        guard arguments.count <= 1 else { return .failure(focusUsage) }
+        guard let setting = arguments.first.map({ $0.lowercased() }) else { return .focus(nil) }
+        return focusArguments[setting].map { .focus($0) } ?? .failure(focusUsage)
     }
 
     /// `graphics kitty`, `graphics kitty --force` or `graphics half-block`.
