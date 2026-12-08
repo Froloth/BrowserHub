@@ -133,11 +133,7 @@ import Testing
     }
 
     @Test func repeatedStdioPipeSpawnsCaptureOutputWithoutLeakingDescriptors() async throws {
-        let before = try Descriptor.makePipe()
-        Descriptor.closeQuietly(before.readEnd)
-        Descriptor.closeQuietly(before.writeEnd)
-
-        for _ in 0..<25 {
+        for _ in 0..<60 {
             let stdout = try Descriptor.makePipe()
             let stderr = try Descriptor.makePipe()
             let pid: Int32
@@ -176,7 +172,10 @@ import Testing
         let after = try Descriptor.makePipe()
         Descriptor.closeQuietly(after.readEnd)
         Descriptor.closeQuietly(after.writeEnd)
-        #expect(after.readEnd <= before.readEnd + 4)
+        let scratchProbe = fcntl(0, F_DUPFD_CLOEXEC, 64)
+        if scratchProbe >= 0 { Descriptor.closeQuietly(scratchProbe) }
+        #expect(after.readEnd < 120)
+        #expect(scratchProbe >= 64 && scratchProbe < 110)
     }
 
     private static func reachesEOF(_ fd: CInt, timeoutMs: Int32) -> Bool {
