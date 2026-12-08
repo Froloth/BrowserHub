@@ -10,3 +10,4 @@ Build/
 .env.*
 *.log
 .dual-brain/
+.design-env/review-session.json

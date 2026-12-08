@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "round": 1,
+  "project": {
+    "name": "FrolothBrowser TUI",
+    "slug": "froloth-browser",
+    "oneLiner": "기사·기술 문서를 열자마자 잡음 없이 본문부터 읽고, 필요할 때 인라인 폼 위젯과 고정 슬롯 이미지를 문맥 이탈 없이 다루는 정밀 계측기 감각의 터미널 브라우저",
+    "audience": "터미널 중심 시니어 엔지니어, CLI/SSH 환경 개발자, 에이전트 세션 오퍼레이터",
+    "platforms": ["web", "apple"],
+    "references": [
+      "정밀 계측기·관제 콘솔처럼 눈금이 또렷하고 정보 밀도가 높으며 강조색은 활성 신호 한 가지만 사용",
+      "w3m/ELinks의 인라인 폼 조작성(select·radio·checkbox·textarea)을 화면 전체 덮개 없이 본문 문맥 안에서 구현",
+      "webu/Offpunk의 본문 집중 읽기(내비게이션·목차 1줄 접힘 및 main 랜드마크 점프)",
+      "Carboxyl/Chawan의 하이브리드 Reader 인라인 이미지(고정 높이 슬롯 예약으로 CLS 0줄 + Kitty/HalfBlock/Text 폴백)"
+    ],
+    "constraints": [
+      "박스 안에 박스가 겹치는 과한 테두리 중첩 금지 — 단일 헤어라인 구분선과 여백 위계 사용",
+      "인라인 이미지 로딩·전환 시 읽던 본문 줄이 밀리거나 깜빡이는 현상(CLS) 금지 — 고정 행 슬롯 선예약",
+      "링크·상태 배지의 알록달록한 다색 남용 금지 — 본문 가독성 우선, 활성 신호색 1종만 집중",
+      "드롭다운(select)과 다중 줄 편집기(textarea)가 화면 전체를 덮어 현재 본문 문맥을 가리지 않을 것",
+      "80x24 좁은 터미널과 132x38 넓은 터미널, 한국어/영어 혼용 긴 문자열에서도 잘림 없이 동작"
+    ]
+  },
+  "realContent": {
+    "appTitle": "froloth-browser",
+    "primaryAction": "본문 집중 전환 (m)",
+    "secondaryAction": "인라인 이미지 토글 (I)",
+    "navItems": ["Reader", "Semantic", "Pixel", "Action log"],
+    "metrics": [
+      { "label": "터미널 뷰포트", "value": "132 × 38", "delta": "100열+ 로그 자동" },
+      { "label": "본문 집중 필터", "value": "27줄 접힘", "delta": "main 랜드마크" },
+      { "label": "인라인 이미지", "value": "8행 고정 슬롯", "delta": "CLS 0줄" }
+    ],
+    "workspaceTitle": "Page (reader) · 웹 브라우저 — 위키백과",
+    "workspaceItems": [
+      {
+        "title": "▸ 탐색·목차 27줄 접힘 (m 펼치기 · ] 다음 섹션)",
+        "subtitle": "webu/Offpunk식 본문 집중 — 반복 헤더·사이드바·목차를 1줄 마커로 축약",
+        "status": "집중 활성",
+        "meta": "main"
+      },
+      {
+        "title": "[e12] 정렬 기준 ▾ 최신순  ·  [e13] ☑ 한국어 문서만",
+        "subtitle": "w3m/ELinks식 인라인 폼 — 앵커 5행 팝오버와 하단 4행 비모달 textarea",
+        "status": "인라인 입력",
+        "meta": "Ctrl+⏎ 제출"
+      },
+      {
+        "title": "▣ 그림 1 · 브라우저 렌더링 파이프라인 (8행 예약 · Kitty)",
+        "subtitle": "Carboxyl/Chawan식 하이브리드 Reader — 로딩 전후 줄 밀림 0줄, HalfBlock/Text 폴백",
+        "status": "슬롯 고정",
+        "meta": "640×240"
+      }
+    ],
+    "longStringSample": "https://ko.wikipedia.org/wiki/웹_브라우저#역사 — 웹 브라우저 (영어 [e57]: web browser), 인터넷 브라우저 (영어 [e58]: internet browser) 또는 웹 탐색기",
+    "emptyState": {
+      "title": "the page has no content yet · r reads it again",
+      "body": "접근성 스냅샷이 아직 도착하지 않았습니다. r 키로 다시 읽거나 :open <url> 명령으로 문서를 여세요.",
+      "action": "스냅샷 다시 읽기 (r)"
+    },
+    "errorState": {
+      "title": "action_failed: cannot close the last tab in a session",
+      "body": "세션의 마지막 탭은 닫을 수 없습니다. 새 탭을 연 뒤 닫거나 q 키로 TUI를 종료하세요.",
+      "retryLabel": "새 탭 열기 (:tab new)"
+    }
+  },
+  "drafts": [
+    {
+      "id": "overview-compare",
+      "label": "01 · 3안 방향 비교 (80×24 / 132×38)",
+      "path": "docs/design/draft-01-overview-compare.html"
+    },
+    {
+      "id": "focus-mode",
+      "label": "02 · 본문 집중 모드 (webu/Offpunk)",
+      "path": "docs/design/draft-02-focus-mode.html",
+      "candidateId": "instrument-cyan"
+    },
+    {
+      "id": "form-widgets",
+      "label": "03 · 인라인 폼 위젯 (w3m/ELinks)",
+      "path": "docs/design/draft-03-form-widgets.html",
+      "candidateId": "instrument-cyan"
+    },
+    {
+      "id": "hybrid-images",
+      "label": "04 · 하이브리드 인라인 이미지 (Carboxyl/Chawan)",
+      "path": "docs/design/draft-04-hybrid-reader-images.html",
+      "candidateId": "instrument-cyan"
+    }
+  ],
+  "candidates": [
+    {
+      "id": "instrument-cyan",
+      "name": "관제 계측 콘솔 · Signal Cyan",
+      "tagline": "무채색 계측 그리드 위에 단일 시안 신호만 켜는 정밀 터미널 콘솔",
+      "rationale": "기존 froloth-browser의 .cyan 포커스 문법을 계승하면서 불필요한 박스 중첩과 다색 배지를 걷어냈습니다. 읽는 동안에는 본문만 또렷하고, 포커스·활성 선택·제어권 상태만 시안 신호 한 가지로 즉시 구분됩니다.",
+      "referenceMetaphor": "항공 관제 디스플레이 + 브라운(Braun) 오실로스코프 계측 패널",
+      "palette": {
+        "light": {
+          "canvas": "#ECEFF1",
+          "surface": "#F6F8F9",
+          "surfaceElevated": "#FFFFFF",
+          "textPrimary": "#13171A",
+          "textSecondary": "#525D66",
+          "border": "#CDD4DA",
+          "borderStrong": "#7D8B96",
+          "accent": "#007791",
+          "accentForeground": "#FFFFFF",
+          "danger": "#B91C1C",
+          "success": "#1B7340",
+          "warning": "#9A6200"
+        },
+        "dark": {
+          "canvas": "#0E1216",
+          "surface": "#141A20",
+          "surfaceElevated": "#1B232B",
+          "textPrimary": "#E6EDF3",
+          "textSecondary": "#8B98A5",
+          "border": "#26303A",
+          "borderStrong": "#4A5A6A",
+          "accent": "#22C7E0",
+          "accentForeground": "#071418",
+          "danger": "#F87171",
+          "success": "#4ADE80",
+          "warning": "#EAB308"
+        }
+      },
+      "typography": {
+        "displayFont": "'IBM Plex Sans', 'Pretendard Variable', -apple-system, sans-serif",
+        "bodyFont": "'IBM Plex Sans', 'Pretendard Variable', -apple-system, sans-serif",
+        "monoFont": "'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, monospace",
+        "appleFontDesign": "monospaced",
+        "baseSizePx": 13,
+        "scaleRatio": 1.15
+      },
+      "defaultDials": {
+        "density": 74,
+        "warmth": 24,
+        "borderClarity": 84,
+        "roundness": 8,
+        "motion": 12
+      },
+      "appleNotes": "TerminalUI 1셀 정밀 정렬. 단일 헤어라인(─/│) 구분선만 쓰고 중첩 박스 금지. 활성 포커스·선택 옵션만 .cyan 굵게 강조, 비활성 [eN] ref는 .dim 처리."
+    },
+    {
+      "id": "phosphor-amber",
+      "name": "필드 계측기 · Signal Amber",
+      "tagline": "장시간 야간 독서에 맞춘 웜 그라파이트 바탕과 단일 앰버 신호",
+      "rationale": "차가운 청색 광원을 줄이고 눈금·구분선을 틱 마크(├ ┤) 수준으로 절제해, 장문의 한국어·영어 기술 문서를 오래 읽을 때 눈부심과 피로를 낮춥니다.",
+      "referenceMetaphor": "야간 실험실 계측기 + 하이콘트라스트 앰버 단말기",
+      "palette": {
+        "light": {
+          "canvas": "#EFECE6",
+          "surface": "#F8F6F1",
+          "surfaceElevated": "#FFFFFF",
+          "textPrimary": "#1B1916",
+          "textSecondary": "#5E574D",
+          "border": "#D5CEC2",
+          "borderStrong": "#8E8475",
+          "accent": "#9A6000",
+          "accentForeground": "#FFFFFF",
+          "danger": "#B42318",
+          "success": "#246B43",
+          "warning": "#9A6000"
+        },
+        "dark": {
+          "canvas": "#131210",
+          "surface": "#1B1916",
+          "surfaceElevated": "#24211D",
+          "textPrimary": "#ECE6DA",
+          "textSecondary": "#9A9184",
+          "border": "#2E2A24",
+          "borderStrong": "#5A5247",
+          "accent": "#E5A024",
+          "accentForeground": "#171207",
+          "danger": "#F87171",
+          "success": "#52C97D",
+          "warning": "#E5A024"
+        }
+      },
+      "typography": {
+        "displayFont": "'Pretendard Variable', -apple-system, BlinkMacSystemFont, sans-serif",
+        "bodyFont": "'Pretendard Variable', -apple-system, BlinkMacSystemFont, sans-serif",
+        "monoFont": "'Berkeley Mono', 'SF Mono', ui-monospace, Menlo, monospace",
+        "appleFontDesign": "monospaced",
+        "baseSizePx": 14,
+        "scaleRatio": 1.18
+      },
+      "defaultDials": {
+        "density": 62,
+        "warmth": 60,
+        "borderClarity": 68,
+        "roundness": 12,
+        "motion": 14
+      },
+      "appleNotes": "TerminalUI .yellow/.default 중심 단색 신호 체계. 상단/하단 수평선 위주 레이아웃으로 좌우 외곽 박스 프레임을 최소화."
+    },
+    {
+      "id": "editorial-slate",
+      "name": "조판 리딩 데스크 · Mineral Slate",
+      "tagline": "본문 72열 최적 조판 폭과 절제된 스프루스 신호의 독서 중심 워크벤치",
+      "rationale": "정보 밀도를 한 단계 낮춰 본문 단락과 고정 슬롯 이미지가 호흡할 여백을 확보합니다. 기사·위키·RFC 문서를 읽는 시간이 가장 긴 사용자에게 맞춘 대비안입니다.",
+      "referenceMetaphor": "인쇄 교정 데스크 + Neovim Zen 리딩 모드",
+      "palette": {
+        "light": {
+          "canvas": "#F2F4F5",
+          "surface": "#FAFBFB",
+          "surfaceElevated": "#FFFFFF",
+          "textPrimary": "#182024",
+          "textSecondary": "#55636B",
+          "border": "#D4DCE0",
+          "borderStrong": "#87969E",
+          "accent": "#1B6E5C",
+          "accentForeground": "#FFFFFF",
+          "danger": "#B42318",
+          "success": "#1B6E5C",
+          "warning": "#9A6700"
+        },
+        "dark": {
+          "canvas": "#121619",
+          "surface": "#181E22",
+          "surfaceElevated": "#20282E",
+          "textPrimary": "#E8EEF2",
+          "textSecondary": "#8F9FA8",
+          "border": "#273138",
+          "borderStrong": "#4C5C66",
+          "accent": "#34B89B",
+          "accentForeground": "#071915",
+          "danger": "#F97066",
+          "success": "#4ADE80",
+          "warning": "#FACC15"
+        }
+      },
+      "typography": {
+        "displayFont": "'Pretendard Variable', -apple-system, BlinkMacSystemFont, sans-serif",
+        "bodyFont": "'Pretendard Variable', -apple-system, BlinkMacSystemFont, sans-serif",
+        "monoFont": "'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace",
+        "appleFontDesign": "default",
+        "baseSizePx": 14,
+        "scaleRatio": 1.2
+      },
+      "defaultDials": {
+        "density": 46,
+        "warmth": 38,
+        "borderClarity": 50,
+        "roundness": 16,
+        "motion": 18
+      },
+      "appleNotes": "본문 최대 폭 72열 중앙 정렬 옵션, 섹션 간 1행 여백 보장, 박스 테두리 대신 1셀 좌측 거터(▌)로 영역 구분."
+    }
+  ]
+}

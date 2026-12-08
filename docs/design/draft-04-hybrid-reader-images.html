@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>04 · 하이브리드 Reader 인라인 이미지 (Carboxyl / Chawan 흡수)</title>
+<link rel="stylesheet" href="../../.design-env/generated/web/tokens.css" />
+<style>
+  :root {
+    --bg: var(--dw-color-canvas); --surface: var(--dw-color-surface); --elev: var(--dw-color-surface-elevated);
+    --line: var(--dw-color-border); --line-strong: var(--dw-color-border-strong);
+    --fg: var(--dw-color-text-primary); --dim: var(--dw-color-text-secondary);
+    --accent: var(--dw-color-accent); --ok: var(--dw-color-success); --warn: var(--dw-color-warning);
+    --mono: var(--dw-font-mono);
+    --sans: var(--dw-font-body);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 24px 36px; background: var(--bg); color: var(--fg); font-family: var(--sans); }
+  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  .top h1 { margin: 0; font-size: 16px; }
+  .top p { margin: 3px 0 0; font-size: 12.5px; color: var(--dim); }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    font-family: var(--mono); font-size: 11.5px; padding: 6px 11px;
+    border-radius: 4px; border: 1px solid var(--line); background: var(--elev); color: var(--fg); cursor: pointer;
+  }
+  button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .layout { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+  .term {
+    font-family: var(--mono); font-size: 12px; line-height: 1.55;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
+    padding: 12px 14px; font-variant-numeric: tabular-nums;
+  }
+  .row { display: flex; justify-content: space-between; gap: 10px; }
+  .sep { border-top: 1px solid var(--line); margin: 6px 0; }
+  .dim { color: var(--dim); }
+  .sig { color: var(--accent); font-weight: 600; }
+  .ok { color: var(--ok); }
+  .warn { color: var(--warn); }
+  .bold { font-weight: 600; }
+
+  /* Reserved fixed-height 8-row image slot — height NEVER changes across pending/loaded/error */
+  .slot-wrap {
+    margin: 8px 0;
+    border-top: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    padding: 5px 0;
+  }
+  .slot-head { display: flex; justify-content: space-between; font-size: 11px; color: var(--dim); margin-bottom: 4px; }
+  .slot-stage {
+    height: 136px; /* Fixed 8 terminal rows — ZERO CLS */
+    background: var(--elev);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    position: relative;
+  }
+  .slot-stage.collapsed { height: 26px; }
+  .halfblock {
+    font-size: 10px; line-height: 1.05; letter-spacing: 0; white-space: pre;
+    font-family: var(--mono); text-align: center;
+  }
+  .below-anchor {
+    padding: 4px 6px;
+    border-left: 2px solid var(--ok);
+    background: color-mix(in srgb, var(--ok) 7%, transparent);
+  }
+  .spec {
+    border: 1px solid var(--line); border-radius: 4px; background: var(--surface);
+    padding: 14px; font-size: 12.5px; line-height: 1.55;
+  }
+  .spec h2 { margin: 0 0 8px; font-size: 13.5px; }
+  .spec ul { margin: 0 0 12px; padding-left: 18px; color: var(--dim); }
+  .spec li { margin-bottom: 6px; }
+  .spec strong { color: var(--fg); }
+  .cls-meter {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px;
+  }
+  .cls-meter div { padding: 8px 10px; background: var(--elev); border-left: 2px solid var(--ok); font-family: var(--mono); }
+  .cls-meter span { display: block; font-size: 10.5px; color: var(--dim); }
+  .cls-meter b { font-size: 14px; color: var(--ok); }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h1>04 · 하이브리드 Reader 인라인 이미지 (Carboxyl / Chawan 선례 흡수)</h1>
+      <p>텍스트 흐름은 터미널 글리프로 선명하게 유지하고, 이미지 블록만 고정 8행 슬롯에 Kitty · HalfBlock · Text 폴백으로 채워 줄 밀림(CLS)을 0으로 유지합니다.</p>
+    </div>
+    <div class="btns">
+      <button id="capKitty" class="active">단말: Kitty Graphics</button>
+      <button id="capHalf">단말: HalfBlock 폴백</button>
+      <button id="capText">단말: Text-Only (1행)</button>
+      <button id="simLoad">로딩 시뮬레이션 (Pending → Ready)</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="term" id="term"></div>
+    <aside class="spec">
+      <h2>CLS 0줄 고정 슬롯 규격 (초안)</h2>
+      <div class="cls-meter">
+        <div><span>하단 단락 시작 좌표</span><b id="anchorY">고정 (0px 이동)</b></div>
+        <div><span>누적 레이아웃 이동</span><b id="clsRows">0줄 (CLS 0.00)</b></div>
+      </div>
+      <ul>
+        <li><strong>슬롯 높이 선예약</strong> — 이미지가 뷰포트에 들어오기 전 DOM 크기(또는 기본 8행)로 높이를 먼저 고정합니다. <code>pending → decoded → error</code> 어느 상태로 바뀌어도 아래 본문 줄 번호가 1줄도 밀리지 않습니다.</li>
+        <li><strong>단말 기능별 자동 분기</strong> — Kitty/Ghostty에서는 고해상도 Kitty 그래픽 프로토콜, 일반 트루컬러 단말(`Terminal.app` 포함)에서는 HalfBlock(`▄`) 폴백, 사용자가 <code>I</code>로 끄면 1행 <code>▣ [IMG] Alt 텍스트</code>로 접힙니다.</li>
+        <li><strong>기본 정책 선택지</strong> — <code>:images auto | half-block | off</code>. 뷰포트 안 이미지만 지연 디코딩해 스크롤 중 깜빡임과 CPU 급증을 막습니다.</li>
+        <li><strong>텍스트 선택성 보존</strong> — Pixel 모드와 달리 본문 텍스트는 100% 네이티브 터미널 텍스트로 남아 드래그 복사·`/` 검색·`f` 힌트가 그대로 작동합니다.</li>
+      </ul>
+    </aside>
+  </div>
+
+<script>
+let cap = 'kitty'; // kitty | half | text
+let loadState = 'ready'; // pending | ready | error
+let baselineY = null;
+
+function kittySvg() {
+  return `
+    <svg width="420" height="118" viewBox="0 0 420 118" xmlns="http://www.w3.org/2000/svg">
+      <rect x="1" y="1" width="418" height="116" fill="var(--surface)" stroke="var(--line)"/>
+      <g font-family="var(--mono)" font-size="11" fill="var(--fg)">
+        <rect x="20" y="34" width="84" height="44" fill="var(--elev)" stroke="var(--accent)"/>
+        <text x="62" y="54" text-anchor="middle" fill="var(--accent)">DOM / AX</text>
+        <text x="62" y="69" text-anchor="middle" font-size="9.5" fill="var(--dim)">CDP Tree</text>
+        <line x1="104" y1="56" x2="146" y2="56" stroke="var(--line-strong)" stroke-width="1.5"/>
+        <polygon points="146,52 154,56 146,60" fill="var(--line-strong)"/>
+        <rect x="154" y="34" width="106" height="44" fill="var(--elev)" stroke="var(--line-strong)"/>
+        <text x="207" y="54" text-anchor="middle">Reader Layout</text>
+        <text x="207" y="69" text-anchor="middle" font-size="9.5" fill="var(--dim)">8-row fixed slot</text>
+        <line x1="260" y1="56" x2="300" y2="56" stroke="var(--line-strong)" stroke-width="1.5"/>
+        <polygon points="300,52 308,56 300,60" fill="var(--line-strong)"/>
+        <rect x="308" y="34" width="92" height="44" fill="var(--elev)" stroke="var(--ok)"/>
+        <text x="354" y="54" text-anchor="middle" fill="var(--ok)">TerminalUI</text>
+        <text x="354" y="69" text-anchor="middle" font-size="9.5" fill="var(--dim)">Kitty / Text</text>
+        <text x="20" y="18" font-size="10" fill="var(--dim)">KITTY GRAPHICS PROTOCOL · 640×240 NATIVE PIXEL LAYER</text>
+      </g>
+    </svg>`;
+}
+
+function halfBlockArt() {
+  return `<div class="halfblock"><span style="color:var(--accent)">▄▄▄▄▄▄▄▄▄▄</span>      <span style="color:var(--dim)">▄▄▄▄▄▄▄▄▄▄▄▄</span>      <span style="color:var(--ok)">▄▄▄▄▄▄▄▄▄▄</span>
+<span style="color:var(--accent)">█ DOM/AX █</span>─────▶<span style="color:var(--fg)">█  READER  █</span>─────▶<span style="color:var(--ok)">█  CELLS █</span>
+<span style="color:var(--accent)">▀▀▀▀▀▀▀▀▀▀</span>      <span style="color:var(--dim)">▀▀▀▀▀▀▀▀▀▀▀▀</span>      <span style="color:var(--ok)">▀▀▀▀▀▀▀▀▀▀</span>
+<span style="color:var(--dim)">HALF-BLOCK (▄) FALLBACK · TERMINAL.APP / SSH</span></div>`;
+}
+
+function slotBody() {
+  if (cap === 'text') {
+    return `<span class="dim">▣ [IMG] 브라우저 렌더링 파이프라인 다이어그램 (I 키로 인라인 표시)</span>`;
+  }
+  if (loadState === 'pending') {
+    return `<span class="dim">◌ 이미지 디코딩 중… (8행 슬롯 예약 완료 · 하단 본문 위치 고정)</span>`;
+  }
+  if (loadState === 'error') {
+    return `<span class="warn">△ 이미지 로드 실패 (HTTP 404) · alt: 브라우저 렌더링 파이프라인</span>`;
+  }
+  return cap === 'kitty' ? kittySvg() : halfBlockArt();
+}
+
+function render() {
+  ['capKitty','capHalf','capText'].forEach(id => document.getElementById(id).classList.remove('active'));
+  document.getElementById(cap === 'kitty' ? 'capKitty' : cap === 'half' ? 'capHalf' : 'capText').classList.add('active');
+
+  document.getElementById('term').innerHTML = `
+    <div class="row">
+      <span><span class="sig">●</span> <span class="bold">default</span> <span class="bold">[t1 웹 브라우저 — 위키백과]</span></span>
+      <span><span class="sig">IMG:${cap.toUpperCase()}</span> <span class="dim">· [Reader]</span></span>
+    </div>
+    <div class="sep"></div>
+    <div style="margin:6px 0;">
+      <span class="bold">## 렌더링 엔진 구조</span><br/>
+      사용자가 웹 페이지 <span class="dim">[e63]</span> 를 요청하면 브라우저는 HTML 파싱과 스타일 계산을 거쳐 화면에 표시한다.
+    </div>
+    <div class="slot-wrap">
+      <div class="slot-head">
+        <span>▣ 그림 1 · 브라우저 렌더링 파이프라인 <span class="dim">[e64]</span></span>
+        <span>${cap === 'text' ? '1행 접힘' : '고정 8행 예약 · ' + loadState.toUpperCase()}</span>
+      </div>
+      <div class="slot-stage ${cap === 'text' ? 'collapsed' : ''}">
+        ${slotBody()}
+      </div>
+    </div>
+    <div class="below-anchor" id="belowAnchor">
+      <div class="dim" style="font-size:10.5px;">▼ 하단 본문 기준선 (이미지 상태 변경 시에도 위치 고정 검증)</div>
+      2024년 기준, 전 세계에서 가장 많이 사용되는 브라우저는 구글 크롬 <span class="dim">[e74]</span> (~66%), 사파리 <span class="dim">[e76]</span> (~16%), 파이어폭스 <span class="dim">[e78]</span> (~3%)이다.
+    </div>
+    <div class="sep"></div>
+    <div class="dim">I inline images (${cap}) · :images auto|half-block|off · m focus · / find · ? help</div>
+  `;
+
+  const rect = document.getElementById('belowAnchor').getBoundingClientRect();
+  if (cap !== 'text') {
+    if (baselineY === null) baselineY = Math.round(rect.top);
+    const delta = Math.abs(Math.round(rect.top) - baselineY);
+    document.getElementById('anchorY').textContent = `y=${Math.round(rect.top)}px (Δ${delta}px)`;
+    document.getElementById('clsRows').textContent = delta === 0 ? '0줄 (CLS 0.00)' : `${delta}px 이동`;
+  } else {
+    document.getElementById('anchorY').textContent = 'Text-Only 1행 접힘';
+    document.getElementById('clsRows').textContent = '사용자 수동 토글';
+  }
+}
+
+document.getElementById('capKitty').addEventListener('click', () => { cap = 'kitty'; baselineY = null; render(); });
+document.getElementById('capHalf').addEventListener('click', () => { cap = 'half'; baselineY = null; render(); });
+document.getElementById('capText').addEventListener('click', () => { cap = 'text'; render(); });
+document.getElementById('simLoad').addEventListener('click', () => {
+  if (cap === 'text') cap = 'kitty';
+  loadState = 'pending';
+  render();
+  setTimeout(() => { loadState = 'ready'; render(); }, 900);
+});
+render();
+</script>
+</body>
+</html>
