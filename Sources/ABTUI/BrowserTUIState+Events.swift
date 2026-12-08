@@ -32,7 +32,7 @@ extension BrowserTUIState {
         let navigated = Self.urlWithoutFragment(lastSnapshotURL) != Self.urlWithoutFragment(nextURL)
         rows = SemanticTree.rows(of: snapshot)
         reader = ReaderDocument(snapshot: snapshot)
-        readerLineCount = reader.rows(width: readerViewportWidth).count
+        readerLineCount = readerRows(width: readerViewportWidth).count
         url = nextURL
         lastSnapshotURL = nextURL
         title = TUIText.sanitized(snapshot.title)
@@ -43,7 +43,7 @@ extension BrowserTUIState {
             recoverFocus(previousFocus, previousRows: previous)
         }
         // The element an open input belongs to is gone with its page.
-        if case .editor(let editor) = prompt, !rows.contains(where: { $0.elementNumber == editor.ref }) {
+        if let ref = formPromptRef, !rows.contains(where: { $0.elementNumber == ref }) {
             cancelPrompt()
         }
         // Hints name the elements of the page they were made for.
@@ -57,12 +57,25 @@ extension BrowserTUIState {
         String(url.prefix { $0 != "#" })
     }
 
-    /// Another page: focus, an open input and the reader scroll belong to the page that is gone.
+    /// The element an open input or select popover belongs to.
+    var formPromptRef: Int? {
+        switch prompt {
+        case .editor(let editor): editor.ref
+        case .select(let select): select.ref
+        case .idle, .command, .search, .hint, .pixelInsert: nil
+        }
+    }
+
+    /// Another page: focus, an open input or popover, the unfolded navigation and the reader scroll belong
+    /// to the page that is gone.
     private mutating func resetForNavigation() {
         focusedRowID = nil
         readerScrollTop = 0
+        readerSectionCursor = nil
+        chromeExpanded = false
+        readerLineCount = readerRows(width: readerViewportWidth).count
         navigationEpoch &+= 1
-        if case .editor = prompt { cancelPrompt() }
+        if formPromptRef != nil { cancelPrompt() }
     }
 
     /// The same page after a change. Focus stays on its element; when the page replaced the element with
@@ -144,7 +157,7 @@ extension BrowserTUIState {
     private mutating func closeEditorWithoutLease() {
         guard !lease.isHeldHere else { return }
         switch prompt {
-        case .editor, .pixelInsert: cancelPrompt()
+        case .editor, .pixelInsert, .select: cancelPrompt()
         case .idle, .command, .search, .hint: break
         }
     }

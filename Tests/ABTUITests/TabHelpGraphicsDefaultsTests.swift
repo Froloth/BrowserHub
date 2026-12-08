@@ -185,8 +185,9 @@ private enum Given {
         for mode in [BrowserTUIMode.semantic, .reader] {
             let compact = PromptBar.hints(for: mode, width: 80)
             let wide = PromptBar.hints(for: mode, width: 132)
-            #expect(compact == PromptBar.compactHints && wide == PromptBar.wideHints)
-            #expect(GraphemeWidth.width(of: compact) <= 80 && GraphemeWidth.width(of: wide) <= 132)
+            let expectedWide = mode == .reader ? PromptBar.wideReaderHints : PromptBar.wideHints
+            #expect(compact == PromptBar.compactHints && wide == expectedWide)
+            #expect(GraphemeWidth.width(of: compact) <= 80 && GraphemeWidth.width(of: wide) <= 100)
             for bar in [compact, wide] {
                 #expect(bar.contains("l logs") && bar.contains("? help") && bar.hasSuffix("q quit"))
             }

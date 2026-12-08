@@ -10,6 +10,10 @@ enum ReaderMotion: Sendable, Equatable {
     case bottom
     /// Move focus this many elements and scroll the pane to it.
     case focus(Int)
+    /// `m`: fold the navigation back, or turn focus mode on or off.
+    case toggleFocusMode
+    /// `{` and `}`: the previous or next heading.
+    case section(Int)
 }
 
 /// The reader pane scrolls by lines and pages on its own; `@eN` focus moves only with Tab and Shift-Tab.
@@ -18,7 +22,8 @@ extension BrowserTUIState {
         .character("j"): .lines(1), .downArrow: .lines(1), .character("k"): .lines(-1), .upArrow: .lines(-1),
         .space: .pages(1), .pageDown: .pages(1), .pageUp: .pages(-1),
         .character("g"): .top, .home: .top, .character("G"): .bottom, .end: .bottom,
-        .tab: .focus(1), .backtab: .focus(-1)
+        .tab: .focus(1), .backtab: .focus(-1),
+        .character("m"): .toggleFocusMode, .character("{"): .section(-1), .character("}"): .section(1)
     ]
     private static let shiftedReaderKeys: [KeyEquivalent: ReaderMotion] = [.space: .pages(-1), .tab: .focus(-1)]
     private static let controlReaderKeys: [KeyEquivalent: ReaderMotion] = [
@@ -44,7 +49,7 @@ extension BrowserTUIState {
     public mutating func setReaderViewport(width: Int, height: Int) {
         if width != readerViewportWidth {
             readerViewportWidth = width
-            readerLineCount = reader.rows(width: width).count
+            readerLineCount = readerRows(width: width).count
         }
         readerViewportHeight = max(1, height)
         readerScrollTop = min(readerScrollTop, readerMaxScrollTop)
@@ -61,6 +66,8 @@ extension BrowserTUIState {
         case .top: scrollReaderTo(0)
         case .bottom: scrollReaderToBottom()
         case .focus(let offset): stepReaderFocus(offset)
+        case .toggleFocusMode: toggleFocusMode()
+        case .section(let offset): jumpSection(offset)
         }
         return .handled()
     }
@@ -73,6 +80,7 @@ extension BrowserTUIState {
     public mutating func scrollReaderTo(_ top: Int) {
         readerScrollTop = min(max(0, top), readerMaxScrollTop)
         readerScrollRevision &+= 1
+        readerSectionCursor = nil
     }
 
     public mutating func scrollReaderToBottom() {
@@ -87,14 +95,20 @@ extension BrowserTUIState {
         }
     }
 
-    /// Scrolls the reader the least distance that shows the first line matching `isTarget`.
-    mutating func revealReaderLine(where isTarget: (ReaderRow) -> Bool) {
-        guard let index = reader.rows(width: readerViewportWidth).firstIndex(where: isTarget) else { return }
+    /// Scrolls the reader the least distance that shows the first line matching `isTarget`, and `below`
+    /// lines after it. A line inside the folded navigation unfolds it first.
+    mutating func revealReaderLine(below: Int = 0, where isTarget: (ReaderRow) -> Bool) {
+        if focusMode, !chromeExpanded, !readerRows(width: readerViewportWidth).contains(where: isTarget),
+           reader.rows(width: readerViewportWidth, focusMode: true, chromeExpanded: true).contains(where: isTarget) {
+            chromeExpanded = true
+            readerLineCount = readerRows(width: readerViewportWidth).count
+        }
+        guard let index = readerRows(width: readerViewportWidth).firstIndex(where: isTarget) else { return }
         let height = max(1, readerViewportHeight)
         if index < readerScrollTop {
             scrollReaderTo(index)
-        } else if index >= readerScrollTop + height {
-            scrollReaderTo(index - height + 1)
+        } else if index + below >= readerScrollTop + height {
+            scrollReaderTo(min(index, index + below - height + 1))
         }
     }
 }

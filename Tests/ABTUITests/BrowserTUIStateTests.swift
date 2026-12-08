@@ -12,7 +12,8 @@ import Testing
         #expect(rows.map(\.id) == ["main|#0", "heading|Sign in#0", "@e1", "@e2", "@e3", "@e4", "@e5"])
         #expect(rows.map(\.depth) == [0, 1, 1, 1, 1, 1, 1])
         #expect(rows.map(\.activation) == [
-            .inert, .inert, .edit(secure: false), .edit(secure: true), .click, .click, .click
+            .inert, .inert, .edit(secure: false, multiline: false), .edit(secure: true, multiline: false), .click,
+            .click, .click
         ])
         #expect(rows[1].label == "heading \"Sign in\" [level=1]")
         #expect(rows[2].label == "[e1] textbox \"Email\" = ada@example.test")

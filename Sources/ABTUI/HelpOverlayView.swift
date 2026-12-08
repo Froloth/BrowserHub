@@ -30,6 +30,7 @@ public enum TUIHelp {
         "  g  G  Home End first / last element",
         "  PgUp  PgDn     move focus ten elements",
         "  Return  Space  act on the focused element",
+        "  j  k  Return   in an open select: move, choose (Esc cancels)",
         ""
     ]
 
@@ -41,7 +42,10 @@ public enum TUIHelp {
         "  Ctrl+D  Ctrl+U scroll half a page down / up",
         "  g  G  Home End top / bottom of the page",
         "  Tab  Shift+Tab focus the next / previous element",
-        "  Return         act on the focused element",
+        "  Return         act on the focused element: toggle, open a select or input",
+        "  m              focus mode: fold the navigation before the main text",
+        "  {  }           previous / next section heading",
+        "  Ctrl+Return    in a textarea: send the text (Return adds a line)",
         ""
     ]
 
@@ -71,6 +75,7 @@ public enum TUIHelp {
         "  semantic  reader  pixel   switch the view",
         "  logs                      show or hide the logs",
         "  find <text>               find in page",
+        "  focus [on|off|toggle]     reader focus mode (fold the navigation)",
         "  graphics kitty [--force]  draw pixels as Kitty images",
         "  graphics half-block       draw pixels as half blocks",
         "  r  refresh  snapshot      read the session again",

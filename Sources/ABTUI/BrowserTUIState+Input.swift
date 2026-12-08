@@ -69,6 +69,7 @@ extension BrowserTUIState {
         case .idle: handleIdleKey(press)
         case .pixelInsert: handlePixelInsertKey(press)
         case .hint: handleHintKey(press)
+        case .select: handleSelectKey(press)
         case .command, .editor, .search: handlePromptKey(press)
         }
     }
@@ -94,6 +95,7 @@ extension BrowserTUIState {
     /// keys that arrive before the field has the keyboard. Those belong to the prompt as well: a
     /// character typed for a field must never run as a command of the scene.
     private mutating func handlePromptKey(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome {
+        if press.key == .return, multilineEditor != nil { return handleMultilineReturn(press) }
         switch press.key {
         case .escape:
             cancelPrompt()
@@ -186,9 +188,18 @@ extension BrowserTUIState {
             return []
         case .click:
             return [.click(ref: number)]
-        case .edit(let secure):
+        case .select(let options):
+            openSelect(ref: number, label: row.name, options: options)
+            return []
+        case let .edit(secure, multiline):
             let label = "\(row.role) \"\(row.name)\""
-            open(TUIEditor(ref: number, label: label, kind: .fill, isSecure: secure, role: row.role))
+            let editor = TUIEditor(
+                ref: number, label: label, kind: .fill, isSecure: secure, role: row.role, isMultiline: multiline)
+            if multiline, !secure {
+                openTextarea(editor, text: row.value ?? "")
+            } else {
+                open(editor)
+            }
             return []
         }
     }
@@ -221,7 +232,7 @@ extension BrowserTUIState {
         let submitted = prompt
         cancelPrompt()
         switch submitted {
-        case .idle, .hint, .pixelInsert:
+        case .idle, .hint, .pixelInsert, .select:
             return []
         case .command:
             return run(commandLine: text)
@@ -254,13 +265,11 @@ extension BrowserTUIState {
         case .intent(let intent):
             status = ""
             return admit(intent)
-        case .edit(var editor):
-            guard lease.isHeldHere else {
-                status = Self.takeoverHint
-                return []
-            }
-            if editor.role.isEmpty { editor.role = rows.first { $0.elementNumber == editor.ref }?.role ?? "" }
-            open(editor)
+        case .edit(let editor):
+            openFromCommandLine(editor)
+            return []
+        case .focus(let isOn):
+            setFocusMode(isOn ?? !focusMode)
             return []
         case .failure(let message):
             status = message
@@ -274,6 +283,23 @@ extension BrowserTUIState {
         case .help:
             openHelp()
             return []
+        }
+    }
+
+    /// `:fill @eN` or `:type @eN`: the input of the element, as the drawer for a textarea.
+    private mutating func openFromCommandLine(_ command: TUIEditor) {
+        guard lease.isHeldHere else {
+            status = Self.takeoverHint
+            return
+        }
+        var editor = command
+        let row = rows.first { $0.elementNumber == editor.ref }
+        if editor.role.isEmpty { editor.role = row?.role ?? "" }
+        editor.isMultiline = !editor.isSecure && (row?.isMultiline ?? false)
+        if editor.isMultiline {
+            openTextarea(editor, text: editor.kind == .fill ? row?.value ?? "" : "")
+        } else {
+            open(editor)
         }
     }
 }

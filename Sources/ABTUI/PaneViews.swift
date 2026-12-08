@@ -10,9 +10,10 @@ struct SemanticTreePane: View {
         let state = store
         let actions = input
         let rows = store.rows
+        let lines = TUIFormWidgets.treeLines(rows, prompt: store.prompt)
         let placeholder = Self.placeholder(for: store.connection)
         return ScrollViewReader { proxy in
-            TreeRows(rows: rows, placeholder: placeholder, store: state, input: actions)
+            TreeRows(lines: lines, placeholder: placeholder, store: state, input: actions)
                 .onChange(of: state.focusedRowID) { _, next in
                     if let next { proxy.scrollTo(next) }
                 }
@@ -37,9 +38,10 @@ struct SemanticTreePane: View {
     }
 }
 
-/// The rows of the tree, or one line that says why there are none.
+/// The rows of the tree with an open select popover beneath its row, or one line that says why there
+/// are none.
 struct TreeRows: View {
-    let rows: [TreeRow]
+    let lines: [TreePaneLine]
     let placeholder: String
     let store: ObservableStore<BrowserTUIState>
     let input: TUIInput
@@ -47,11 +49,16 @@ struct TreeRows: View {
     var body: some View {
         let state = store
         let actions = input
-        if rows.isEmpty {
+        if lines.isEmpty {
             Text(placeholder).dim().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         } else {
-            List(rows) { row in
-                TreeRowLine(row: row, store: state, input: actions)
+            List(lines) { line in
+                switch line {
+                case .row(let row):
+                    TreeRowLine(row: row, store: state, input: actions)
+                case .option(let option):
+                    PopoverOptionLine(line: option)
+                }
             }
         }
     }
@@ -78,7 +85,7 @@ struct TreeRowLine: View {
             .bold(isFocused || !badge.isEmpty)
             .dim(!takesFocus && !isMatch)
             .underline(isMatch)
-            .foregroundStyle(isFocused ? Color.cyan : Color.default)
+            .foregroundStyle(isFocused ? TUITheme.accent : Color.default)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .onMouseEvent { event, _ in

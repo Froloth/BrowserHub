@@ -12,6 +12,15 @@ public struct ReaderBlock: Sendable, Equatable, Identifiable {
         case alert
         case image
         case control
+        /// The one line that stands for the navigation before the main content in focus mode.
+        case fold(collapsedLines: Int, expanded: Bool)
+    }
+
+    /// The landmark a block sits in: the main content, the chrome around it, or neither.
+    public enum Landmark: Sendable, Equatable {
+        case main
+        case chrome
+        case other
     }
 
     public var id: String
@@ -19,12 +28,14 @@ public struct ReaderBlock: Sendable, Equatable, Identifiable {
     public var text: String
     /// The numbers of the `@eN` elements inside the block, in document order.
     public var refs: [Int]
+    public var landmark: Landmark
 
-    public init(id: String, kind: Kind, text: String, refs: [Int] = []) {
+    public init(id: String, kind: Kind, text: String, refs: [Int] = [], landmark: Landmark = .other) {
         self.id = id
         self.kind = kind
         self.text = text
         self.refs = refs
+        self.landmark = landmark
     }
 }
 
@@ -35,6 +46,11 @@ public enum ReaderRowStyle: Sendable, Equatable {
     case control
     case alert
     case muted
+    /// The focus-mode fold line.
+    case fold
+    /// An option of an open select popover, and the one under its cursor.
+    case option
+    case activeOption
 }
 
 /// One line of the reader view, wrapped to the reading measure.
@@ -61,7 +77,7 @@ public struct ReaderRow: Sendable, Equatable, Identifiable {
 /// for a width. The value of a protected field is never part of it.
 public struct ReaderDocument: Sendable, Equatable {
     public static let minimumMeasure = 24
-    public static let maximumMeasure = 76
+    public static let maximumMeasure = 72
 
     public var blocks: [ReaderBlock]
 
@@ -88,9 +104,16 @@ public struct ReaderDocument: Sendable, Equatable {
     /// The lines of the document in a pane `width` cells wide, with a blank line before headings and
     /// paragraphs.
     public func rows(width: Int) -> [ReaderRow] {
+        rows(width: width, focusMode: false, chromeExpanded: false)
+    }
+
+    /// The lines of the document, with the chrome before the main content folded into one line when
+    /// `focusMode` is on and the fold is safe (see `foldedBlocks(measure:chromeExpanded:)`).
+    public func rows(width: Int, focusMode: Bool, chromeExpanded: Bool) -> [ReaderRow] {
         let measure = Self.measure(for: width)
+        let shown = focusMode ? foldedBlocks(measure: measure, chromeExpanded: chromeExpanded) : blocks
         var rows: [ReaderRow] = []
-        for block in blocks {
+        for block in shown {
             if Self.spacedBefore(block.kind), let last = rows.last, !last.text.isEmpty {
                 rows.append(ReaderRow(id: block.id + "~", blockID: "", text: "", refs: [], style: .muted))
             }
@@ -147,7 +170,7 @@ enum ReaderLayout {
             return (indent + "• ", indent + "  ")
         case .alert:
             return ("▌ [Alert] ", "▌ ")
-        case .control:
+        case .control, .fold:
             return ("", "  ")
         case .prose, .tableRow, .image:
             return ("", "")
@@ -160,6 +183,7 @@ enum ReaderLayout {
         case .control: .control
         case .alert: .alert
         case .image: .muted
+        case .fold: .fold
         case .prose, .listItem, .tableRow: .prose
         }
     }

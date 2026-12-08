@@ -37,7 +37,7 @@ extension BrowserTUIState {
         mode = next
         if next != .pixel { pixel = nil }
         switch prompt {
-        case .search, .hint, .pixelInsert: cancelPrompt()
+        case .search, .hint, .pixelInsert, .select: cancelPrompt()
         case .idle, .command, .editor: break
         }
         searchMatches = []

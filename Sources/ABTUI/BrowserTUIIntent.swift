@@ -14,6 +14,8 @@ public enum BrowserTUIIntent: Sendable, Equatable {
     /// Type into an element key by key.
     case type(ref: Int, text: Redacted<String>)
     case press(key: String, ref: Int?)
+    /// Choose options of a select by value or label.
+    case select(ref: Int, values: [String])
     case navigate(PageURL)
     case back
     case forward
@@ -47,8 +49,8 @@ public enum BrowserTUIIntent: Sendable, Equatable {
     public var needsLease: Bool {
         switch self {
         case .refresh, .takeover, .setMode, .pixelViewport, .setGraphics, .redraw, .quit: false
-        case .handback, .click, .fill, .type, .press, .navigate, .back, .forward, .reload, .switchTab, .newTab,
-            .closeTab, .pointerClick, .pointerScroll, .pointerButtonClick, .pointerDrag, .insertText:
+        case .handback, .click, .fill, .type, .press, .select, .navigate, .back, .forward, .reload, .switchTab,
+            .newTab, .closeTab, .pointerClick, .pointerScroll, .pointerButtonClick, .pointerDrag, .insertText:
             true
         }
     }

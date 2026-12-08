@@ -21,11 +21,17 @@ struct ReaderBuilder {
     ]
     private static let fieldRoles: Set<String> = ["textbox", "searchbox", "combobox", "spinbutton"]
     private static let toggleRoles: Set<String> = ["checkbox", "radio", "switch", "menuitemcheckbox", "menuitemradio"]
+    private static let radioRoles: Set<String> = ["radio", "menuitemradio"]
+    /// Landmarks of the main content, and of the chrome around it.
+    private static let mainRoles: Set<String> = ["main", "article"]
+    private static let chromeRoles: Set<String> = ["banner", "navigation", "complementary", "contentinfo", "search"]
     private static let emptyField = "________"
 
     private(set) var blocks: [ReaderBlock] = []
     private var runs: [String] = []
     private var runRefs: [Int] = []
+    /// The landmark of the node being read.
+    private var landmark = ReaderBlock.Landmark.other
 
     // MARK: - Flow
 
@@ -55,10 +61,13 @@ struct ReaderBuilder {
 
     private mutating func append(_ kind: ReaderBlock.Kind, text: String, refs: [Int] = []) {
         guard !text.isEmpty else { return }
-        blocks.append(ReaderBlock(id: "b\(blocks.count)", kind: kind, text: text, refs: refs))
+        blocks.append(ReaderBlock(id: "b\(blocks.count)", kind: kind, text: text, refs: refs, landmark: landmark))
     }
 
     private mutating func block(_ node: SnapshotNode, in context: ReaderBlock.Kind) {
+        let outer = landmark
+        landmark = Self.landmark(of: node.role.lowercased(), inside: outer)
+        defer { landmark = outer }
         if let kind = Self.specials[node.role.lowercased()] {
             handle(kind, node, in: context)
         } else if case .element(let number)? = node.ref {
@@ -110,6 +119,13 @@ struct ReaderBuilder {
                 flow([item], as: .listItem(depth: depth))
             }
         }
+    }
+
+    /// Everything inside `main` or `article` is main content; a banner, navigation, sidebar, footer or
+    /// search outside it is chrome.
+    static func landmark(of role: String, inside outer: ReaderBlock.Landmark) -> ReaderBlock.Landmark {
+        if outer == .main || mainRoles.contains(role) { return .main }
+        return chromeRoles.contains(role) ? .chrome : outer
     }
 
     // MARK: - Text
@@ -167,16 +183,18 @@ struct ReaderBuilder {
         return numbers + node.children.flatMap(refs(in:))
     }
 
-    /// `[e1] Email: ada@example.test`, `[e2] Password: ••••`, `[x] [e3] Remember me`, `[ Sign in · e4 ]`.
+    /// `[e1] Email: ada@example.test`, `[e2] Password: ••••`, `[x] [e3] Remember me`, `(●) [e4] Card`,
+    /// `[e5] Sort [ Newest ▾ ]`, `[e6] Reply (textarea): …`, `[ Sign in · e7 ]`.
     static func control(_ node: SnapshotNode, number: Int) -> String {
         let role = node.role.lowercased()
         let name = node.name.isEmpty ? role : clean(node.name)
         let suffix = node.states.contains("disabled") ? " (disabled)" : ""
-        if fieldRoles.contains(role) || node.states.contains(TreeRow.protectedState) {
-            return "[e\(number)] \(name): \(fieldValue(node))" + suffix
+        if let field = field(node, role: role, name: name, number: number) {
+            return field + suffix
         }
         if toggleRoles.contains(role) {
-            let mark = node.states.contains("checked") ? "[x]" : "[ ]"
+            let checked = node.states.contains("checked")
+            let mark = radioRoles.contains(role) ? (checked ? "(●)" : "( )") : (checked ? "[x]" : "[ ]")
             return "\(mark) [e\(number)] \(name)" + suffix
         }
         switch role {
@@ -186,6 +204,22 @@ struct ReaderBuilder {
             let value = node.value.map { " = " + clean($0) } ?? ""
             return "[e\(number)] \(name) (\(clean(role)))\(value)" + suffix
         }
+    }
+
+    /// A field, a select with its value and `▾`, or a textarea. Nil for a control that takes no text.
+    private static func field(_ node: SnapshotNode, role: String, name: String, number: Int) -> String? {
+        if node.states.contains(TreeRow.protectedState) {
+            return "[e\(number)] \(name): \(fieldValue(node))"
+        }
+        let options = SemanticTree.options(in: node)
+        if role == "listbox" || (role == "combobox" && !options.isEmpty) {
+            let chosen = node.value.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+                ?? options.first(where: \.isSelected)?.label ?? emptyField
+            return "[e\(number)] \(name) [ \(chosen) ▾ ]"
+        }
+        guard fieldRoles.contains(role) else { return nil }
+        let kind = node.states.contains(TreeRow.multilineState) ? " (textarea)" : ""
+        return "[e\(number)] \(name)\(kind): \(fieldValue(node))"
     }
 
     /// What a field holds. A protected field shows only whether it holds something.

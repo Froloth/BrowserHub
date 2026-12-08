@@ -71,20 +71,30 @@ public enum ReaderLineRenderer {
 
     // MARK: - Drawing
 
-    /// The line as text. On a line with two or more elements only the run of `focused` is highlighted.
-    /// While hints are shown, each mark with a hint shows its code instead of its number.
+    /// The line as text. On a line with two or more elements only the run of `focused` is highlighted
+    /// in the accent; the marks of the other elements are muted so the prose stays in front. While hints
+    /// are shown, each mark with a hint shows its code instead of its number.
     public static func text(_ line: String, refs: [Int], focused: Int?, hints: [TUIHint]) -> Text {
         let marks = marks(in: line)
         if !hints.isEmpty {
             return hinted(line, marks: marks, hints: hints)
         }
-        guard refs.count >= 2, let focused, let run = marks.first(where: { $0.ref == focused })?.run else {
-            return Text(line)
-        }
+        let highlighted = refs.count >= 2 ? focused : nil
         var parts = TextParts()
-        parts.append(Text(String(line[..<run.lowerBound])), isEmpty: run.lowerBound == line.startIndex)
-        parts.append(Text(String(line[run])).foregroundStyle(.cyan).bold().underline())
-        parts.append(Text(String(line[run.upperBound...])), isEmpty: run.upperBound == line.endIndex)
+        var cursor = line.startIndex
+        for mark in marks where mark.ref != focused || highlighted != nil {
+            let isActive = mark.ref == highlighted
+            let range = isActive ? mark.run : mark.mark
+            guard range.lowerBound >= cursor else { continue }
+            parts.append(Text(String(line[cursor..<range.lowerBound])), isEmpty: cursor == range.lowerBound)
+            let piece = Text(String(line[range]))
+            parts.append(
+                isActive
+                    ? piece.foregroundStyle(TUITheme.accent).bold().underline()
+                    : piece.foregroundStyle(TUITheme.textSecondary))
+            cursor = range.upperBound
+        }
+        parts.append(Text(String(line[cursor...])), isEmpty: cursor == line.endIndex && !marks.isEmpty)
         return parts.text
     }
 
@@ -103,7 +113,7 @@ public enum ReaderLineRenderer {
             let replaced = replacedRange(of: mark, in: line, isCompact: isCompact)
             parts.append(Text(String(line[cursor..<replaced.lowerBound])), isEmpty: cursor == replaced.lowerBound)
             let label = mark.isButton || isCompact ? code : "[\(code)]"
-            parts.append(Text(label).foregroundStyle(.yellow).bold())
+            parts.append(Text(label).foregroundStyle(TUITheme.accent).bold())
             cursor = replaced.upperBound
         }
         parts.append(Text(String(line[cursor...])), isEmpty: cursor == line.endIndex)

@@ -17,6 +17,8 @@ public enum TUICommandOutcome: Sendable, Equatable {
     case graphics(TerminalGraphicsProtocol, force: Bool)
     /// Show the overlay that lists every key and command.
     case help
+    /// Turn reader focus mode on or off; nil toggles it.
+    case focus(Bool?)
 }
 
 /// Parses the `:` command line. Pure: it reads the state and changes nothing.
@@ -25,6 +27,7 @@ public enum TUICommandLine {
     public static let emptyCommandHint = "type a command or :help (? for keys)"
     public static let tabUsage = "usage: tab tN | tab new [url] | tab close [tN]"
     public static let graphicsUsage = "usage: graphics kitty [--force] | half-block"
+    public static let focusUsage = "usage: focus [on|off|toggle]"
 
     private static let simple: [String: BrowserTUIIntent] = [
         "q": .quit, "quit": .quit, "exit": .quit,
@@ -34,6 +37,7 @@ public enum TUICommandLine {
         "back": .back, "forward": .forward, "reload": .reload,
         "pixel": .setMode(.pixel), "semantic": .setMode(.semantic), "reader": .setMode(.reader)
     ]
+    private static let focusArguments: [String: Bool?] = ["on": true, "off": false, "toggle": nil]
     private static let graphicsNames: [String: TerminalGraphicsProtocol] = [
         "kitty": .kitty, "half": .halfBlock, "half-block": .halfBlock, "halfblock": .halfBlock
     ]
@@ -56,7 +60,8 @@ public enum TUICommandLine {
         }
     }
 
-    /// The commands that change only the scene: the logs, find in page, the image protocol and help.
+    /// The commands that change only the scene: the logs, find in page, the image protocol, help and
+    /// focus mode.
     private static func scene(_ verb: String, _ arguments: [String]) -> TUICommandOutcome {
         switch verb {
         case "logs":
@@ -68,6 +73,10 @@ public enum TUICommandLine {
             return graphics(arguments)
         case "help":
             return arguments.isEmpty ? .help : .failure("help takes no argument")
+        case "focus":
+            guard arguments.count <= 1 else { return .failure(focusUsage) }
+            guard let setting = arguments.first.map({ $0.lowercased() }) else { return .focus(nil) }
+            return focusArguments[setting].map { .focus($0) } ?? .failure(focusUsage)
         default:
             return .failure("unknown command \(TUIText.clipped(verb, to: 24)) · :help lists commands")
         }

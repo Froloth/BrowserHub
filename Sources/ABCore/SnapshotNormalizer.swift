@@ -201,7 +201,7 @@ private struct Builder {
         if let checked = checkedStates[properties["checked"] ?? ""] { states.append(checked) }
         states += flagStates(properties, flags: ["pressed", "selected"])
         if let expanded = expandedStates[properties["expanded"] ?? ""] { states.append(expanded) }
-        states += flagStates(properties, flags: ["disabled", "readonly", "required"])
+        states += flagStates(properties, flags: ["disabled", "readonly", "required", "multiline"])
         if let invalid = properties["invalid"], invalid != "false" { states.append("invalid") }
         states += flagStates(properties, flags: ["focused"])
         return states

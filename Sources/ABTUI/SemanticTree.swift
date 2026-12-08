@@ -5,8 +5,21 @@ public enum RowActivation: Sendable, Equatable {
     /// Nothing: the row is context, such as a heading.
     case inert
     case click
-    /// Open the input. `secure` is true for a protected field.
-    case edit(secure: Bool)
+    /// Open the input. `secure` is true for a protected field; `multiline` for a textarea.
+    case edit(secure: Bool, multiline: Bool)
+    /// Open the inline popover of a select with these options.
+    case select(options: [TUISelectOption])
+}
+
+/// One option of a select or list box.
+public struct TUISelectOption: Sendable, Equatable {
+    public var label: String
+    public var isSelected: Bool
+
+    public init(label: String, isSelected: Bool = false) {
+        self.label = label
+        self.isSelected = isSelected
+    }
 }
 
 /// One line of the semantic tree: a snapshot node, flattened in document order.
@@ -15,8 +28,12 @@ public struct TreeRow: Sendable, Equatable, Identifiable {
     public static let protectedState = "password"
     /// The state of a field that has a value the snapshot does not show.
     public static let filledState = "filled"
+    /// The state of a field that takes several lines: a `<textarea>`.
+    public static let multilineState = "multiline"
     /// Roles whose elements take text.
     static let editableRoles: Set<String> = ["textbox", "searchbox", "combobox", "spinbutton"]
+    /// Roles whose elements offer options to pick from.
+    static let choiceRoles: Set<String> = ["combobox", "listbox"]
 
     /// Stable while the page stays the same: the ref, or the role and name with a counter.
     public var id: String
@@ -29,6 +46,8 @@ public struct TreeRow: Sendable, Equatable, Identifiable {
     public var level: Int?
     /// Nodes below this one that a budget left out.
     public var omitted: Int?
+    /// The options of a select or list box, in order.
+    public var options: [TUISelectOption] = []
 
     public init(id: String, depth: Int, role: String, name: String = "", ref: Ref? = nil, states: [String] = []) {
         self.id = id
@@ -47,10 +66,13 @@ public struct TreeRow: Sendable, Equatable, Identifiable {
 
     public var isProtected: Bool { states.contains(Self.protectedState) }
 
+    public var isMultiline: Bool { states.contains(Self.multilineState) }
+
     public var activation: RowActivation {
         guard elementNumber != nil else { return .inert }
-        if isProtected { return .edit(secure: true) }
-        return Self.editableRoles.contains(role) ? .edit(secure: false) : .click
+        if isProtected { return .edit(secure: true, multiline: false) }
+        if Self.choiceRoles.contains(role.lowercased()), !options.isEmpty { return .select(options: options) }
+        return Self.editableRoles.contains(role) ? .edit(secure: false, multiline: isMultiline) : .click
     }
 
     /// `[e2] textbox "Password" ••••`: the ref, the role, the quoted name, and what the row holds.
@@ -95,9 +117,19 @@ public enum SemanticTree {
         // A protected field has no value in a snapshot; dropping it here as well keeps that true
         // whatever the daemon sends.
         row.value = row.isProtected ? nil : node.value.map(TUIText.sanitized)
+        if TreeRow.choiceRoles.contains(node.role.lowercased()) { row.options = options(in: node) }
         rows.append(row)
         for child in node.children {
             append(child, depth: depth + 1, into: &rows, seen: &seen)
+        }
+    }
+
+    /// The options of a select or list box: its `option` descendants, also inside groups and popups.
+    public static func options(in node: SnapshotNode) -> [TUISelectOption] {
+        node.children.flatMap { child in
+            guard child.role.lowercased() == "option" else { return options(in: child) }
+            let label = TUIText.sanitized(child.name)
+            return [TUISelectOption(label: label, isSelected: child.states.contains("selected"))]
         }
     }
 

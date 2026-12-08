@@ -78,6 +78,26 @@ public enum TUIPrompt: Sendable, Equatable {
     case hint
     /// Every key goes straight to the page. Nothing typed is kept in the state.
     case pixelInsert
+    /// The inline popover of a select is open beneath its element.
+    case select(TUISelectPrompt)
+}
+
+/// The open popover of a select: its options and the one under the cursor.
+public struct TUISelectPrompt: Sendable, Equatable {
+    /// Option rows the popover shows at most; the rest scroll into view with the cursor.
+    public static let visibleOptions = 5
+
+    public var ref: Int
+    public var label: String
+    public var options: [TUISelectOption]
+    public var cursor: Int
+
+    public init(ref: Int, label: String, options: [TUISelectOption], cursor: Int = 0) {
+        self.ref = ref
+        self.label = label
+        self.options = options
+        self.cursor = cursor
+    }
 }
 
 /// The letters that pick one element while link hints are shown.
@@ -107,13 +127,18 @@ public struct TUIEditor: Sendable, Equatable {
     public var isSecure: Bool
     /// The role of the element, such as `searchbox`. Empty when it is not known.
     public var role: String
+    /// True for a textarea: Return adds a line, Control-Return sends the text.
+    public var isMultiline: Bool
 
-    public init(ref: Int, label: String, kind: Kind, isSecure: Bool, role: String = "") {
+    public init(
+        ref: Int, label: String, kind: Kind, isSecure: Bool, role: String = "", isMultiline: Bool = false
+    ) {
         self.ref = ref
         self.label = label
         self.kind = kind
         self.isSecure = isSecure
         self.role = role
+        self.isMultiline = isMultiline
     }
 
     /// True when Return alone also submits the form: a search box that is not protected.
@@ -193,6 +218,12 @@ public struct BrowserTUIState: Sendable, Equatable {
     public var readerViewportWidth = 80
     /// The lines of the reader document at `readerViewportWidth`.
     public var readerLineCount = 0
+    /// True while the reader folds the navigation before the main content into one line.
+    public var focusMode = true
+    /// True while the folded navigation of focus mode is shown again.
+    public var chromeExpanded = false
+    /// The section `{` and `}` jumped to last. Nil once the reader scrolled another way.
+    public var readerSectionCursor: Int?
     public var prompt = TUIPrompt.idle
     /// The text of the open prompt. While a protected element is edited this is a secret: it is bound
     /// to a `SecureField`, handed over inside `Redacted`, and cleared when the prompt closes.

@@ -126,10 +126,14 @@ extension BrowserTUIIntent {
         return params
     }
 
-    /// `tabNew` and `tabClose`: what the tab bar of a person asks for.
+    /// `tabNew` and `tabClose`, what the tab bar of a person asks for, and `select` of an inline popover.
     private func tabInput(_ base: HumanInputParams) -> HumanInputParams? {
         var params = base
         switch self {
+        case let .select(ref, values):
+            params.action = .select
+            params.target = .elementRef(ref)
+            params.values = values
         case .newTab(let url):
             params.action = .tabNew
             params.url = url

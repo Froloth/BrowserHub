@@ -44,6 +44,9 @@ extension ObservableStore where State == BrowserTUIState {
         write(\.readerViewportHeight, before, after)
         write(\.readerViewportWidth, before, after)
         write(\.readerLineCount, before, after)
+        write(\.focusMode, before, after)
+        write(\.chromeExpanded, before, after)
+        write(\.readerSectionCursor, before, after)
         write(\.prompt, before, after)
         write(\.promptText, before, after)
         write(\.promptEdits, before, after)
@@ -89,6 +92,11 @@ struct TUIInput: Sendable {
 
     func submit() {
         send(store.commit { $0.submitPrompt() })
+    }
+
+    /// A click on the focus-mode fold line.
+    func toggleChrome() {
+        store.commit { $0.toggleChrome() }
     }
 
     /// A click on a row: the first one moves focus there, a click on the focused row activates it.
@@ -224,9 +232,9 @@ extension TUITone {
     var color: Color {
         switch self {
         case .normal: .default
-        case .human: .cyan
-        case .warning: .yellow
-        case .failure: .red
+        case .human: TUITheme.accent
+        case .warning: TUITheme.warning
+        case .failure: TUITheme.danger
         }
     }
 }

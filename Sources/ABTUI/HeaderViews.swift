@@ -36,9 +36,9 @@ struct HeaderBar: View {
 
     static func color(of connection: TUIConnection) -> Color {
         switch connection {
-        case .connecting: .yellow
-        case .connected: .green
-        case .disconnected: .red
+        case .connecting: TUITheme.warning
+        case .connected: TUITheme.success
+        case .disconnected: TUITheme.danger
         }
     }
 
@@ -60,9 +60,9 @@ struct HeaderBar: View {
 
     static func leaseColor(_ lease: TUILease) -> Color {
         switch lease.state {
-        case .agentControl: .green
-        case .handoffRequested: .yellow
-        case .humanControl: .cyan
+        case .agentControl: TUITheme.success
+        case .handoffRequested: TUITheme.warning
+        case .humanControl: TUITheme.accent
         }
     }
 }
@@ -139,6 +139,9 @@ struct PromptBar: View {
     static let compactHints = "⏎ act · t take · v/p view · l logs · / find · f hint · : cmd · ? help · q quit"
     static let wideHints =
         "⏎ act · t take · h back · v reader · p pixel · l logs · / find · f hint · : cmd · ? help · q quit"
+    /// The reader adds focus mode and the section keys to the wide hints.
+    static let wideReaderHints =
+        "⏎ act · t take · h back · m focus · { } section · l logs · / find · f hint · : cmd · ? help · q quit"
     /// `l` does nothing in the pixel view, which has no logs, so its hints leave it out.
     static let compactPixelHints =
         "i insert · click/drag/wheel → page · p text · t take · : cmd · ? help · q quit"
@@ -160,7 +163,7 @@ struct PromptBar: View {
         return content(prompt)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .topLeading)
-            .frame(height: 1, alignment: .topLeading)
+            .frame(height: Self.height(of: prompt), alignment: .topLeading)
             .onSubmit { actions.submit() }
             .onChange(of: Self.field(of: prompt), initial: true) { _, next in keyboard.wrappedValue = next }
     }
@@ -176,15 +179,23 @@ struct PromptBar: View {
     static func hints(for mode: BrowserTUIMode, width: Int) -> String {
         let isWide = width >= wideHintsWidth
         if mode == .pixel { return isWide ? widePixelHints : compactPixelHints }
+        if mode == .reader, isWide { return wideReaderHints }
         return isWide ? wideHints : compactHints
+    }
+
+    /// Lines the bar takes: four for the textarea drawer, one otherwise.
+    static func height(of prompt: TUIPrompt) -> Int {
+        if case .editor(let editor) = prompt, editor.isMultiline { return 1 + BrowserTUIState.drawerTextLines }
+        return 1
     }
 
     /// The field that has the keyboard while a prompt is open.
     static func field(of prompt: TUIPrompt) -> TUIFocusField? {
         switch prompt {
-        case .idle, .hint, .pixelInsert: nil
+        case .idle, .hint, .pixelInsert, .select: nil
         case .command: .command
-        case .editor: .editor
+        // The textarea drawer has no field: its keys reach the scene, where Return adds a line.
+        case .editor(let editor): editor.isMultiline ? nil : .editor
         case .search: .search
         }
     }
@@ -202,6 +213,8 @@ struct PromptBar: View {
                 Text(":").bold()
                 TextField("command", text: text).id(edits).focused(focus, equals: .command)
             }
+        case .editor(let editor) where editor.isMultiline:
+            TextareaDrawer(editor: editor, store: store)
         case .editor(let editor):
             HStack(alignment: .top, spacing: 1) {
                 Text("\(editor.kind.rawValue) @e\(editor.ref) \(TUIText.clipped(editor.label, to: 28)) ▸").bold()
@@ -221,6 +234,8 @@ struct PromptBar: View {
             HintPrompt(store: store)
         case .pixelInsert:
             Text(BrowserTUIState.pixelInsertBanner).bold().foregroundStyle(TUITone.human.color)
+        case .select(let select):
+            Text(TUIFormWidgets.selectHint(select)).bold()
         }
     }
 }

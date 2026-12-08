@@ -126,10 +126,10 @@ import Testing
         let about = columns("About us [e2]")
         #expect(!about.isEmpty)
         #expect(row.contains("▸ Home [e1] | About us [e2] | Contact [e3]"))
-        #expect(about.allSatisfy { buffer[$0, rowIndex].foreground == .cyan })
+        #expect(about.allSatisfy { buffer[$0, rowIndex].foreground == TUITheme.accent })
         #expect(about.allSatisfy { buffer[$0, rowIndex].modifiers.contains(.bold) })
         for other in [columns("Home [e1]"), columns("Contact [e3]")] {
-            #expect(other.allSatisfy { buffer[$0, rowIndex].foreground != .cyan })
+            #expect(other.allSatisfy { buffer[$0, rowIndex].foreground != TUITheme.accent })
             #expect(other.allSatisfy { !buffer[$0, rowIndex].modifiers.contains(.bold) })
         }
     }

@@ -89,7 +89,7 @@ import Testing
     }
 
     @Test func linesWrapToTheReadingMeasure() {
-        #expect(ReaderDocument.measure(for: 120) == 76)
+        #expect(ReaderDocument.measure(for: 120) == 72)
         #expect(ReaderDocument.measure(for: 40) == 36)
         #expect(ReaderDocument.measure(for: 10) == 24)
         let rows = ReaderDocument(snapshot: Self.article()).rows(width: 40)

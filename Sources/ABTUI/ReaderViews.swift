@@ -11,11 +11,15 @@ struct ReaderPane: View {
         let state = store
         let actions = input
         let document = store.reader
+        let focusMode = store.focusMode
+        let chromeExpanded = store.chromeExpanded
+        let prompt = store.prompt
         let placeholder = SemanticTreePane.placeholder(for: store.connection)
         return GeometryReader { proxy in
+            let rows = document.rows(width: proxy.size.width, focusMode: focusMode, chromeExpanded: chromeExpanded)
             ReaderLines(
-                rows: document.rows(width: proxy.size.width), viewport: proxy.size, placeholder: placeholder,
-                store: state, input: actions)
+                rows: TUIFormWidgets.readerLines(rows, prompt: prompt), viewport: proxy.size,
+                placeholder: placeholder, store: state, input: actions)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .border(.single, title: "Page (reader)")
@@ -90,27 +94,38 @@ struct ReaderRowLine: View {
         // A line with several elements highlights only the focused one; a line with one stays whole.
         let isWholeLineFocused = isFocused && refs.count < 2
         let isMatch = !row.blockID.isEmpty && store.searchMatches.contains(row.blockID)
-        let gutter = Text(TUIBadges.gutter(isFocused: isFocused, isMatch: isMatch))
+        let isFold = row.style == .fold
+        let gutter = isFold
+            ? Text(TUITheme.gutter).foregroundStyle(TUITheme.accent)
+            : Text(TUIBadges.gutter(isFocused: isFocused, isMatch: isMatch))
+                .foregroundStyle(isFocused ? TUITheme.accent : Self.color(row.style, isFocused: false))
         let content = ReaderLineRenderer.text(row.text, refs: refs, focused: focused, hints: store.hints)
-        return (gutter.foregroundStyle(isFocused ? .cyan : Self.color(row.style, isFocused: false)) + content)
-            .bold(isWholeLineFocused || row.style == .heading)
+        return (gutter + content)
+            .bold(isWholeLineFocused || row.style == .heading || row.style == .activeOption)
             .dim(row.style == .muted)
             .underline(isMatch)
             .foregroundStyle(Self.color(row.style, isFocused: isWholeLineFocused))
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .onMouseEvent { event, _ in
-                guard let first = refs.first, event.kind == .down, event.button == .left else { return false }
+                guard event.kind == .down, event.button == .left else { return false }
+                if isFold {
+                    actions.toggleChrome()
+                    return true
+                }
+                guard let first = refs.first else { return false }
                 actions.point(atRow: "@e\(first)")
                 return true
             }
     }
 
     static func color(_ style: ReaderRowStyle, isFocused: Bool) -> Color {
-        if isFocused { return .cyan }
+        if isFocused { return TUITheme.accent }
         switch style {
-        case .alert: return .yellow
-        case .heading, .prose, .control, .muted: return .default
+        case .alert: return TUITheme.warning
+        case .activeOption: return TUITheme.accent
+        case .fold: return TUITheme.textSecondary
+        case .heading, .prose, .control, .muted, .option: return .default
         }
     }
 }
