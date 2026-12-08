@@ -132,6 +132,53 @@ import Testing
         #expect(Self.reachesEOF(mapped.readEnd, timeoutMs: 2000))
     }
 
+    @Test func repeatedStdioPipeSpawnsCaptureOutputWithoutLeakingDescriptors() async throws {
+        let before = try Descriptor.makePipe()
+        Descriptor.closeQuietly(before.readEnd)
+        Descriptor.closeQuietly(before.writeEnd)
+
+        for _ in 0..<25 {
+            let stdout = try Descriptor.makePipe()
+            let stderr = try Descriptor.makePipe()
+            let pid: Int32
+            do {
+                pid = try ProcessSpawner.spawn(
+                    SpawnRequest(
+                        executable: "/bin/echo",
+                        arguments: ["hello"],
+                        environment: [:],
+                        descriptorMap: [
+                            DescriptorMapping(parent: stdout.writeEnd, child: 1),
+                            DescriptorMapping(parent: stderr.writeEnd, child: 2)
+                        ],
+                        detachment: .processGroup
+                    )
+                )
+            } catch {
+                Descriptor.closeQuietly(stdout.readEnd)
+                Descriptor.closeQuietly(stdout.writeEnd)
+                Descriptor.closeQuietly(stderr.readEnd)
+                Descriptor.closeQuietly(stderr.writeEnd)
+                throw error
+            }
+            let child = ChildProcess(pid: pid)
+            Descriptor.closeQuietly(stdout.writeEnd)
+            Descriptor.closeQuietly(stderr.writeEnd)
+            let output = Descriptor.readToEnd(stdout.readEnd)
+            let errors = Descriptor.readToEnd(stderr.readEnd)
+            Descriptor.closeQuietly(stdout.readEnd)
+            Descriptor.closeQuietly(stderr.readEnd)
+            #expect(try await child.waitForExit() == .exited(code: 0))
+            #expect(String(bytes: output, encoding: .utf8) == "hello\n")
+            #expect(errors.isEmpty)
+        }
+
+        let after = try Descriptor.makePipe()
+        Descriptor.closeQuietly(after.readEnd)
+        Descriptor.closeQuietly(after.writeEnd)
+        #expect(after.readEnd <= before.readEnd + 4)
+    }
+
     private static func reachesEOF(_ fd: CInt, timeoutMs: Int32) -> Bool {
         var target = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
         var ready: CInt

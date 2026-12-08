@@ -42,4 +42,16 @@ public enum ProcessTable {
         _ = kill(-pid, SIGKILL)
         return true
     }
+
+    /// True when `pid` exists and can be signalled by this user.
+    public static func isAlive(_ pid: Int32) -> Bool {
+        sendSignal(0, to: pid)
+    }
+
+    /// Sends `signal` to `pid` (pass `0` to probe existence without delivering a signal).
+    @discardableResult
+    public static func sendSignal(_ signal: Int32, to pid: Int32) -> Bool {
+        guard pid > 1 else { return false }
+        return kill(pid, signal) == 0
+    }
 }

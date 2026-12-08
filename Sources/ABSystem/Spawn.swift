@@ -69,11 +69,13 @@ public enum ProcessSpawner {
 
     /// Starts a child process and returns its pid.
     ///
-    /// The child gets `/dev/null` as stdin, the mapped descriptors, and nothing else from this process.
+    /// The child gets `/dev/null` as stdin, stdout/stderr (or `outputPath`), any mapped descriptors,
+    /// and nothing else from this process.
     public static func spawn(_ request: SpawnRequest) throws(SystemError) -> Int32 {
         precondition(
-            request.descriptorMap.allSatisfy { $0.child > 2 && $0.child < scratchDescriptorFloor },
-            "child descriptors must be in 3..<\(scratchDescriptorFloor)"
+            request.descriptorMap.allSatisfy { $0.child >= 0 && $0.child < scratchDescriptorFloor }
+                && Set(request.descriptorMap.map(\.child)).count == request.descriptorMap.count,
+            "child descriptors must be unique and in 0..<\(scratchDescriptorFloor)"
         )
 
         // Duplicate every mapped descriptor to a high number first. `dup2(a, b)` with a == b would keep
@@ -122,24 +124,31 @@ public enum ProcessSpawner {
         request: SpawnRequest,
         scratch: [CInt]
     ) throws(SystemError) {
-        try check(
-            posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0),
-            "posix_spawn_file_actions_addopen(stdin)"
-        )
-        try check(
-            posix_spawn_file_actions_addopen(
-                &actions, 1, request.outputPath ?? "/dev/null", O_WRONLY | O_CREAT | O_APPEND, 0o600),
-            "posix_spawn_file_actions_addopen(stdout)"
-        )
-        try check(posix_spawn_file_actions_adddup2(&actions, 1, 2), "posix_spawn_file_actions_adddup2(stderr)")
+        let mappedChildren = Set(request.descriptorMap.map(\.child))
+        if !mappedChildren.contains(0) {
+            try check(
+                posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0),
+                "posix_spawn_file_actions_addopen(stdin)"
+            )
+        }
+        if !mappedChildren.contains(1) {
+            try check(
+                posix_spawn_file_actions_addopen(
+                    &actions, 1, request.outputPath ?? "/dev/null", O_WRONLY | O_CREAT | O_APPEND, 0o600),
+                "posix_spawn_file_actions_addopen(stdout)"
+            )
+        }
         for (mapping, duplicate) in zip(request.descriptorMap, scratch) {
             try check(
                 posix_spawn_file_actions_adddup2(&actions, duplicate, mapping.child),
                 "posix_spawn_file_actions_adddup2"
             )
         }
+        if !mappedChildren.contains(2) {
+            try check(posix_spawn_file_actions_adddup2(&actions, 1, 2), "posix_spawn_file_actions_adddup2(stderr)")
+        }
         #if !canImport(Darwin)
-        try closeUnmappedDescriptors(&actions, request: request)
+        try closeUnmappedDescriptors(&actions, mappedChildren: mappedChildren)
         #endif
     }
 
@@ -148,10 +157,9 @@ public enum ProcessSpawner {
     /// every inherited descriptor >= 3 that was not explicitly mapped into the child is closed.
     private static func closeUnmappedDescriptors(
         _ actions: inout SpawnFileActions,
-        request: SpawnRequest
+        mappedChildren: Set<CInt>
     ) throws(SystemError) {
-        let mappedChildren = Set(request.descriptorMap.map(\.child))
-        let firstClosed = (mappedChildren.max() ?? 2) + 1
+        let firstClosed = (mappedChildren.filter { $0 >= 3 }.max() ?? 2) + 1
         for fd in 3..<firstClosed where !mappedChildren.contains(fd) {
             try forceCloseSlot(&actions, fd: fd)
         }

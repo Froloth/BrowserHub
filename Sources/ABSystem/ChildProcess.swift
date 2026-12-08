@@ -23,6 +23,7 @@ public final class ChildProcess: Sendable {
         var waiters: [Int: CheckedContinuation<ExitStatus, any Error>] = [:]
         /// Waiters cancelled before they registered their continuation.
         var cancelledEarly: Set<Int> = []
+        var callbacks: [@Sendable (ExitStatus) -> Void] = []
     }
 
     public let pid: Int32
@@ -40,14 +41,32 @@ public final class ChildProcess: Sendable {
                 result = waitpid(pid, &raw, 0)
             } while result == -1 && errno == EINTR
             let status: ExitStatus = Self.decode(raw)
-            let waiters = state.withLock { state in
-                state.status = status
-                defer { state.waiters.removeAll() }
-                return Array(state.waiters.values)
+            let (waiters, callbacks) = state.withLock { current in
+                current.status = status
+                defer {
+                    current.waiters.removeAll()
+                    current.callbacks.removeAll()
+                }
+                return (Array(current.waiters.values), current.callbacks)
             }
             for waiter in waiters {
                 waiter.resume(returning: status)
             }
+            for callback in callbacks {
+                callback(status)
+            }
+        }
+    }
+
+    /// Registers a handler invoked once the child has been reaped, or immediately if already exited.
+    public func onExit(_ handler: @escaping @Sendable (ExitStatus) -> Void) {
+        let existing = state.withLock { current -> ExitStatus? in
+            if let status = current.status { return status }
+            current.callbacks.append(handler)
+            return nil
+        }
+        if let existing {
+            handler(existing)
         }
     }
 

@@ -99,5 +99,7 @@ jobs:
         run: '"$FROLOTH_BROWSER_CHROME" --version'
       - name: Test fast layers in parallel
         run: swift test --skip-build --filter "$FAST_TESTS"
-      - name: Test Chrome integration and CLI end-to-end suites
-        run: swift test --skip-build --no-parallel --filter "ABChromiumTests|ABEndToEndTests"
+      - name: Test Chrome integration suites
+        run: swift test --skip-build --no-parallel --filter ABChromiumTests
+      - name: Test CLI end-to-end suites
+        run: swift test --skip-build --no-parallel --filter ABEndToEndTests

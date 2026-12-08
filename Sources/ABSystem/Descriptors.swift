@@ -22,12 +22,51 @@ public enum Descriptor {
                 closeQuietly(fds[1])
                 throw error
             }
+            #if canImport(Darwin)
+            _ = fcntl(fd, F_SETNOSIGPIPE, 1)
+            #endif
         }
         return (fds[0], fds[1])
     }
 
     public static func closeQuietly(_ fd: CInt) {
         _ = close(fd)
+    }
+
+    /// Reads all bytes from `fd` until EOF, retrying across interrupts.
+    public static func readToEnd(_ fd: CInt) -> [UInt8] {
+        var result: [UInt8] = []
+        var chunk = [UInt8](repeating: 0, count: 16_384)
+        while true {
+            let count = chunk.withUnsafeMutableBytes { buffer in
+                read(fd, buffer.baseAddress, buffer.count)
+            }
+            if count > 0 {
+                result.append(contentsOf: chunk[..<count])
+            } else if count == -1, errno == EINTR {
+                continue
+            } else {
+                return result
+            }
+        }
+    }
+
+    /// Writes `bytes` to `fd`, retrying across interrupts and stopping cleanly on closed pipes.
+    public static func writeAllQuietly(_ fd: CInt, _ bytes: [UInt8]) {
+        var offset = 0
+        while offset < bytes.count {
+            let written = bytes.withUnsafeBytes { raw -> Int in
+                guard let base = raw.baseAddress else { return 0 }
+                return write(fd, base.advanced(by: offset), bytes.count - offset)
+            }
+            if written > 0 {
+                offset += written
+            } else if written == -1, errno == EINTR {
+                continue
+            } else {
+                return
+            }
+        }
     }
 }
 
