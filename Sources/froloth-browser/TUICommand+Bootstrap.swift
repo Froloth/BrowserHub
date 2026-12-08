@@ -72,10 +72,12 @@ extension TUISessionController {
             exists = false
         }
         guard launch.url != nil || !exists else {
-            let mode = launch.mode ?? .semantic
+            let textMode = BrowserTUIMode.defaultMode(
+                hasURL: false, sessionExists: true, takeover: launch.takeover, headed: launch.headed)
+            let mode = launch.mode ?? textMode
             store.commit { state in
                 state.mode = mode
-                state.lastTextMode = mode == .pixel ? .semantic : mode
+                state.lastTextMode = mode == .pixel ? textMode : mode
             }
             if launch.takeover || launch.headed { try await takeControl(headed: launch.headed) }
             return
@@ -104,10 +106,12 @@ extension TUISessionController {
             return try await connection.call(.controlTakeover, params: lease, as: ControlTakeoverResult.self)
         }
         tookControl.withLock { $0 = true }
-        let mode = launch.mode ?? .reader
+        let textMode = BrowserTUIMode.defaultMode(
+            hasURL: launch.url != nil, sessionExists: sessionExists, takeover: launch.takeover, headed: launch.headed)
+        let mode = launch.mode ?? textMode
         store.commit { state in
             state.mode = mode
-            state.lastTextMode = mode == .pixel ? .reader : mode
+            state.lastTextMode = mode == .pixel ? textMode : mode
             state.headless = result.headless
             state.lease = TUILease(state: .humanControl, isHeldHere: true)
             if launch.url == nil { state.status = "press o to open a URL · : for commands" }
@@ -150,10 +154,13 @@ extension TUISessionController {
             if store.state.mode == .pixel, let cells = pixelCells.withLock({ $0 }) {
                 await startScreencast(cells: cells)
             }
-        case .setMode(.pixel), .quit:
-            // The pixel pane asks for the stream once it knows its size; quitting is the view's.
+        case .setMode(.pixel), .redraw, .quit:
+            // The pixel pane asks for the stream once it knows its size; quitting and repainting are the
+            // view's.
             break
         default:
+            // Page actions and the tab actions `newTab` and `closeTab` go through `control.humanInput`:
+            // the daemon holds `tab.new` and `tab.close` back while a person has the lease.
             await act(intent)
         }
     }

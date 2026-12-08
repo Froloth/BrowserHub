@@ -173,6 +173,10 @@ public enum HumanAction: String, Sendable, Codable, CaseIterable {
     case mouseMove
     /// Pressing the left button at one viewport point and releasing it at another.
     case mouseDrag
+    /// Opening a tab, on `url` or on a blank page, and making it active.
+    case tabNew
+    /// Closing `tab`, or the active tab when there is none. The last tab of a session is never closed.
+    case tabClose
 }
 
 /// Params of `control.humanInput`: one semantic action of the person who holds the lease.
@@ -231,7 +235,7 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
             return "human selected option in \(place) [redacted]"
         case .insertText:
             return "human typed \(text?.expose().count ?? 0) chars into the page [redacted]"
-        case .navigate, .back, .forward, .reload, .tabSwitch:
+        case .navigate, .back, .forward, .reload, .tabSwitch, .tabNew, .tabClose:
             return navigationSummary
         case .mouseClick, .mouseScroll, .mouseMove, .mouseDrag:
             return pointerSummary
@@ -246,6 +250,8 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
         case .forward: "human went forward"
         case .reload: "human reloaded the page"
         case .tabSwitch: "human switched to \(tab?.rawValue ?? "a tab")"
+        case .tabNew: "human opened a tab"
+        case .tabClose: "human closed \(tab?.rawValue ?? "the active tab")"
         default: "human acted on \(Self.label(of: target))"
         }
     }

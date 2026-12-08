@@ -19,6 +19,10 @@ public enum BrowserTUIIntent: Sendable, Equatable {
     case forward
     case reload
     case switchTab(TabID)
+    /// Open a tab, on `url` or on a blank page, and make it active.
+    case newTab(url: PageURL?)
+    /// Close a tab, or the active one when nil. The daemon refuses to close the last tab of a session.
+    case closeTab(TabID?)
     case setMode(BrowserTUIMode)
     /// The cells the pixel pane has for the picture, so frames are asked for at a fitting size.
     case pixelViewport(cols: Int, rows: Int)
@@ -34,15 +38,17 @@ public enum BrowserTUIIntent: Sendable, Equatable {
     case insertText(Redacted<String>)
     /// Draw pixel frames with another image protocol; the stream restarts at a fitting size.
     case setGraphics(TerminalGraphicsProtocol)
+    /// Clear the terminal and paint every cell again. Handled by the root view through `redrawTerminal`.
+    case redraw
     /// Leave the TUI. Handled by the root view through `exitTerminal`.
     case quit
 
     /// True for what only the holder of the control lease may do.
     public var needsLease: Bool {
         switch self {
-        case .refresh, .takeover, .setMode, .pixelViewport, .setGraphics, .quit: false
-        case .handback, .click, .fill, .type, .press, .navigate, .back, .forward, .reload, .switchTab,
-            .pointerClick, .pointerScroll, .pointerButtonClick, .pointerDrag, .insertText:
+        case .refresh, .takeover, .setMode, .pixelViewport, .setGraphics, .redraw, .quit: false
+        case .handback, .click, .fill, .type, .press, .navigate, .back, .forward, .reload, .switchTab, .newTab,
+            .closeTab, .pointerClick, .pointerScroll, .pointerButtonClick, .pointerDrag, .insertText:
             true
         }
     }

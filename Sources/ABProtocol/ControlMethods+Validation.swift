@@ -52,7 +52,7 @@ extension HumanInputParams {
         case .fill, .type: ["target", "text"]
         case .press: ["key"]
         case .navigate: ["url"]
-        case .back, .forward, .reload: []
+        case .back, .forward, .reload, .tabNew, .tabClose: []
         case .tabSwitch: ["tab"]
         case .select: ["target", "values"]
         case .insertText: ["text"]
@@ -68,10 +68,12 @@ extension HumanInputParams {
         }
     }
 
-    /// `press` may name a target to focus first, and `mouseClick` a button and a click count.
+    /// `press` may name a target to focus first, `mouseClick` a button and a click count, and `tabNew`
+    /// the URL the tab opens on.
     private var optionalFields: Set<String> {
         switch action {
         case .press: ["target"]
+        case .tabNew: ["url"]
         case .mouseClick: ["button", "clickCount"]
         default: []
         }

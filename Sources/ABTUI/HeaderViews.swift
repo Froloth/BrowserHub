@@ -134,8 +134,16 @@ struct BannerBar: View {
 /// The last line: key hints and status, the `:` command line, the input of one element, find in page,
 /// link hints, or the pixel insert banner.
 struct PromptBar: View {
-    static let hints = "⏎ act · t take · h back · v reader · p pixel · / find · f hint · : cmd · q quit"
-    static let pixelHints = "i insert · click/drag/wheel → page · p text · t take · h back · : cmd · q quit"
+    /// From this width on the prompt line has room for the long hints.
+    static let wideHintsWidth = 100
+    static let compactHints = "⏎ act · t take · v/p view · l logs · / find · f hint · : cmd · ? help · q quit"
+    static let wideHints =
+        "⏎ act · t take · h back · v reader · p pixel · l logs · / find · f hint · : cmd · ? help · q quit"
+    /// `l` does nothing in the pixel view, which has no logs, so its hints leave it out.
+    static let compactPixelHints =
+        "i insert · click/drag/wheel → page · p text · t take · : cmd · ? help · q quit"
+    static let widePixelHints =
+        "i insert · click/drag/wheel → page · p text · t take · h back · : cmd · ? help · q quit"
 
     let store: ObservableStore<BrowserTUIState>
     let input: TUIInput
@@ -162,6 +170,13 @@ struct PromptBar: View {
     static func editorHint(_ editor: TUIEditor) -> String {
         if editor.isSecure { return "⏎ send · esc cancel" }
         return editor.submitsOnReturn ? "⏎ submit · esc cancel" : "⏎ fill · ^⏎ submit · esc"
+    }
+
+    /// The key hints of the prompt line at rest, as many as fit in `width` columns.
+    static func hints(for mode: BrowserTUIMode, width: Int) -> String {
+        let isWide = width >= wideHintsWidth
+        if mode == .pixel { return isWide ? widePixelHints : compactPixelHints }
+        return isWide ? wideHints : compactHints
     }
 
     /// The field that has the keyboard while a prompt is open.
@@ -225,8 +240,11 @@ struct IdlePrompt: View {
 
     var body: some View {
         let status = store.status
+        let mode = store.mode
         if status.isEmpty {
-            Text(store.mode == .pixel ? PromptBar.pixelHints : PromptBar.hints).dim()
+            GeometryReader { proxy in
+                Text(PromptBar.hints(for: mode, width: proxy.size.width)).dim()
+            }
         } else {
             Text(status)
         }

@@ -121,6 +121,22 @@ extension BrowserTUIIntent {
         case .reload:
             params.action = .reload
         default:
+            return tabInput(params)
+        }
+        return params
+    }
+
+    /// `tabNew` and `tabClose`: what the tab bar of a person asks for.
+    private func tabInput(_ base: HumanInputParams) -> HumanInputParams? {
+        var params = base
+        switch self {
+        case .newTab(let url):
+            params.action = .tabNew
+            params.url = url
+        case .closeTab(let tab):
+            params.action = .tabClose
+            params.tab = tab
+        default:
             return nil
         }
         return params

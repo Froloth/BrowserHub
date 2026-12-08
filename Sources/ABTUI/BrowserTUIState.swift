@@ -7,6 +7,12 @@ public enum BrowserTUIMode: String, Sendable, Equatable, CaseIterable {
     case semantic
     case reader
     case pixel
+
+    /// The view `tui` starts in without `--mode`. Watching a running session shows its tree; a person who
+    /// takes control, starts a browser of their own or opens a URL reads the page.
+    public static func defaultMode(hasURL: Bool, sessionExists: Bool, takeover: Bool, headed: Bool) -> Self {
+        hasURL || !sessionExists || takeover || headed ? .reader : .semantic
+    }
 }
 
 /// Whether the TUI has the daemon and the session.
@@ -158,6 +164,15 @@ public struct BrowserTUIState: Sendable, Equatable {
     public var showsLogs = true
     /// How pixel frames are drawn: the Kitty graphics protocol, or truecolor half blocks.
     public var graphics = TerminalGraphicsProtocol.kitty
+    /// What the terminal looked able to draw at launch. `:graphics kitty` asks for `--force` when this is
+    /// `.halfBlock`, since Kitty images then may draw nothing at all.
+    public var detectedGraphics = TerminalGraphicsProtocol.kitty
+    /// True while the overlay that lists every key and command covers the panes.
+    public var isShowingHelp = false
+    /// The help line shown at the top of the overlay.
+    public var helpScrollTop = 0
+    /// The lines the help overlay shows at once, as the overlay last reported.
+    public var helpViewportHeight = 20
     public var rows: [TreeRow] = []
     /// The page as readable blocks, for the reader view.
     public var reader = ReaderDocument()

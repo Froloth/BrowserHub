@@ -30,6 +30,10 @@ extension ObservableStore where State == BrowserTUIState {
         write(\.lastTextMode, before, after)
         write(\.showsLogs, before, after)
         write(\.graphics, before, after)
+        write(\.detectedGraphics, before, after)
+        write(\.isShowingHelp, before, after)
+        write(\.helpScrollTop, before, after)
+        write(\.helpViewportHeight, before, after)
         write(\.rows, before, after)
         write(\.reader, before, after)
         write(\.focusedRowID, before, after)
@@ -75,6 +79,7 @@ struct TUIInput: Sendable {
     let store: ObservableStore<BrowserTUIState>
     let driver: BrowserTUIDriver
     let exit: ExitTerminalAction
+    var redraw = RedrawTerminalAction()
 
     func key(_ press: TerminalUI.KeyPress) -> TerminalUI.KeyPress.Result {
         let outcome = store.commit { $0.handle(press) }
@@ -110,10 +115,10 @@ struct TUIInput: Sendable {
 
     private func send(_ intents: [BrowserTUIIntent]) {
         for intent in intents {
-            if intent == .quit {
-                exit()
-            } else {
-                driver.dispatch(intent)
+            switch intent {
+            case .quit: exit()
+            case .redraw: redraw()
+            default: driver.dispatch(intent)
             }
         }
     }
@@ -129,6 +134,7 @@ public struct BrowserTUIView: View {
     let store: ObservableStore<BrowserTUIState>
     let driver: BrowserTUIDriver
     @Environment(\.exitTerminal) private var exitTerminal
+    @Environment(\.redrawTerminal) private var redrawTerminal
     @FocusState private var focus: TUIFocusField?
 
     public init(store: ObservableStore<BrowserTUIState>, driver: BrowserTUIDriver = .inert) {
@@ -137,13 +143,17 @@ public struct BrowserTUIView: View {
     }
 
     public var body: some View {
-        let input = TUIInput(store: store, driver: driver, exit: exitTerminal)
+        let input = TUIInput(store: store, driver: driver, exit: exitTerminal, redraw: redrawTerminal)
         let watch = driver.watch
         return VStack(alignment: .leading, spacing: 0) {
             HeaderBar(store: store, input: input)
             URLBar(store: store, input: input)
             BannerBar(store: store)
-            MainPanes(store: store, input: input)
+            if store.isShowingHelp {
+                HelpOverlayView(store: store)
+            } else {
+                MainPanes(store: store, input: input)
+            }
             PromptBar(store: store, input: input, focus: $focus)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -153,14 +163,16 @@ public struct BrowserTUIView: View {
 }
 
 /// The page pane and, in the text views, the logs beside it.
-struct MainPanes: View {
-    /// Narrower than this, the page takes the whole width.
-    static let minimumWidthForLogs = 64
+public struct MainPanes: View {
+    /// Narrower than this, the page takes the whole width, even when the logs are asked for.
+    public static let minimumWidthForLogs = 64
+    /// From this width on the logs are shown at launch. Narrower, they start hidden and `l` shows them.
+    public static let defaultAutoShowLogsWidth = 100
 
     let store: ObservableStore<BrowserTUIState>
     let input: TUIInput
 
-    var body: some View {
+    public var body: some View {
         let state = store
         let actions = input
         let mode = store.mode
@@ -179,6 +191,11 @@ struct MainPanes: View {
                 }
             }
         }
+    }
+
+    /// Whether the logs start shown in a terminal `width` columns wide. `--hide-logs` always hides them.
+    public static func defaultShowsLogs(forWidth width: Int, hideLogsFlag: Bool) -> Bool {
+        !hideLogsFlag && width >= defaultAutoShowLogsWidth
     }
 
     /// Two fifths of the width, between 24 and 44 columns.

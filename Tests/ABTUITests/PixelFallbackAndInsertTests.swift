@@ -132,8 +132,8 @@ enum PNGFixture {
         state.promptText = "graphics half"
         #expect(state.submitPrompt() == [.setGraphics(.halfBlock)])
         #expect(state.graphics == .halfBlock && state.pixel?.rgba != nil)
-        #expect(TUICommandLine.parse("graphics half-block", rows: []) == .graphics(.halfBlock))
-        #expect(TUICommandLine.parse("graphics sixel", rows: []) == .failure("usage: graphics kitty|half-block"))
+        #expect(TUICommandLine.parse("graphics half-block", rows: []) == .graphics(.halfBlock, force: false))
+        #expect(TUICommandLine.parse("graphics sixel", rows: []) == .failure(TUICommandLine.graphicsUsage))
         #expect(state.setGraphics(.kitty) == [.setGraphics(.kitty)])
         #expect(state.pixel?.rgba == nil)
         #expect(state.setGraphics(.kitty).isEmpty)

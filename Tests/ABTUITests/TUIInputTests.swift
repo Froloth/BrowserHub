@@ -121,8 +121,10 @@ import Testing
         #expect(parse("click @e4") == .intent(.click(ref: 4)))
         #expect(parse("fill @e1 ada lovelace") == .intent(.fill(ref: 1, text: Redacted("ada lovelace"))))
         #expect(parse("type @e1 x") == .intent(.type(ref: 1, text: Redacted("x"))))
-        #expect(parse("fill @e1") == .edit(TUIEditor(ref: 1, label: "textbox \"Email\"", kind: .fill, isSecure: false)))
-        let masked = TUIEditor(ref: 2, label: "textbox \"Password\"", kind: .type, isSecure: true)
+        // The command line names the role of the element, as Return on its row does.
+        let email = TUIEditor(ref: 1, label: "textbox \"Email\"", kind: .fill, isSecure: false, role: "textbox")
+        #expect(parse("fill @e1") == .edit(email))
+        let masked = TUIEditor(ref: 2, label: "textbox \"Password\"", kind: .type, isSecure: true, role: "textbox")
         #expect(parse("type @e2") == .edit(masked))
         #expect(parse("fill @e9") == .edit(TUIEditor(ref: 9, label: "element", kind: .fill, isSecure: false)))
         #expect(parse("press Enter") == .intent(.press(key: "Enter", ref: nil)))

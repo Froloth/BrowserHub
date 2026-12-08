@@ -12,16 +12,19 @@ public enum TUICommandOutcome: Sendable, Equatable {
     case toggleLogs
     /// Find text in the page, as `/` does.
     case find(String)
-    /// Draw the pixel view with another image protocol.
-    case graphics(TerminalGraphicsProtocol)
+    /// Draw the pixel view with another image protocol. `force` draws Kitty images even when the
+    /// terminal does not look able to show them.
+    case graphics(TerminalGraphicsProtocol, force: Bool)
+    /// Show the overlay that lists every key and command.
+    case help
 }
 
 /// Parses the `:` command line. Pure: it reads the state and changes nothing.
 public enum TUICommandLine {
-    public static let help =
-        "q · takeover · handback · open <url> · back · forward · reload · click @eN · fill @eN · "
-        + "type @eN · press <key> [@eN] · tab tN · semantic · reader · pixel · logs · find <text> · "
-        + "graphics kitty|half-block · refresh"
+    /// The status of an empty command line: short enough for the prompt line of an 80-column terminal.
+    public static let emptyCommandHint = "type a command or :help (? for keys)"
+    public static let tabUsage = "usage: tab tN | tab new [url] | tab close [tN]"
+    public static let graphicsUsage = "usage: graphics kitty [--force] | half-block"
 
     private static let simple: [String: BrowserTUIIntent] = [
         "q": .quit, "quit": .quit, "exit": .quit,
@@ -37,7 +40,7 @@ public enum TUICommandLine {
 
     public static func parse(_ line: String, rows: [TreeRow]) -> TUICommandOutcome {
         let words = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-        guard let verb = words.first?.lowercased() else { return .failure("type a command: \(help)") }
+        guard let verb = words.first?.lowercased() else { return .failure(emptyCommandHint) }
         let arguments = Array(words.dropFirst())
         if let intent = simple[verb] {
             return arguments.isEmpty ? .intent(intent) : .failure("\(verb) takes no argument")
@@ -53,7 +56,7 @@ public enum TUICommandLine {
         }
     }
 
-    /// The commands that change only the scene: the logs, find in page, and the image protocol.
+    /// The commands that change only the scene: the logs, find in page, the image protocol and help.
     private static func scene(_ verb: String, _ arguments: [String]) -> TUICommandOutcome {
         switch verb {
         case "logs":
@@ -62,13 +65,23 @@ public enum TUICommandLine {
             let query = arguments.joined(separator: " ")
             return query.isEmpty ? .failure("usage: find <text>") : .find(query)
         case "graphics":
-            guard arguments.count == 1, let name = graphicsNames[arguments[0].lowercased()] else {
-                return .failure("usage: graphics kitty|half-block")
-            }
-            return .graphics(name)
+            return graphics(arguments)
+        case "help":
+            return arguments.isEmpty ? .help : .failure("help takes no argument")
         default:
-            return .failure("unknown command \(TUIText.clipped(verb, to: 24)): \(help)")
+            return .failure("unknown command \(TUIText.clipped(verb, to: 24)) · :help lists commands")
         }
+    }
+
+    /// `graphics kitty`, `graphics kitty --force` or `graphics half-block`.
+    private static func graphics(_ arguments: [String]) -> TUICommandOutcome {
+        guard let name = arguments.first.flatMap({ graphicsNames[$0.lowercased()] }) else {
+            return .failure(graphicsUsage)
+        }
+        let flags = arguments.dropFirst().map { $0.lowercased() }
+        if flags.isEmpty { return .graphics(name, force: false) }
+        guard name == .kitty, flags == ["--force"] else { return .failure(graphicsUsage) }
+        return .graphics(.kitty, force: true)
     }
 
     /// A URL typed by a person: `http`, `https` or `about:blank`, and a bare host as `https`.
@@ -101,7 +114,7 @@ public enum TUICommandLine {
         let text = arguments.dropFirst().joined(separator: " ")
         if text.isEmpty {
             let label = row.map { "\($0.role) \"\($0.name)\"" } ?? "element"
-            return .edit(TUIEditor(ref: number, label: label, kind: kind, isSecure: isSecure))
+            return .edit(TUIEditor(ref: number, label: label, kind: kind, isSecure: isSecure, role: row?.role ?? ""))
         }
         guard !isSecure else {
             return .failure("@e\(number) is protected: run `\(kind.rawValue) @e\(number)` and use the masked input")
@@ -121,11 +134,31 @@ public enum TUICommandLine {
         return .intent(.press(key: key, ref: number))
     }
 
+    /// `tab tN` switches, `tab new [url]` opens and `tab close [tN]` closes a tab.
     private static func tab(_ arguments: [String]) -> TUICommandOutcome {
-        guard arguments.count == 1, let text = arguments.first, let tab = try? TabID(parsing: text) else {
-            return .failure("usage: tab tN")
+        guard let first = arguments.first, arguments.count <= 2 else { return .failure(tabUsage) }
+        let operand = arguments.dropFirst().first
+        switch first.lowercased() {
+        case "new":
+            return newTab(operand)
+        case "close":
+            return closeTab(operand)
+        default:
+            guard operand == nil, let tab = try? TabID(parsing: first) else { return .failure(tabUsage) }
+            return .intent(.switchTab(tab))
         }
-        return .intent(.switchTab(tab))
+    }
+
+    private static func newTab(_ text: String?) -> TUICommandOutcome {
+        guard let text else { return .intent(.newTab(url: nil)) }
+        guard let url = pageURL(text) else { return .failure("not an http or https URL") }
+        return .intent(.newTab(url: url))
+    }
+
+    private static func closeTab(_ text: String?) -> TUICommandOutcome {
+        guard let text else { return .intent(.closeTab(nil)) }
+        guard let tab = try? TabID(parsing: text) else { return .failure(tabUsage) }
+        return .intent(.closeTab(tab))
     }
 
     private static func elementNumber(_ text: String?) -> Int? {

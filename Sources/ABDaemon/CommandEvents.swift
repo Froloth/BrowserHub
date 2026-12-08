@@ -85,7 +85,8 @@ enum CommandEvents {
 
     /// `control.humanInput`: the redacted summary of what a person did.
     static func humanInput(_ params: HumanInputParams) -> SessionEvent {
-        let tab = params.action == .tabSwitch ? nil : params.tab
+        // A tab that was switched to or closed is what the action names, not the tab it ran in.
+        let tab = [.tabSwitch, .tabNew, .tabClose].contains(params.action) ? nil : params.tab
         var event = SessionEvent(.humanInput, session: params.session, tab: tab)
         event.text = params.redactedSummary
         return event

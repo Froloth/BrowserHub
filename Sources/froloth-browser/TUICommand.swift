@@ -16,11 +16,13 @@ struct TUICommand: AsyncParsableCommand {
         abstract: "Browse in the terminal, or watch and take over a browser session.",
         discussion: """
             With a URL, or when the session does not exist yet, starts the daemon and the session, opens \
-            the page in the reader view and takes control. Without one, watches the running session until \
-            t takes control. Shows the page as a tree of @eN refs (v toggles the reader view) or as pixels \
-            (p), with the action, console and network logs (l hides them). Return acts on the focused \
-            element, / finds text (n, N), f shows link hints, i sends keys straight to the page in the \
-            pixel view, h hands control back, : opens a command line, and q quits. Text typed into a \
+            the page in the reader view and takes control. Without one, watches the running session in the \
+            semantic view until t takes control; --takeover or --headed takes it at once and opens the \
+            reader view. Shows the page as a tree of @eN refs (v toggles the reader view) or as pixels \
+            (p), with the action, console and network logs (l toggles them; below 100 columns they start \
+            hidden). Return acts on the focused element, / finds text (n, N), f shows link hints, i sends \
+            keys straight to the page in the pixel view, h hands control back, : opens a command line, \
+            ? lists every key and command, Ctrl+L redraws the screen, and q quits. Text typed into a \
             password field or in pixel insert mode is never written to the terminal, a log or an event.
             """
     )
@@ -72,6 +74,7 @@ struct TUICommand: AsyncParsableCommand {
         var state = BrowserTUIState(session: session)
         state.utcOffsetSeconds = TimeZone.current.secondsFromGMT()
         state.graphics = launch.graphics
+        state.detectedGraphics = TerminalCapabilities.detectGraphics(environment: context.environment)
         state.showsLogs = launch.showsLogs
         let controller = TUISessionController(store: ObservableStore(state), context: context, owner: person)
         // Attach to the session, or start it, before the screen is taken: a failure prints plainly.
@@ -85,6 +88,10 @@ struct TUICommand: AsyncParsableCommand {
             await controller.leave()
             throw ABError(.invalidArguments, "cannot use the terminal: \(error)")
         }
+        // The logs start hidden in a terminal too narrow to read them beside the page; `l` shows them.
+        let width = (try? terminal.size()).flatMap { $0.area > 0 ? $0.width : nil } ?? TerminalHost.fallbackSize.width
+        let showsLogs = MainPanes.defaultShowsLogs(forWidth: width, hideLogsFlag: !launch.showsLogs)
+        controller.store.commit { $0.showsLogs = showsLogs }
         let view = BrowserTUIView(store: controller.store, driver: controller.driver)
         do {
             try await TerminalHost.run(rootView: view, driver: terminal)

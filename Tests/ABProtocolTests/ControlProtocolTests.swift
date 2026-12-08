@@ -254,12 +254,14 @@ import Testing
             #expect(!summary.contains("417") && !summary.contains("233") && !summary.contains("960"))
         }
         // The first eleven actions keep their order and wire names; the newer ones follow them.
-        #expect(HumanAction.allCases.count == 15)
+        #expect(HumanAction.allCases.count == 17)
         #expect(HumanAction.allCases.prefix(11).map(\.rawValue) == [
             "click", "fill", "type", "press", "navigate", "back", "forward", "reload", "tabSwitch", "mouseClick",
             "mouseScroll"
         ])
-        #expect(HumanAction.allCases.suffix(4).map(\.rawValue) == ["select", "insertText", "mouseMove", "mouseDrag"])
+        #expect(HumanAction.allCases.suffix(6).map(\.rawValue) == [
+            "select", "insertText", "mouseMove", "mouseDrag", "tabNew", "tabClose"
+        ])
     }
 
     @Test func screencastParamsMatchTheCatalogAndCheckTheirRanges() throws {

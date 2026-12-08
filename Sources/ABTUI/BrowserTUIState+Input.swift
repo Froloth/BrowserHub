@@ -21,6 +21,8 @@ private enum KeyCommand: Sendable {
     /// Move focus this many rows, or scroll the pixel view by as many lines.
     case step(Int)
     case local(TUILocalCommand)
+    /// Show the overlay that lists every key and command.
+    case help
 }
 
 /// What a key changes in the scene itself: the view, the logs, search, hints and pixel insert.
@@ -49,7 +51,8 @@ extension BrowserTUIState {
         "R": .intent(.reload), "[": .intent(.back), "]": .intent(.forward),
         "j": .step(1), "k": .step(-1), "g": .step(-farStep), "G": .step(farStep),
         "v": .local(.toggleReader), "p": .local(.togglePixel), "l": .local(.toggleLogs), "/": .local(.search),
-        "n": .local(.nextMatch), "N": .local(.previousMatch), "f": .local(.hints), "i": .local(.pixelInsert)
+        "n": .local(.nextMatch), "N": .local(.previousMatch), "f": .local(.hints), "i": .local(.pixelInsert),
+        "?": .help
     ]
 
     private static let keySteps: [KeyEquivalent: Int] = [
@@ -57,9 +60,12 @@ extension BrowserTUIState {
     ]
 
     /// A key that reached the scene: every key while the prompt is closed, and the keys a focused field
-    /// did not take while it is open.
+    /// did not take while it is open. `Ctrl+L` repaints the terminal unless every key goes to the page,
+    /// and the help overlay takes every other key while it is shown.
     public mutating func handle(_ press: TerminalUI.KeyPress) -> TUIKeyOutcome {
-        switch prompt {
+        if prompt != .pixelInsert, Self.isRedrawKey(press) { return .handled([.redraw]) }
+        if isShowingHelp { return handleHelpKey(press) }
+        return switch prompt {
         case .idle: handleIdleKey(press)
         case .pixelInsert: handlePixelInsertKey(press)
         case .hint: handleHintKey(press)
@@ -128,6 +134,9 @@ extension BrowserTUIState {
             return .handled(step(count))
         case .local(let command):
             return run(command)
+        case .help:
+            openHelp()
+            return .handled()
         case nil:
             return .ignored
         }
@@ -260,8 +269,11 @@ extension BrowserTUIState {
             return run(.toggleLogs).intents
         case .find(let query):
             return search(query)
-        case .graphics(let protocolName):
-            return setGraphics(protocolName)
+        case let .graphics(protocolName, force):
+            return requestGraphics(protocolName, force: force)
+        case .help:
+            openHelp()
+            return []
         }
     }
 }

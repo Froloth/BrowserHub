@@ -33,7 +33,7 @@ extension Router {
             summary: summary)
     }
 
-    private static let slowHumanActions: Set<HumanAction> = [.navigate, .back, .forward, .reload]
+    private static let slowHumanActions: Set<HumanAction> = [.navigate, .back, .forward, .reload, .tabNew]
 
     private func requireLease(_ params: HumanInputParams) async throws(ABError) {
         try await sessions.requireSession(params.session)
@@ -76,6 +76,13 @@ extension Router {
             generation = 0
             navigated = false
         }
+
+        init(tab id: TabID) {
+            tab = id.rawValue
+            url = ""
+            generation = 0
+            navigated = false
+        }
     }
 
     private static func perform(
@@ -98,7 +105,28 @@ extension Router {
             let outcome = try await navigate(params, policy: policy, timeout: timeout, on: page)
             try await enforce(policy, after: outcome.url, on: page)
             return HumanOutcome(outcome)
-        case .tabSwitch:
+        case .tabSwitch, .tabNew, .tabClose:
+            return try await tabAction(params, policy: policy, timeout: timeout, on: tabs)
+        }
+    }
+
+    /// Switches, opens or closes a tab. A new tab is held to the policy where it lands, as a navigation is.
+    private static func tabAction(
+        _ params: HumanInputParams, policy: PolicyEngine, timeout: Duration, on tabs: BrowserTabs
+    ) async throws(ABError) -> HumanOutcome {
+        switch params.action {
+        case .tabNew:
+            let opened = try await tabs.newTab(url: params.url, timeout: timeout)
+            try await enforce(policy, after: opened.tab.url, on: try await tabs.page(for: opened.tab.id))
+            var outcome = HumanOutcome(opened.tab)
+            outcome.generation = opened.generation
+            outcome.navigated = opened.navigated
+            return outcome
+        case .tabClose:
+            let closed = try await tabs.closeTab(params.tab)
+            let active = try await tabs.list().first { $0.id == closed.activeTab }
+            return active.map(HumanOutcome.init) ?? HumanOutcome(tab: closed.activeTab)
+        default:
             guard let tab = params.tab else { throw ABError(.invalidArguments, "tabSwitch requires tab") }
             return HumanOutcome(try await tabs.switchTab(tab))
         }

@@ -176,6 +176,8 @@ struct StandaloneTUIEndToEndTests {
         #expect(opened.contains("HUMAN CONTROL: you drive this session"))
         #expect(opened.contains("┌─ Page (reader) "))
         #expect(opened.contains("Forgot your password? Reset it [e"))
+        // 120 columns are at least 100, so the logs start shown beside the page.
+        #expect(opened.contains("┌─ Action log "))
         try tui.type("/")
         try await tui.waitFor("find in page")
         try tui.type("reset\r")
@@ -183,8 +185,8 @@ struct StandaloneTUIEndToEndTests {
         try tui.type("f")
         let hinted = try await tui.waitFor("follow hint ▸")
         let line = try #require(hinted.split(separator: "\n").first { $0.contains("Forgot your password? Reset it") })
-        let badge = try #require(line.firstRange(of: /\[([asdfghjkl]+)\] Forgot/)?.lowerBound)
-        let code = line[line.index(after: badge)...].prefix { $0 != "]" }
+        // The code stands in place of the `[eN]` of the link it follows.
+        let code = try #require(line.firstMatch(of: /Reset it \[([asdfghjkl]+)\]/)?.output.1)
         try tui.type(String(code))
         let followed = try await tui.waitFor("# Reset password")
         #expect(followed.contains("/reset"))
@@ -239,6 +241,60 @@ struct StandaloneTUIEndToEndTests {
         for surface in [written, events, signedIn] {
             #expect(!surface.contains("correct-horse") && !surface.contains("battery-staple"))
         }
+    }
+
+    @Test(.enabled(if: CLI.isBrowserAvailable, "no Chromium-family browser is installed"))
+    func attachingWithTakeoverReadsThePageAndOpensAndClosesTabs() async throws {
+        let server = try await FixtureServer.start(group: Self.group)
+        defer { Task { await server.stop() } }
+        let cli = CLI(browser: .real)
+        defer { cli.cleanUp() }
+        #expect(try cli.run("open", server.url("/login")).status == 0)
+        // Attaching to a running session with --takeover and no --mode reads the page.
+        let tui = try TUITerminal(cli: cli, arguments: ["--takeover"])
+        defer { if tui.process.isRunning { tui.process.terminate() } }
+        let attached = try await tui.waitFor("Reset it [e")
+        #expect(attached.contains("[Reader]") && attached.contains("HUMAN CONTROL: you drive this session"))
+        #expect(attached.contains("┌─ Action log "))
+
+        try tui.type(":tab new\r")
+        try await tui.waitFor("human opened a tab")
+        try await tui.waitFor("[t2 ")
+        try tui.type(":tab close\r")
+        try await tui.waitFor("human closed the active tab")
+        // The last tab stays: the daemon refuses, the status says why, and the TUI keeps running.
+        try tui.type(":tab close\r")
+        let refused = try await tui.waitFor("cannot close the last tab")
+        #expect(refused.split(separator: "\n").first.map { !$0.contains("[t2 ") } == true)
+        #expect(tui.process.isRunning)
+
+        // Ctrl+L clears and paints the screen again; ? shows the help, and q closes it without quitting.
+        let clears = Self.clears(in: tui.output)
+        try tui.type("\u{0C}?")
+        try await tui.waitFor("┌─ Help · j/k scroll · ? or Esc closes")
+        #expect(Self.clears(in: tui.output) > clears)
+        try tui.type("q")
+        try await tui.waitFor("┌─ Page (reader) ")
+        #expect(tui.process.isRunning)
+        try tui.type("q")
+        try await tui.waitFor(nil)
+        #expect(tui.process.terminationStatus == 0)
+
+        // An explicit --mode wins over the default of --takeover.
+        let tree = try TUITerminal(cli: cli, arguments: ["--takeover", "--mode", "semantic"])
+        defer { if tree.process.isRunning { tree.process.terminate() } }
+        let shown = try await tree.waitFor("┌─ Page (semantic) ")
+        #expect(shown.contains("[Semantic]"))
+        try tree.type("q")
+        try await tree.waitFor(nil)
+        #expect(tree.process.terminationStatus == 0)
+    }
+
+    /// How many times the terminal was told to clear the whole screen.
+    private static func clears(in output: [UInt8]) -> Int {
+        let clear: [UInt8] = Array("\u{1B}[2J".utf8)
+        guard output.count >= clear.count else { return 0 }
+        return (0...(output.count - clear.count)).count { output[$0..<($0 + clear.count)].elementsEqual(clear) }
     }
 
     /// The middles of the email and password fields, in CSS pixels of the viewport.
