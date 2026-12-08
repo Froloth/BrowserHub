@@ -1,3 +1,4 @@
+public import ABCore
 public import TerminalUI
 
 /// How the reader draws the images of a page: in a fixed slot with the best protocol the terminal has,
@@ -65,32 +66,8 @@ public struct ReaderImageSlotRef: Sendable, Equatable {
     }
 }
 
-/// Where an `<img>` of the page is in the viewport, in CSS pixels, as `page.eval` reports it.
-public struct DOMImageRect: Sendable, Equatable, Codable {
-    /// The number of the image among the visible-sized `<img>` elements of the page, in document order.
-    public var index: Int
-    public var alt: String
-    public var x: Double
-    public var y: Double
-    public var width: Double
-    public var height: Double
-    public var viewportWidth: Double
-    public var viewportHeight: Double
-
-    public init(
-        index: Int, alt: String, x: Double, y: Double, width: Double, height: Double, viewportWidth: Double,
-        viewportHeight: Double
-    ) {
-        self.index = index
-        self.alt = alt
-        self.x = x
-        self.y = y
-        self.width = width
-        self.height = height
-        self.viewportWidth = viewportWidth
-        self.viewportHeight = viewportHeight
-    }
-}
+/// Where an `<img>` of the page is in the viewport, in CSS pixels, as an inline `page.screenshot` reports it.
+public typealias DOMImageRect = PageImageRect
 
 /// Cuts the pictures of reader images out of a viewport screenshot. Pure arithmetic on pixels.
 public enum ReaderImageCropper {

@@ -286,14 +286,21 @@ public struct PageScreenshotResult: Sendable, Equatable, Codable {
     public var path: String?
     public var bytes: Int
     public var base64: String?
+    /// Where the `<img>` elements of the page were when an inline screenshot was taken, so a client can
+    /// crop them from it. Absent for a screenshot written to a file, and when the page could not say.
+    public var images: [PageImageRect]?
 
-    public init(tab: String, url: String, generation: Int, path: String? = nil, bytes: Int, base64: String? = nil) {
+    public init(
+        tab: String, url: String, generation: Int, path: String? = nil, bytes: Int, base64: String? = nil,
+        images: [PageImageRect]? = nil
+    ) {
         self.tab = tab
         self.url = url
         self.generation = generation
         self.path = path
         self.bytes = bytes
         self.base64 = base64
+        self.images = images
     }
 }
 

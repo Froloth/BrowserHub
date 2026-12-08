@@ -292,6 +292,8 @@ extension BrowserPage {
     ) async throws(ABError) -> ScreenshotOutcome {
         try await ensureAttached()
         let deadline = clock.now + timeout
+        // Read right before the capture, so the rects describe the same frame.
+        let images = inline ? await imageRects(before: deadline) : nil
         let result = try await sendWithDeadline(deadline, what: "screenshot") { [self] in
             try await self.send(
                 "Page.captureScreenshot",
@@ -318,7 +320,8 @@ extension BrowserPage {
             generation: refs.generation,
             path: resolvedPath,
             bytes: data.count,
-            base64: inline ? encoded : nil
+            base64: inline ? encoded : nil,
+            images: images
         )
     }
 

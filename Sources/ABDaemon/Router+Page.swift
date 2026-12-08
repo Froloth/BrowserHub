@@ -237,7 +237,7 @@ extension Router {
         }
         return PageScreenshotResult(
             tab: outcome.tab, url: outcome.url, generation: outcome.generation,
-            path: outcome.path, bytes: outcome.bytes, base64: outcome.base64)
+            path: outcome.path, bytes: outcome.bytes, base64: outcome.base64, images: outcome.images)
     }
 
     private func pageGet(_ params: PageGetParams) async throws(ABError) -> PageGetResult {

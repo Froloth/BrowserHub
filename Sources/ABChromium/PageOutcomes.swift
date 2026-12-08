@@ -58,6 +58,8 @@ public struct ScreenshotOutcome: Sendable, Equatable {
     public var path: String?
     public var bytes: Int
     public var base64: String?
+    /// The `<img>` elements in the viewport, read just before an inline capture. Nil otherwise.
+    public var images: [PageImageRect]?
 }
 
 public struct PropertyOutcome: Sendable, Equatable {

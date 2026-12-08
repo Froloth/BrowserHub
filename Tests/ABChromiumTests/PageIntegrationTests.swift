@@ -35,6 +35,36 @@ struct PageIntegrationTests {
         }
     }
 
+    /// An inline screenshot carries where each `<img>` is, for the reader's image slots; a file does not.
+    @Test func anInlineScreenshotCarriesTheRectsOfItsImages() async throws {
+        let server = try await FixtureServer.start(group: TestBrowser.group)
+        defer { Task { await server.stop() } }
+
+        try await TestBrowser.with { browser in
+            let page = try await browser.activePage()
+            _ = try await page.open(try PageURL(parsing: server.url("/controls.html")))
+            let style = "position:absolute;left:10px;top:30px"
+            let pixel = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw=="
+            _ = try await page.eval(expression: """
+                document.body.innerHTML = '<img alt="Logo" width="40" height="20" style="\(style)" src="\(pixel)">'
+                    + '<img alt="Tracker" width="1" height="1" src="\(pixel)">'; 1
+                """)
+            let shot = try await page.screenshot(
+                outputPath: nil, fullPage: false, inline: true, defaultDirectory: NSTemporaryDirectory())
+            #expect(shot.base64 != nil && shot.path == nil)
+            let images = try #require(shot.images)
+            #expect(images.count == 1)
+            #expect(images.first?.alt == "Logo" && images.first?.index == 0)
+            #expect(images.first?.x == 10 && images.first?.y == 30)
+            #expect(images.first?.width == 40 && images.first?.height == 20)
+            #expect((images.first?.viewportWidth ?? 0) > 0 && (images.first?.viewportHeight ?? 0) > 0)
+            let file = try await page.screenshot(
+                outputPath: nil, fullPage: false, inline: false, defaultDirectory: NSTemporaryDirectory())
+            #expect(file.images == nil && file.base64 == nil)
+            if let path = file.path { try? FileManager.default.removeItem(atPath: path) }
+        }
+    }
+
     @Test func clicksInsideCrossSiteIframeViaRef() async throws {
         let server = try await FixtureServer.start(group: TestBrowser.group)
         defer { Task { await server.stop() } }
