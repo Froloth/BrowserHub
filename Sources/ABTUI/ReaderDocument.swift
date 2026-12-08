@@ -1,4 +1,5 @@
 public import ABCore
+import TerminalUI
 
 /// One block of the reader view: a heading, a paragraph, a list item, a table row, a callout, an image or
 /// a form control. The text is whole; it is wrapped to the pane when it is laid out.
@@ -116,19 +117,24 @@ enum ReaderLayout {
     static func lines(of block: ReaderBlock, measure: Int) -> [ReaderRow] {
         let (first, rest) = prefixes(of: block.kind)
         let style = style(of: block.kind)
-        let texts: [String]
-        switch block.kind {
-        case .tableRow, .image:
-            texts = [block.text]
-        default:
-            texts = wrap(block.text, width: max(8, measure - first.count))
+        let prefixWidth = max(GraphemeWidth.width(of: first), GraphemeWidth.width(of: rest))
+        let texts = wrap(block.text, width: max(8, measure - prefixWidth))
+        var refs = texts.map { line in
+            block.kind == .control ? block.refs : block.refs.filter { shows($0, in: line) }
         }
+        // A ref that no line shows whole, such as a button cut across two lines, stays on the first line.
+        let lost = block.refs.filter { ref in !refs.contains { $0.contains(ref) } }
+        if !lost.isEmpty { refs[0] = block.refs.filter { lost.contains($0) || refs[0].contains($0) } }
         return texts.enumerated().map { index, line in
-            let text = (index == 0 ? first : rest) + line
-            let refs = block.kind == .control ? block.refs : block.refs.filter { line.contains("[e\($0)]") }
             let id = index == 0 ? block.id : "\(block.id)#\(index)"
-            return ReaderRow(id: id, blockID: block.id, text: text, refs: refs, style: style)
+            return ReaderRow(
+                id: id, blockID: block.id, text: (index == 0 ? first : rest) + line, refs: refs[index], style: style)
         }
+    }
+
+    /// True when `line` carries the mark of element `number`: `[e3]` or the `· e3 ]` of a button.
+    private static func shows(_ number: Int, in line: String) -> Bool {
+        line.contains("[e\(number)]") || line.contains("· e\(number) ]")
     }
 
     static func prefixes(of kind: ReaderBlock.Kind) -> (String, String) {
@@ -156,34 +162,5 @@ enum ReaderLayout {
         case .image: .muted
         case .prose, .listItem, .tableRow: .prose
         }
-    }
-
-    /// Greedy word wrap. A word longer than a line is cut into pieces.
-    static func wrap(_ text: String, width: Int) -> [String] {
-        var lines: [String] = []
-        var line = ""
-        for word in text.split(separator: " ").flatMap({ pieces(of: String($0), width: width) }) {
-            if line.isEmpty {
-                line = word
-            } else if line.count + 1 + word.count <= width {
-                line += " " + word
-            } else {
-                lines.append(line)
-                line = word
-            }
-        }
-        if !line.isEmpty || lines.isEmpty { lines.append(line) }
-        return lines
-    }
-
-    private static func pieces(of word: String, width: Int) -> [String] {
-        guard word.count > width else { return [word] }
-        var pieces: [String] = []
-        var rest = Substring(word)
-        while !rest.isEmpty {
-            pieces.append(String(rest.prefix(width)))
-            rest = rest.dropFirst(width)
-        }
-        return pieces
     }
 }

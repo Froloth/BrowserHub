@@ -50,7 +50,7 @@ struct ReaderBuilder {
             runRefs = []
         }
         guard !runs.isEmpty else { return }
-        append(kind, text: runs.joined(separator: " "), refs: runRefs)
+        append(kind, text: Self.join(runs), refs: runRefs)
     }
 
     private mutating func append(_ kind: ReaderBlock.Kind, text: String, refs: [Int] = []) {
@@ -77,9 +77,13 @@ struct ReaderBuilder {
         case .list:
             list(node, depth: Self.depth(below: context))
         case .table:
-            for row in Self.tableRows(in: node) {
-                let cells = row.children.map(Self.inlineText)
-                append(.tableRow, text: "│ " + cells.joined(separator: " │ ") + " │", refs: Self.refs(in: row))
+            if Self.isLayoutTable(node) {
+                flow(node.children, as: context)
+            } else {
+                for row in Self.tableRows(in: node) {
+                    let cells = row.children.map(Self.inlineText)
+                    append(.tableRow, text: "│ " + cells.joined(separator: " │ ") + " │", refs: Self.refs(in: row))
+                }
             }
         case .alert:
             append(.alert, text: Self.inlineText(node), refs: Self.refs(in: node))
@@ -134,18 +138,33 @@ struct ReaderBuilder {
             return node.role.lowercased() == "link" ? "\(name) [e\(number)]" : control(node, number: number)
         }
         guard !node.children.isEmpty else { return name }
-        let inner = node.children.map(inlineText).filter { !$0.isEmpty }.joined(separator: " ")
+        let inner = join(node.children.map(inlineText))
         return inner.isEmpty ? name : inner
+    }
+
+    private static let noSpaceBefore: Set<Character> = [
+        ",", ".", ";", ":", "!", "?", ")", "]", "}", "%", "”", "’", "。", "、", "，", "．", "！", "？", "）", "】", "」", "』"
+    ]
+    private static let noSpaceAfter: Set<Character> = ["(", "[", "{", "“", "‘", "（", "【", "「", "『"]
+
+    /// Joins inline fragments with one space, except that no space goes before closing punctuation or after
+    /// opening punctuation. A space before a Korean or other CJK letter stays.
+    static func join(_ fragments: [String]) -> String {
+        var result = ""
+        for next in fragments where !next.isEmpty {
+            if let last = result.last, let first = next.first,
+               !noSpaceBefore.contains(first), !noSpaceAfter.contains(last) {
+                result += " "
+            }
+            result += next
+        }
+        return result
     }
 
     static func refs(in node: SnapshotNode) -> [Int] {
         var numbers: [Int] = []
         if case .element(let number)? = node.ref { numbers.append(number) }
         return numbers + node.children.flatMap(refs(in:))
-    }
-
-    private static func tableRows(in node: SnapshotNode) -> [SnapshotNode] {
-        node.children.flatMap { $0.role.lowercased() == "row" ? [$0] : tableRows(in: $0) }
     }
 
     /// `[e1] Email: ada@example.test`, `[e2] Password: ••••`, `[x] [e3] Remember me`, `[ Sign in · e4 ]`.

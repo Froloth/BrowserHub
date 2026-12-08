@@ -93,7 +93,7 @@ import Testing
         #expect(ReaderDocument.measure(for: 40) == 36)
         #expect(ReaderDocument.measure(for: 10) == 24)
         let rows = ReaderDocument(snapshot: Self.article()).rows(width: 40)
-        #expect(rows.allSatisfy { $0.text.count <= 36 || $0.text.hasPrefix("│") })
+        #expect(rows.allSatisfy { GraphemeWidth.width(of: $0.text) <= 36 })
         #expect(rows.first?.text == "# Sign in")
         #expect(rows.map(\.text).contains("• First item"))
         #expect(rows.map(\.text).contains("  • Nested"))
