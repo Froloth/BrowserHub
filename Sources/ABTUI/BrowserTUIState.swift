@@ -259,6 +259,8 @@ public struct BrowserTUIState: Sendable, Equatable {
     public var pixelDidDrag = false
     /// Seconds east of UTC used to print event times.
     public var utcOffsetSeconds = 0
+    /// Where `o` and `:open` send text that is no address. `%s` stands for the query.
+    public var searchTemplate = OmniboxResolver.defaultSearchTemplate
 
     public init(session: SessionID) {
         self.session = session

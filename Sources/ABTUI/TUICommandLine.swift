@@ -48,7 +48,10 @@ public enum TUICommandLine {
         "kitty": .kitty, "half": .halfBlock, "half-block": .halfBlock, "halfblock": .halfBlock
     ]
 
-    public static func parse(_ line: String, rows: [TreeRow]) -> TUICommandOutcome {
+    /// `searchTemplate` is where `open` sends text that is no address, with `%s` for the query.
+    public static func parse(
+        _ line: String, rows: [TreeRow], searchTemplate: String = OmniboxResolver.defaultSearchTemplate
+    ) -> TUICommandOutcome {
         let words = line.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
         guard let verb = words.first?.lowercased() else { return .failure(emptyCommandHint) }
         let arguments = Array(words.dropFirst())
@@ -56,7 +59,7 @@ public enum TUICommandLine {
             return arguments.isEmpty ? .intent(intent) : .failure("\(verb) takes no argument")
         }
         switch verb {
-        case "open", "goto": return open(arguments)
+        case "open", "goto": return open(arguments, searchTemplate: searchTemplate)
         case "click": return click(arguments)
         case "fill": return edit(.fill, arguments, rows: rows)
         case "type": return edit(.type, arguments, rows: rows)
@@ -114,10 +117,13 @@ public enum TUICommandLine {
         return candidates.lazy.compactMap { try? PageURL(parsing: $0) }.first
     }
 
-    private static func open(_ arguments: [String]) -> TUICommandOutcome {
-        guard arguments.count == 1, let text = arguments.first else { return .failure("usage: open <url>") }
-        guard let url = pageURL(text) else { return .failure("not an http or https URL") }
-        return .intent(.navigate(url))
+    /// `open <url>` goes to the address; `open <words>` searches for them, as the address bar of a web
+    /// browser does.
+    private static func open(_ arguments: [String], searchTemplate: String) -> TUICommandOutcome {
+        switch OmniboxResolver.resolve(arguments.joined(separator: " "), searchTemplate: searchTemplate) {
+        case .url(let url), .search(let url): .intent(.navigate(url))
+        case .invalid(let message): .failure(message)
+        }
     }
 
     private static func click(_ arguments: [String]) -> TUICommandOutcome {

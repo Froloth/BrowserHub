@@ -54,6 +54,7 @@ extension ObservableStore where State == BrowserTUIState {
         write(\.pixelDragStart, before, after)
         write(\.pixelDidDrag, before, after)
         write(\.utcOffsetSeconds, before, after)
+        write(\.searchTemplate, before, after)
         return result
     }
 
@@ -101,6 +102,11 @@ struct TUIInput: Sendable {
 
     func submit() {
         send(store.commit { $0.submitPrompt() })
+    }
+
+    /// A click on the address in the URL bar.
+    func openAddressBar() {
+        store.commit { $0.openAddressBar() }
     }
 
     /// A click on the focus-mode fold line.

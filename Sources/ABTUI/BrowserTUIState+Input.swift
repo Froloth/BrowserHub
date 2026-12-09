@@ -218,6 +218,16 @@ extension BrowserTUIState {
         status = ""
     }
 
+    /// A click on the address: the command line with `open ` in it, as `o` opens it. An open prompt closes
+    /// first and forgets its text; nothing goes to the page before Return.
+    public mutating func openAddressBar() {
+        if prompt != .idle { cancelPrompt() }
+        isShowingHelp = false
+        prompt = .command
+        promptText = "open "
+        promptEdits += 1
+    }
+
     /// Closes the prompt and forgets what was typed into it.
     public mutating func cancelPrompt() {
         prompt = .idle
@@ -262,7 +272,7 @@ extension BrowserTUIState {
     }
 
     private mutating func run(commandLine: String) -> [BrowserTUIIntent] {
-        let outcome = TUICommandLine.parse(commandLine, rows: rows)
+        let outcome = TUICommandLine.parse(commandLine, rows: rows, searchTemplate: searchTemplate)
         switch outcome {
         case .intent(let intent):
             status = ""

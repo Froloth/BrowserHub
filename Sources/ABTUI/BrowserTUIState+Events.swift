@@ -67,9 +67,10 @@ extension BrowserTUIState {
         }
     }
 
-    /// Another page: focus, an open input or popover, the unfolded navigation and the reader scroll belong
-    /// to the page that is gone.
+    /// Another page: focus, an open input or popover, the unfolded navigation, the reader scroll and the
+    /// find-in-page query belong to the page that is gone.
     private mutating func resetForNavigation() {
+        clearSearch()
         focusedRowID = nil
         readerScrollTop = 0
         readerSectionCursor = nil
@@ -103,11 +104,23 @@ extension BrowserTUIState {
         return matches.count == 1 ? matches.first : nil
     }
 
+    /// The `/` query, its matches and the match jumped to last. They belong to one page of one tab.
+    mutating func clearSearch() {
+        searchQuery = ""
+        searchMatches = []
+        searchCursor = nil
+    }
+
+    /// Takes the tab list. Another active tab shows another page, even at the same URL, so its search is gone.
     public mutating func apply(tabs listed: [TabInfo]) {
+        let previousActive = activeTab?.id
         tabs = listed.map { tab in
             TabInfo(
                 id: tab.id, url: TUIText.sanitized(tab.url), title: TUIText.sanitized(tab.title),
                 active: tab.active, opener: tab.opener)
+        }
+        if let previousActive, let active = activeTab?.id, active != previousActive {
+            clearSearch()
         }
         if let active = activeTab, rows.isEmpty {
             url = active.url
@@ -174,8 +187,9 @@ extension BrowserTUIState {
             if let entry = event.console { append(console: entry) }
             return []
         case .networkRecorded:
-            if let record = event.network { append(network: record) }
-            return []
+            guard let record = event.network else { return [] }
+            append(network: record)
+            return isNewDocument(record, tab: event.tab ?? record.tab) ? .page : []
         case .controlRequested, .controlTaken, .controlReleased, .humanInput:
             return applyControl(event)
         case .sessionOpened, .sessionClosed, .sessionRelaunched:
@@ -183,6 +197,17 @@ extension BrowserTUIState {
         case .tabOpened, .tabSwitched, .tabClosed, .navigated, .dialogOpened, .dialogClosed, .actionCompleted:
             return applyPage(event)
         }
+    }
+
+    /// True for a document of the active tab that finished loading at another URL than the page shown.
+    /// That is how a navigation the page started on its own shows up: a form submit answered with a
+    /// redirect, or `location.assign` after the action that caused it had already returned.
+    func isNewDocument(_ record: NetworkRecord, tab: TabID?) -> Bool {
+        guard record.resourceType == "Document", record.finished, record.errorText == nil,
+            let status = record.status, (200..<300).contains(status)
+        else { return false }
+        if let tab, let active = activeTab?.id, tab != active { return false }
+        return Self.urlWithoutFragment(TUIText.sanitized(record.url)) != Self.urlWithoutFragment(lastSnapshotURL)
     }
 
     private mutating func applyControl(_ event: SessionEvent) -> TUIRefresh {

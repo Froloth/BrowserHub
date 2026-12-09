@@ -76,6 +76,7 @@ struct TUICommand: AsyncParsableCommand {
         state.graphics = launch.graphics
         state.detectedGraphics = TerminalCapabilities.detectGraphics(environment: context.environment)
         state.showsLogs = launch.showsLogs
+        state.searchTemplate = launch.searchTemplate
         let controller = TUISessionController(store: ObservableStore(state), context: context, owner: person)
         // Attach to the session, or start it, before the screen is taken: a failure prints plainly.
         try await controller.bootstrap(launch)
@@ -127,6 +128,9 @@ final class TUISessionController: Sendable {
     let retry: AsyncStream<Void>.Continuation
     /// What events made stale since the last round of reads. A burst of events becomes one round.
     private let pending = Mutex<TUIRefresh>([])
+    /// Counts the intents and stale events asked for. A blank page stops being read again once it moves:
+    /// the newer work reads the page itself.
+    private let requestCount = Mutex<UInt64>(0)
     let isStreaming = Mutex(false)
     /// True when this TUI took the lease, so quitting hands it back.
     let tookControl = Mutex(false)
@@ -150,7 +154,10 @@ final class TUISessionController: Sendable {
 
     var driver: BrowserTUIDriver {
         BrowserTUIDriver(
-            dispatch: { [queue] intent in _ = queue.yield(.intent(intent)) },
+            dispatch: { [self] intent in
+                requestCount.withLock { $0 &+= 1 }
+                _ = queue.yield(.intent(intent))
+            },
             watch: { [self] in await watch() })
     }
 
@@ -231,6 +238,7 @@ final class TUISessionController: Sendable {
 
     private func ask(for stale: TUIRefresh) {
         pending.withLock { $0.formUnion(stale) }
+        requestCount.withLock { $0 &+= 1 }
         queue.yield(.refresh)
     }
 
@@ -281,21 +289,35 @@ extension TUISessionController {
         var network: [NetworkRecord]
     }
 
+    /// Reads what is wanted. A snapshot that comes back blank while its document is still on its way, after
+    /// a form submit or a redirect, is read again a few times before the round ends; the busy mark ends
+    /// with the round either way.
     func refresh(_ wanted: TUIRefresh) async {
         guard !wanted.isEmpty else { return }
         let mode = store.state.mode
+        let round = requestCount.withLock { $0 }
         store.commit { $0.isBusy = true }
-        var reading = TUIReading()
-        do {
-            reading = try await call { connection in await self.read(wanted, mode: mode, on: connection) }
-        } catch {
-            reading.failure = error
-        }
+        let first = await readRound(wanted, mode: mode)
+        let settled = await TUISettle.settle(
+            first,
+            // A newer intent, or an event that left a refresh waiting, reads the page again itself.
+            isCurrent: { requestCount.withLock { $0 } == round && pending.withLock { $0.isEmpty } },
+            readAgain: { await readRound(.snapshot, mode: mode) })
         guard !Task.isCancelled else { return }
-        let result = reading
+        let result = settled.reading
         store.commit { $0.apply(reading: result) }
         // A reader page with image slots waiting for their picture loads them right after its text.
         await loadReaderImages()
+    }
+
+    private func readRound(_ wanted: TUIRefresh, mode: BrowserTUIMode) async -> TUIReading {
+        do {
+            return try await call { connection in await self.read(wanted, mode: mode, on: connection) }
+        } catch {
+            var reading = TUIReading()
+            reading.failure = error
+            return reading
+        }
     }
 
     /// Reads what is wanted and what the mode shows: the tree in the text views, the frame in the pixel

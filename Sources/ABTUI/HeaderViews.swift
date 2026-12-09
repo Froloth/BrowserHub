@@ -67,7 +67,8 @@ struct HeaderBar: View {
     }
 }
 
-/// The second line: back, forward and reload, the address, and the switch between tree and pixels.
+/// The second line: back, forward and reload, the address, and the switch between tree and pixels. A click
+/// on the address opens `:open ` as `o` does.
 struct URLBar: View {
     let store: ObservableStore<BrowserTUIState>
     let input: TUIInput
@@ -81,7 +82,7 @@ struct URLBar: View {
             ClickLabel(text: Text("→")) { actions.request(.forward) }
             ClickLabel(text: Text("⟳")) { actions.request(.reload) }
             BusyMark(store: store)
-            Text(address.isEmpty ? "about:blank" : address)
+            ClickLabel(text: Text(Self.displayAddress(for: address))) { actions.openAddressBar() }
                 .truncationMode(.middle)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             ClickLabel(text: Self.modeLabel("Semantic", isActive: mode == .semantic)) {
@@ -101,6 +102,59 @@ struct URLBar: View {
 
     static func modeLabel(_ name: String, isActive: Bool) -> Text {
         isActive ? Text("[\(name)]").bold() : Text(" \(name) ").dim()
+    }
+
+    /// The address as a person reads it: escapes that spell a non-ASCII character, such as Hangul, are
+    /// shown as that character. ASCII escapes stay escaped, `%0A` and `%1B` among them, and so does an
+    /// escaped control or format character, so the address can never drive the terminal. The state keeps
+    /// the raw URL for navigation.
+    static func displayAddress(for raw: String) -> String {
+        guard !raw.isEmpty else { return "about:blank" }
+        let bytes = Array(raw.utf8)
+        var shown: [UInt8] = []
+        var index = 0
+        while index < bytes.count {
+            if let (scalar, length) = escapedScalar(in: bytes, at: index) {
+                shown += Array(String(scalar).utf8)
+                index += length
+            } else {
+                shown.append(bytes[index])
+                index += 1
+            }
+        }
+        return TUIText.sanitized(String(validating: shown, as: UTF8.self) ?? raw)
+    }
+
+    /// The printable non-ASCII character a run of `%XX` escapes at `start` spells, and the bytes it takes.
+    private static func escapedScalar(in bytes: [UInt8], at start: Int) -> (Unicode.Scalar, Int)? {
+        guard let lead = escapedByte(in: bytes, at: start), lead >= 0xC2 else { return nil }
+        let count = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : 2
+        var sequence: [UInt8] = [lead]
+        for offset in 1..<count {
+            guard let next = escapedByte(in: bytes, at: start + offset * 3) else { return nil }
+            sequence.append(next)
+        }
+        var iterator = sequence.makeIterator()
+        var decoder = UTF8()
+        guard case .scalarValue(let scalar) = decoder.decode(&iterator), iterator.next() == nil else { return nil }
+        let hidden: Set<Unicode.GeneralCategory> = [.control, .format, .lineSeparator, .paragraphSeparator]
+        return hidden.contains(scalar.properties.generalCategory) ? nil : (scalar, count * 3)
+    }
+
+    /// The byte of the `%XX` escape at `index`, or nil when there is none.
+    private static func escapedByte(in bytes: [UInt8], at index: Int) -> UInt8? {
+        guard index + 2 < bytes.count, bytes[index] == UInt8(ascii: "%") else { return nil }
+        guard let high = hexValue(bytes[index + 1]), let low = hexValue(bytes[index + 2]) else { return nil }
+        return high << 4 | low
+    }
+
+    private static func hexValue(_ byte: UInt8) -> UInt8? {
+        switch byte {
+        case UInt8(ascii: "0")...UInt8(ascii: "9"): byte - UInt8(ascii: "0")
+        case UInt8(ascii: "a")...UInt8(ascii: "f"): byte - UInt8(ascii: "a") + 10
+        case UInt8(ascii: "A")...UInt8(ascii: "F"): byte - UInt8(ascii: "A") + 10
+        default: nil
+        }
     }
 }
 
@@ -136,12 +190,14 @@ struct BannerBar: View {
 struct PromptBar: View {
     /// From this width on the prompt line has room for the long hints.
     static let wideHintsWidth = 100
-    static let compactHints = "⏎ act · t take · v/p view · l logs · / find · f hint · : cmd · ? help · q quit"
+    /// `o` opens an address or a search, as the address bar of a web browser does; `:` and the rest of the
+    /// commands are listed by `?`.
+    static let compactHints = "⏎ act · o url · t take · v/p view · l logs · / find · f hint · ? help · q quit"
     static let wideHints =
-        "⏎ act · t take · h back · v reader · p pixel · l logs · / find · f hint · : cmd · ? help · q quit"
+        "⏎ act · o url · t take · h back · v/p view · l logs · / find · f hint · : cmd · ? help · q quit"
     /// The reader adds focus mode and the section keys to the wide hints.
     static let wideReaderHints =
-        "⏎ act · t take · h back · m focus · { } section · l logs · / find · f hint · : cmd · ? help · q quit"
+        "⏎ act · o url · t take · h back · m focus · { } section · l logs · / find · f hint · ? help · q quit"
     /// `l` does nothing in the pixel view, which has no logs, so its hints leave it out.
     static let compactPixelHints =
         "i insert · click/drag/wheel → page · p text · t take · : cmd · ? help · q quit"
