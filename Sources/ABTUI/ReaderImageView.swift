@@ -1,13 +1,16 @@
 import TerminalUI
 
 /// One image of the reader: a header line and a stage of seven lines, eight lines in every state. The
-/// picture loads, shows or fails inside the stage, so the text below the slot never moves.
+/// picture loads, shows or fails inside the stage, so the text below the slot never moves. A linked image
+/// shows the ref of its link in the header, which turns amber while the link has focus.
 struct ReaderImageSlotView: View {
     let slot: ReaderImageSlotRef
     let state: ReaderImageLoadState
     let mode: ReaderImageMode
     let graphics: TerminalGraphicsProtocol
     let width: Int
+    var refs: [Int] = []
+    var isFocused = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -23,11 +26,20 @@ struct ReaderImageSlotView: View {
         .frame(height: ReaderImageSlot.reservedRows, alignment: .topLeading)
     }
 
-    /// `▌ ▣ Diagram · 8-row slot · half-block`.
+    /// `▌ ▣ Diagram · 8-row slot · half-block`; a linked image `▌ ▣ Diagram [e54] · 8-row slot · …`, and
+    /// `▌ ▸ ▣ Diagram [e54] · …` in bold amber while it has focus.
     private var header: Text {
-        Text(TUITheme.gutter).foregroundStyle(TUITheme.accent)
-            + Text("\(ReaderLayout.imageMark)\(slot.alt) · \(slot.reservedRows)-row slot · \(statusTag)")
-                .foregroundStyle(TUITheme.textSecondary)
+        let gutter = Text(TUITheme.gutter).foregroundStyle(TUITheme.accent)
+        let marks = refs.map { " [e\($0)]" }.joined()
+        let tail = " · \(slot.reservedRows)-row slot · \(statusTag)"
+        guard !isFocused else {
+            return gutter
+                + Text("▸ \(ReaderLayout.imageMark)\(slot.alt)\(marks)\(tail)").bold().foregroundStyle(TUITheme.accent)
+        }
+        return gutter
+            + Text("\(ReaderLayout.imageMark)\(slot.alt)").foregroundStyle(TUITheme.textSecondary)
+            + Text(marks).dim().foregroundStyle(TUITheme.textSecondary)
+            + Text(tail).foregroundStyle(TUITheme.textSecondary)
     }
 
     /// What the stage shows, as one word in the header.
@@ -78,15 +90,26 @@ struct ReaderImageSlotView: View {
     }
 }
 
-/// The slot of one reader image, with its picture and the image settings read from the store.
+/// The slot of one reader image, with its picture and the image settings read from the store. The slot of
+/// a linked image takes focus on a click and follows the link on a second one, as a link line does.
 struct ReaderImageSlotRow: View {
     let slot: ReaderImageSlotRef
+    let refs: [Int]
     let width: Int
     let store: ObservableStore<BrowserTUIState>
+    let input: TUIInput
 
     var body: some View {
-        ReaderImageSlotView(
+        let actions = input
+        let first = refs.first
+        let focused = ReaderLines.number(of: store.focusedRowID)
+        return ReaderImageSlotView(
             slot: slot, state: store.readerImages[slot.index] ?? .pending, mode: store.imageMode,
-            graphics: store.graphics, width: width)
+            graphics: store.graphics, width: width, refs: refs, isFocused: focused.map(refs.contains) ?? false)
+            .onMouseEvent { event, _ in
+                guard event.kind == .down, event.button == .left, let first else { return false }
+                actions.point(atRow: "@e\(first)")
+                return true
+            }
     }
 }

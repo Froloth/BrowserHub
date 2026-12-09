@@ -32,9 +32,11 @@ extension BrowserTUIState {
     }
 
     /// Moves to another view. Search matches and hints belong to the rows of the view they were made in.
+    /// The status of the text view goes too when the pixel view opens, so its key hints show.
     mutating func switchMode(to next: BrowserTUIMode) {
         if mode != .pixel { lastTextMode = mode }
         mode = next
+        if next == .pixel { status = "" }
         if next != .pixel { pixel = nil }
         switch prompt {
         case .search, .hint, .pixelInsert, .select: cancelPrompt()

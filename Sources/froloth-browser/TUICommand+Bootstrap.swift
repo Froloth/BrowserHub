@@ -117,6 +117,8 @@ extension TUISessionController {
             state.lastTextMode = mode == .pixel ? textMode : mode
             state.headless = result.headless
             state.lease = TUILease(state: .humanControl, isHeldHere: true)
+            // A session this TUI started has no agent attached: the person browses on their own.
+            state.isStandalone = !sessionExists
             if launch.url == nil { state.status = "press o to open a URL · : for commands" }
         }
     }

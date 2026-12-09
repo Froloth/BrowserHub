@@ -14,6 +14,8 @@ enum ReaderMotion: Sendable, Equatable {
     case toggleFocusMode
     /// `{` and `}`: the previous or next heading.
     case section(Int)
+    /// `s`: the site search box of the page.
+    case siteSearch
 }
 
 /// The reader pane scrolls by lines and pages on its own; `@eN` focus moves only with Tab and Shift-Tab.
@@ -23,7 +25,8 @@ extension BrowserTUIState {
         .space: .pages(1), .pageDown: .pages(1), .pageUp: .pages(-1),
         .character("g"): .top, .home: .top, .character("G"): .bottom, .end: .bottom,
         .tab: .focus(1), .backtab: .focus(-1),
-        .character("m"): .toggleFocusMode, .character("{"): .section(-1), .character("}"): .section(1)
+        .character("m"): .toggleFocusMode, .character("{"): .section(-1), .character("}"): .section(1),
+        .character("s"): .siteSearch
     ]
     private static let shiftedReaderKeys: [KeyEquivalent: ReaderMotion] = [.space: .pages(-1), .tab: .focus(-1)]
     private static let controlReaderKeys: [KeyEquivalent: ReaderMotion] = [
@@ -67,7 +70,7 @@ extension BrowserTUIState {
         readerScrollTop = min(readerScrollTop, readerMaxScrollTop)
     }
 
-    /// Runs a reader key. Scrolling never clicks or opens an input.
+    /// Runs a reader key. Scrolling never clicks; only `s` opens the input of the site search.
     mutating func run(_ motion: ReaderMotion) -> TUIKeyOutcome {
         let page = max(1, readerViewportHeight - 1)
         let half = max(1, readerViewportHeight / 2)
@@ -80,6 +83,7 @@ extension BrowserTUIState {
         case .focus(let offset): stepReaderFocus(offset)
         case .toggleFocusMode: toggleFocusMode()
         case .section(let offset): jumpSection(offset)
+        case .siteSearch: return .handled(focusSiteSearch())
         }
         return .handled()
     }
@@ -93,6 +97,27 @@ extension BrowserTUIState {
         readerScrollTop = min(max(0, top), readerMaxScrollTop)
         readerScrollRevision &+= 1
         readerSectionCursor = nil
+    }
+
+    /// Takes the top line the reader list scrolled to on its own, as the wheel scrolls it. The list is
+    /// already there, so the scroll revision stays as it is: asking the list to scroll would only echo.
+    public mutating func syncReaderScrollTop(_ top: Int) {
+        let clamped = min(max(0, top), readerMaxScrollTop)
+        guard clamped != readerScrollTop else { return }
+        // At the bottom the list reports the line it shows the end of, above the top line: no move.
+        if readerScrollTop == readerMaxScrollTop, clamped == readerBottomListTop { return }
+        readerScrollTop = clamped
+        readerSectionCursor = nil
+    }
+
+    /// The line the reader list reports at the bottom of the page. It reports the first line it shows any
+    /// part of, so when the lines from `readerMaxScrollTop` on leave room above them, it is the line before.
+    var readerBottomListTop: Int {
+        let top = readerMaxScrollTop
+        let lines = (top..<max(top, readerLineCount)).reduce(0) { total, index in
+            total + (readerSlotRows.contains(index) ? ReaderImageSlot.reservedRows : 1)
+        }
+        return top > 0 && lines < readerViewportHeight ? top - 1 : top
     }
 
     public mutating func scrollReaderToBottom() {
@@ -110,11 +135,7 @@ extension BrowserTUIState {
     /// Scrolls the reader the least distance that shows the first line matching `isTarget`, and `below`
     /// lines after it. A line inside the folded navigation unfolds it first.
     mutating func revealReaderLine(below: Int = 0, where isTarget: (ReaderRow) -> Bool) {
-        if focusMode, !chromeExpanded, !readerRows(width: readerViewportWidth).contains(where: isTarget),
-           reader.rows(width: readerViewportWidth, focusMode: true, chromeExpanded: true).contains(where: isTarget) {
-            chromeExpanded = true
-            countReaderLines()
-        }
+        unfold(showing: isTarget)
         let rows = readerRows(width: readerViewportWidth)
         guard let index = rows.firstIndex(where: isTarget) else { return }
         guard index >= readerScrollTop else {

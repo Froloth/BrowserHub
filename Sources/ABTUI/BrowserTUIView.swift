@@ -29,6 +29,7 @@ extension ObservableStore where State == BrowserTUIState {
         write(\.mode, before, after)
         write(\.lastTextMode, before, after)
         write(\.showsLogs, before, after)
+        write(\.isStandalone, before, after)
         write(\.graphics, before, after)
         write(\.detectedGraphics, before, after)
         write(\.isShowingHelp, before, after)
@@ -68,6 +69,7 @@ extension ObservableStore where State == BrowserTUIState {
         write(\.readerLineCount, before, after)
         write(\.focusMode, before, after)
         write(\.chromeExpanded, before, after)
+        write(\.toolsExpanded, before, after)
         write(\.readerSectionCursor, before, after)
         write(\.imageMode, before, after)
         write(\.readerImages, before, after)
@@ -112,6 +114,11 @@ struct TUIInput: Sendable {
     /// A click on the focus-mode fold line.
     func toggleChrome() {
         store.commit { $0.toggleChrome() }
+    }
+
+    /// A click on the fold line of the page tools.
+    func toggleTools() {
+        store.commit { $0.toggleTools() }
     }
 
     /// A click on a row: the first one moves focus there, a click on the focused row activates it.
@@ -216,9 +223,10 @@ public struct MainPanes: View {
         }
     }
 
-    /// Whether the logs start shown in a terminal `width` columns wide. `--hide-logs` always hides them.
-    public static func defaultShowsLogs(forWidth width: Int, hideLogsFlag: Bool) -> Bool {
-        !hideLogsFlag && width >= defaultAutoShowLogsWidth
+    /// Whether the logs start shown in a terminal `width` columns wide. `--hide-logs` always hides them,
+    /// and so does a standalone browser, which has no agent whose actions to follow; `l` shows them.
+    public static func defaultShowsLogs(forWidth width: Int, hideLogsFlag: Bool, isStandalone: Bool = false) -> Bool {
+        !hideLogsFlag && !isStandalone && width >= defaultAutoShowLogsWidth
     }
 
     /// Two fifths of the width, between 24 and 44 columns.

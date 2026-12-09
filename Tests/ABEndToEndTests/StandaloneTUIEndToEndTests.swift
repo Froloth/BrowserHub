@@ -173,11 +173,14 @@ struct StandaloneTUIEndToEndTests {
 
         let opened = try await tui.waitFor("Reset it [e")
         #expect(opened.contains("[Reader]"))
-        #expect(opened.contains("HUMAN CONTROL: you drive this session"))
+        // A browser of the person's own has no agent: no lease banner, and the logs start hidden even at
+        // 120 columns until `l` shows them.
+        #expect(!opened.contains("HUMAN CONTROL: you drive this session"))
         #expect(opened.contains("┌─ Page (reader) "))
         #expect(opened.contains("Forgot your password? Reset it [e"))
-        // 120 columns are at least 100, so the logs start shown beside the page.
-        #expect(opened.contains("┌─ Action log "))
+        #expect(!opened.contains("┌─ Action log "))
+        try tui.type("l")
+        try await tui.waitFor("┌─ Action log ")
         try tui.type("/")
         try await tui.waitFor("find in page")
         try tui.type("reset\r")

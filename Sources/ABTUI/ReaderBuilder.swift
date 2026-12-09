@@ -34,6 +34,8 @@ struct ReaderBuilder {
     private var landmark = ReaderBlock.Landmark.other
     /// The images read so far. A frame is not an image.
     private var imageCount = 0
+    /// True while the node being read is inside a `search` landmark.
+    private var inSearch = false
 
     // MARK: - Flow
 
@@ -61,19 +63,32 @@ struct ReaderBuilder {
         append(kind, text: Self.join(runs), refs: runRefs)
     }
 
-    private mutating func append(_ kind: ReaderBlock.Kind, text: String, refs: [Int] = []) {
+    private mutating func append(
+        _ kind: ReaderBlock.Kind, text: String, refs: [Int] = [], traits: ReaderBlock.Traits = []
+    ) {
         guard !text.isEmpty else { return }
-        blocks.append(ReaderBlock(id: "b\(blocks.count)", kind: kind, text: text, refs: refs, landmark: landmark))
+        blocks.append(
+            ReaderBlock(
+                id: "b\(blocks.count)", kind: kind, text: text, refs: refs, landmark: landmark,
+                traits: inSearch ? traits.union(.search) : traits))
     }
 
     private mutating func block(_ node: SnapshotNode, in context: ReaderBlock.Kind) {
         let outer = landmark
-        landmark = Self.landmark(of: node.role.lowercased(), inside: outer)
-        defer { landmark = outer }
-        if let kind = Self.specials[node.role.lowercased()] {
+        let outerSearch = inSearch
+        let role = node.role.lowercased()
+        landmark = Self.landmark(of: role, inside: outer)
+        inSearch = outerSearch || role == "search"
+        defer {
+            landmark = outer
+            inSearch = outerSearch
+        }
+        if let alt = Self.standaloneImageAlt(node) {
+            appendImage(alt: alt, refs: Self.refs(in: node))
+        } else if let kind = Self.specials[role] {
             handle(kind, node, in: context)
         } else if case .element(let number)? = node.ref {
-            append(.control, text: Self.control(node, number: number), refs: [number])
+            append(.control, text: Self.control(node, number: number), refs: [number], traits: Self.traits(of: node))
         } else if node.children.isEmpty {
             append(context, text: Self.clean(node.name))
         } else {
@@ -108,13 +123,16 @@ struct ReaderBuilder {
         }
     }
 
-    /// An image block with the next image number, so the reader can draw its picture in a slot.
-    private mutating func appendImage(alt: String) {
+    /// An image block with the next image number, so the reader can draw its picture in a slot. A linked
+    /// image carries the ref of its link: `[image: Diagram] [e54]`.
+    private mutating func appendImage(alt: String, refs: [Int] = []) {
         let slot = ReaderImageSlotRef(index: imageCount, alt: alt)
         imageCount += 1
+        let marks = refs.map { " [e\($0)]" }.joined()
         blocks.append(
             ReaderBlock(
-                id: "b\(blocks.count)", kind: .image, text: "[image: \(alt)]", landmark: landmark, imageSlot: slot))
+                id: "b\(blocks.count)", kind: .image, text: "[image: \(alt)]" + marks, refs: refs, landmark: landmark,
+                imageSlot: slot, traits: inSearch ? .search : []))
     }
 
     private mutating func list(_ node: SnapshotNode, depth: Int) {
@@ -150,10 +168,12 @@ struct ReaderBuilder {
         return 0
     }
 
-    /// Text and links read in a line. A form control is a block of its own.
+    /// Text and links read in a line. A form control, and a link that is only an image, are blocks of
+    /// their own.
     private static func isInline(_ node: SnapshotNode) -> Bool {
         switch node.role.lowercased() {
-        case "text", "statictext", "link": true
+        case "text", "statictext": true
+        case "link": standaloneImageAlt(node) == nil
         default: false
         }
     }

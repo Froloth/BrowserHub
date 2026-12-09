@@ -153,7 +153,7 @@ import Testing
         }
         let drawn = BrowserTUIState.drawerLines(for: editor, text: state.promptText)
         #expect(drawn.count == 4 && PromptBar.height(of: state.prompt) == 4)
-        #expect(drawn[0].hasPrefix("▌ [e6] textbox \"Reply\" (textarea · 4 lines)"))
+        #expect(drawn[0].hasPrefix("▌ [e6] Reply (textarea · 4 lines)"))
         #expect(drawn[0].hasSuffix("⏎ newline · Ctrl+⏎ / ^D submit · Esc cancel"))
         #expect(Array(drawn.dropFirst()) == ["▌ two", "▌ three", "▌ four▏"])
         let scene = await TUIScene.start(state, size: TerminalSize(width: 120, height: 40))

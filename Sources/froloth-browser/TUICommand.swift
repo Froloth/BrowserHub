@@ -89,9 +89,11 @@ struct TUICommand: AsyncParsableCommand {
             await controller.leave()
             throw ABError(.invalidArguments, "cannot use the terminal: \(error)")
         }
-        // The logs start hidden in a terminal too narrow to read them beside the page; `l` shows them.
+        // The logs start hidden in a terminal too narrow to read them beside the page, and in a browser of
+        // the person's own; `l` shows them.
         let width = (try? terminal.size()).flatMap { $0.area > 0 ? $0.width : nil } ?? TerminalHost.fallbackSize.width
-        let showsLogs = MainPanes.defaultShowsLogs(forWidth: width, hideLogsFlag: !launch.showsLogs)
+        let showsLogs = MainPanes.defaultShowsLogs(
+            forWidth: width, hideLogsFlag: !launch.showsLogs, isStandalone: controller.store.state.isStandalone)
         controller.store.commit { $0.showsLogs = showsLogs }
         let view = BrowserTUIView(store: controller.store, driver: controller.driver)
         do {

@@ -187,6 +187,9 @@ public struct BrowserTUIState: Sendable, Equatable {
     public var lastTextMode = BrowserTUIMode.semantic
     /// True while the action, console and network logs are shown beside the page.
     public var showsLogs = true
+    /// True when `tui` started the session for a person browsing on their own, with no agent attached:
+    /// the logs then start hidden and holding the lease needs no banner.
+    public var isStandalone = false
     /// How pixel frames are drawn: the Kitty graphics protocol, or truecolor half blocks.
     public var graphics = TerminalGraphicsProtocol.kitty
     /// What the terminal looked able to draw at launch. `:graphics kitty` asks for `--force` when this is
@@ -222,6 +225,8 @@ public struct BrowserTUIState: Sendable, Equatable {
     public var focusMode = true
     /// True while the folded navigation of focus mode is shown again.
     public var chromeExpanded = false
+    /// True while the folded page tools of focus mode, between the title and the text, are shown again.
+    public var toolsExpanded = false
     /// The section `{` and `}` jumped to last. Nil once the reader scrolled another way.
     public var readerSectionCursor: Int?
     /// How the reader draws images: in 8-line slots, or as one line of alt text.
@@ -279,10 +284,13 @@ public struct BrowserTUIState: Sendable, Equatable {
 
     /// The banner above the panes, most urgent first. Nil when there is nothing to say.
     public var banner: TUIBanner? {
-        Self.banner(connection: connection, lease: lease)
+        Self.banner(connection: connection, lease: lease, isStandalone: isStandalone)
     }
 
-    public static func banner(connection: TUIConnection, lease: TUILease) -> TUIBanner? {
+    /// The banner for a connection and a lease. A person browsing on their own (`isStandalone`) who holds
+    /// the lease sees no banner: there is no agent to hand control back to. A request for a person, a gate,
+    /// another holder or a lost connection still shows.
+    public static func banner(connection: TUIConnection, lease: TUILease, isStandalone: Bool = false) -> TUIBanner? {
         if case .disconnected(let reason) = connection {
             return TUIBanner(text: "disconnected: \(reason) · r retries, q quits", tone: .failure)
         }
@@ -291,6 +299,7 @@ public struct BrowserTUIState: Sendable, Equatable {
             let why = lease.gate.map { "\($0.kind.rawValue) gate" } ?? lease.reason ?? "a person was asked for"
             return TUIBanner(text: "human_required: \(why) · press t to take over", tone: .warning)
         case .humanControl where lease.isHeldHere:
+            if isStandalone, connection == .connected, lease.gate == nil { return nil }
             return TUIBanner(text: "HUMAN CONTROL: you drive this session · h hands back", tone: .human)
         case .humanControl:
             return TUIBanner(text: "another person controls this session", tone: .warning)

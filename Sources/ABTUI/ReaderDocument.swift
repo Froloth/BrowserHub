@@ -23,6 +23,20 @@ public struct ReaderBlock: Sendable, Equatable, Identifiable {
         case other
     }
 
+    /// What focus mode needs to know of a block beyond its kind.
+    public struct Traits: OptionSet, Sendable, Equatable {
+        public let rawValue: Int
+
+        public init(rawValue: Int) {
+            self.rawValue = rawValue
+        }
+
+        /// The block is part of the site search: a `search` landmark or a `searchbox`.
+        public static let search = Self(rawValue: 1 << 0)
+        /// The block is a field that takes text: a textbox, a searchbox or a textarea.
+        public static let textInput = Self(rawValue: 1 << 1)
+    }
+
     public var id: String
     public var kind: Kind
     public var text: String
@@ -31,10 +45,11 @@ public struct ReaderBlock: Sendable, Equatable, Identifiable {
     public var landmark: Landmark
     /// The image of an `image` block that the reader can draw inline. Nil for a frame and every other block.
     public var imageSlot: ReaderImageSlotRef?
+    public var traits: Traits
 
     public init(
         id: String, kind: Kind, text: String, refs: [Int] = [], landmark: Landmark = .other,
-        imageSlot: ReaderImageSlotRef? = nil
+        imageSlot: ReaderImageSlotRef? = nil, traits: Traits = []
     ) {
         self.id = id
         self.kind = kind
@@ -42,6 +57,7 @@ public struct ReaderBlock: Sendable, Equatable, Identifiable {
         self.refs = refs
         self.landmark = landmark
         self.imageSlot = imageSlot
+        self.traits = traits
     }
 }
 
@@ -124,23 +140,27 @@ public struct ReaderDocument: Sendable, Equatable {
         rows(width: width, focusMode: false, chromeExpanded: false)
     }
 
-    /// The lines of the document, with the chrome before the main content folded into one line when
-    /// `focusMode` is on and the fold is safe (see `foldedBlocks(measure:chromeExpanded:)`). Unless
-    /// `imageMode` is `.off`, each image is one row that the pane draws as a slot of fixed height.
+    /// The lines of the document, with the chrome before the main content and the page tools above the
+    /// text each folded into one line when `focusMode` is on and the fold is safe (see
+    /// `foldedBlocks(measure:chromeExpanded:toolsExpanded:)`). Unless `imageMode` is `.off`, each image is
+    /// one row that the pane draws as a slot of fixed height.
     public func rows(
-        width: Int, focusMode: Bool, chromeExpanded: Bool, imageMode: ReaderImageMode = .off
+        width: Int, focusMode: Bool, chromeExpanded: Bool, toolsExpanded: Bool = false,
+        imageMode: ReaderImageMode = .off
     ) -> [ReaderRow] {
         let measure = Self.measure(for: width)
-        let shown = focusMode ? foldedBlocks(measure: measure, chromeExpanded: chromeExpanded) : blocks
+        let shown = focusMode
+            ? foldedBlocks(measure: measure, chromeExpanded: chromeExpanded, toolsExpanded: toolsExpanded) : blocks
         var rows: [ReaderRow] = []
         for block in shown {
             if Self.spacedBefore(block.kind), let last = rows.last, !last.text.isEmpty {
                 rows.append(ReaderRow(id: block.id + "~", blockID: "", text: "", refs: [], style: .muted))
             }
             if imageMode != .off, let slot = block.imageSlot {
+                // A linked image keeps the ref of its link, so it takes focus and a click follows the link.
                 rows.append(
                     ReaderRow(
-                        id: block.id, blockID: block.id, text: ReaderLayout.imageMark + slot.alt, refs: [],
+                        id: block.id, blockID: block.id, text: ReaderLayout.imageMark + slot.alt, refs: block.refs,
                         style: .muted, imageSlot: slot))
             } else {
                 rows += ReaderLayout.lines(of: block, measure: measure)

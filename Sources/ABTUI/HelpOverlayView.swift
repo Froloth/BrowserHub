@@ -45,6 +45,7 @@ public enum TUIHelp {
         "  Return         act on the focused element: toggle, open a select or input",
         "  m              focus mode: fold the navigation before the main text",
         "  {  }           previous / next section heading",
+        "  s              site search: focus the search box of the page and type",
         "  I              inline images: 8-line slots, or one line each (auto / off)",
         "  Ctrl+Return  Ctrl+D  in a textarea: send the text (Return adds a line)",
         ""

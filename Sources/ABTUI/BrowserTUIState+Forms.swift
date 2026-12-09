@@ -1,4 +1,5 @@
 import ABCore
+import Foundation
 import TerminalUI
 
 /// One line of an open select popover.
@@ -29,16 +30,32 @@ extension BrowserTUIState {
     }
 
     /// The four lines of the textarea drawer: a header, then the last lines of the text, the cursor `▏`
-    /// after the last one.
+    /// after the last one. The header names the field, `[e6] Reply (textarea · 2 lines)`, or for a field
+    /// without a name `[e6] textarea (2 lines)`.
     public static func drawerLines(for editor: TUIEditor, text: String) -> [String] {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let count = lines.count == 1 ? "1 line" : "\(lines.count) lines"
-        let header = TUITheme.gutter + "[e\(editor.ref)] \(TUIText.clipped(editor.label, to: 28)) (textarea · \(count))"
-            + " · ⏎ newline · Ctrl+⏎ / ^D submit · Esc cancel"
+        let title = drawerName(of: editor).map { "\(TUIText.clipped($0, to: 28)) (textarea · \(count))" }
+            ?? "textarea (\(count))"
+        let header = TUITheme.gutter + "[e\(editor.ref)] \(title) · ⏎ newline · Ctrl+⏎ / ^D submit · Esc cancel"
         var shown = Array(lines.suffix(drawerTextLines))
         shown[shown.count - 1] += "▏"
         shown += Array(repeating: "", count: drawerTextLines - shown.count)
         return [header] + shown.map { TUITheme.gutter + $0 }
+    }
+
+    /// The name of the field in an editor label such as `textbox "Reply"`. Nil when the field has none:
+    /// `textbox ""`, a bare role, or an empty label.
+    static func drawerName(of editor: TUIEditor) -> String? {
+        var name = editor.label.trimmingCharacters(in: .whitespaces)
+        let role = editor.role.isEmpty ? "textbox" : editor.role
+        for prefix in [role + " ", "textbox "] where name.hasPrefix(prefix) {
+            name = String(name.dropFirst(prefix.count))
+            break
+        }
+        if name.count >= 2, name.hasPrefix("\""), name.hasSuffix("\"") { name = String(name.dropFirst().dropLast()) }
+        let blank = name.trimmingCharacters(in: .whitespaces)
+        return blank.isEmpty || [role, "textbox", "textarea", "element"].contains(blank) ? nil : blank
     }
 
     /// The textarea editor that is open, if one is.

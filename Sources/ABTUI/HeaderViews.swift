@@ -174,7 +174,8 @@ struct BannerBar: View {
     let store: ObservableStore<BrowserTUIState>
 
     var body: some View {
-        if let banner = BrowserTUIState.banner(connection: store.connection, lease: store.lease) {
+        if let banner = BrowserTUIState.banner(
+            connection: store.connection, lease: store.lease, isStandalone: store.isStandalone) {
             Text("▌ " + banner.text)
                 .bold()
                 .foregroundStyle(banner.tone.color)

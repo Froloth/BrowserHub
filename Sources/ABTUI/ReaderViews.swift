@@ -13,12 +13,14 @@ struct ReaderPane: View {
         let document = store.reader
         let focusMode = store.focusMode
         let chromeExpanded = store.chromeExpanded
+        let toolsExpanded = store.toolsExpanded
         let imageMode = store.imageMode
         let prompt = store.prompt
         let placeholder = SemanticTreePane.placeholder(for: store.connection)
         return GeometryReader { proxy in
             let rows = document.rows(
-                width: proxy.size.width, focusMode: focusMode, chromeExpanded: chromeExpanded, imageMode: imageMode)
+                width: proxy.size.width, focusMode: focusMode, chromeExpanded: chromeExpanded,
+                toolsExpanded: toolsExpanded, imageMode: imageMode)
             ReaderLines(
                 rows: TUIFormWidgets.readerLines(rows, prompt: prompt), viewport: proxy.size,
                 placeholder: placeholder, store: state, input: actions)
@@ -42,6 +44,9 @@ struct ReaderLines: View {
         let lines = rows
         return ScrollViewReader { proxy in
             ReaderList(rows: lines, width: viewport.width, placeholder: placeholder, store: state, input: input)
+                // The wheel scrolls the list on its own; its top line goes back to the state, so `j`, `k` and
+                // a page key move on from where the wheel left the pane.
+                .onScrollOffsetChange { top in state.commit { $0.syncReaderScrollTop(top) } }
                 .onChange(of: state.readerScrollRevision, initial: true) {
                     let top = min(state.state.readerScrollTop, lines.count - 1)
                     if top >= 0 { proxy.scrollTo(lines[top].id, anchor: .top) }
@@ -80,7 +85,7 @@ struct ReaderList: View {
         } else {
             List(rows) { row in
                 if let slot = row.imageSlot {
-                    ReaderImageSlotRow(slot: slot, width: paneWidth, store: state)
+                    ReaderImageSlotRow(slot: slot, refs: row.refs, width: paneWidth, store: state, input: actions)
                 } else {
                     ReaderRowLine(row: row, store: state, input: actions)
                 }
@@ -119,7 +124,11 @@ struct ReaderRowLine: View {
             .onMouseEvent { event, _ in
                 guard event.kind == .down, event.button == .left else { return false }
                 if isFold {
-                    actions.toggleChrome()
+                    if row.blockID == ReaderDocument.toolsFoldID {
+                        actions.toggleTools()
+                    } else {
+                        actions.toggleChrome()
+                    }
                     return true
                 }
                 guard let first = refs.first else { return false }

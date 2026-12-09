@@ -75,6 +75,7 @@ extension BrowserTUIState {
         readerScrollTop = 0
         readerSectionCursor = nil
         chromeExpanded = false
+        toolsExpanded = false
         readerImages = [:]
         readerImageEpoch &+= 1
         countReaderLines()
