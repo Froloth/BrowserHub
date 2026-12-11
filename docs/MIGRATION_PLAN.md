@@ -89,7 +89,7 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 - [x] 변경: mac-cu 2.3.0과 같은 `browser` 도구 스키마(액션 20개, `engine`, `tab`, `element`, `read`, `tree`, `wait`)를 MCP로 제공한다. P1 결과에 따라 대기열을 옮긴다. `initialize`에 짧은 `instructions`를 둔다.
   - 스키마는 mac-cu 3.0.0(`main`)의 `browser`와 같다(2.3.0에서 `verify`만 뺌, Q1). 설명 문구만 BrowserHub 상태에 맞췄다. 아직 없는 엔진(`apple_events`, `extension`)과 `console`은 `isError`와 `structuredContent.kind: "unsupported"`로 거부한다.
   - `browserctl daemon`(필요할 때 `browserctl mcp`가 띄우고, 마지막 클라이언트 뒤 60초에 끝남)이 엔진과 대기열을 소유한다. `browserctl mcp`, 한 번 실행하는 `browserctl`, `--batch`가 모두 그 클라이언트다. 쓰기 액션만 `browser:<engine>`을 FIFO로 잡고 읽기 액션은 기다리지 않는다(mac-cu와 같음). 보유자 결과에 `coordination.waiting`, 기다린 세션 결과에 `coordination.waited_seconds`(BrowserHub 추가)를 넣는다. 연결이 끊긴 세션과 죽은 프로세스의 보유·대기는 바로 푼다. `browserctl status`가 보유자와 대기열을 보여 준다.
-- [ ] 결과: Claude Code와 Codex가 `browserctl mcp`를 등록해 `devtools` 엔진을 쓸 수 있다.
+- [x] 결과: Claude Code가 `browserctl mcp`를 등록해 `devtools` 엔진을 쓸 수 있다(2.1.339, 이번 실행 전용 등록으로 `open`·`page` 확인). Codex 등록 검사는 소유자 결정(2026-12-12)으로 BH-6으로 옮겼다(이 Mac에 Codex CLI 없음). `coordination.waited_seconds`는 BrowserHub에만 있는 필드로 유지한다(소유자 결정).
   - Claude Code 2.1.339: 2026-12-12 `scripts/agent-registration-check.py`(일회성 `--strict-mcp-config --mcp-config`, 사용자 설정 변경 없음, 감시자 아래)에서 `open` → `page`로 `Tab: BrowserHub static page … (complete)`, 요소 64개. 정리 뒤 프로세스 0개.
   - Codex: 이 Mac에 Codex CLI가 없어 측정하지 못했다.
 - [x] 단위: `tools/list` 스키마가 mac-cu 2.3.0 `browser`와 같은 액션·엔진 열거값을 가진다(`check-mcp-tools.py`와 같은 방식의 검사). 2026-12-12: `swift test` 30개 통과(BH-2에서 9개 추가: 스키마, FIFO 순서와 보유자에게 보이는 대기자, 시간 초과 `busy`, 죽은 보유자 교체, 연결 끊김 해제, 세션 결과 모양, `verify` 거부). `scripts/check-mcp-tools.py`가 mac-pilot `main`의 정의를 Swift로 실행해 비교: 액션 20개·엔진 3개·속성·타입·`required` 같음, `verify` 없음. 6965390과는 `verify` 하나만 다르다.
@@ -133,7 +133,7 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 - [ ] 파일: `skills/browserhub/SKILL.md`, 참고 문서, 플러그인 매니페스트, `docs/CAPABILITY_LEDGER.md`, README
 - [ ] 변경: mac-cu `references/browser.md`의 엔진 선택·인증·입력 규칙을 옮기고 트리거 문구를 맞춘다.
 - [ ] 결과: 새 세션의 에이전트가 브라우저 작업에 BrowserHub를 고른다.
-- [ ] 실제: 새 Claude Code와 Codex 세션에서 도구 목록과 스킬 노출 확인, 기능 대장에 측정한 항목과 `not measured` 항목을 구분.
+- [ ] 실제: 새 Claude Code와 Codex 세션에서 도구 목록과 스킬 노출 확인(Codex의 `browserctl mcp` 등록 검사 포함, BH-2에서 옮김), 기능 대장에 측정한 항목과 `not measured` 항목을 구분.
 
 ## MP-1 mac-pilot 4.0.0: 브라우저 기능 제거 (운영자 검토, 다른 리포)
 
