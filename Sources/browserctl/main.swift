@@ -4,12 +4,16 @@ import Foundation
 // browserctl: runs the BrowserHub `browser` tool from the command line.
 
 let usage = """
-usage: browserctl --engine devtools <action> [arguments] [options]
-       browserctl --engine devtools --batch      one JSON object of tool arguments per stdin line
+usage: browserctl --engine extension|devtools <action> [arguments] [options]
+       browserctl --engine extension|devtools --batch   one JSON object of tool arguments per stdin line
        browserctl mcp                            MCP server over stdio with the browser tool
        browserctl status                         sessions holding or waiting for a browser engine
+       browserctl --native-host                  the native messaging host that Chrome starts for the extension
 
-Actions (devtools: a separate Chrome with the BrowserHub profile, on an owned loopback port)
+Engines: extension (the user's Chrome with the BrowserHub extension; --profile <id> picks one of several connected
+Chrome profiles; scripts/install-extension.sh sets it up) and devtools (a separate Chrome with the BrowserHub profile,
+on an owned loopback port).
+Actions
   tabs | open <url> | navigate <url> | select_tab <id> | close_tab <id> | back | forward | reload
   page [--text-limit N] [--tree full]       numbered elements and page text
   click <element> [--read]                  refuses a covered, hidden or detached element before input
@@ -19,7 +23,7 @@ Actions (devtools: a separate Chrome with the BrowserHub profile, on an owned lo
   js <expression>
   screenshot --out <file.jpg>
   network [--filter F] [--limit N] | response_body <request_id> | console [--limit N] | cookies
-  quit                                      closes the Chrome that BrowserHub started
+  quit                                      devtools only: closes the Chrome that BrowserHub started
 
 Calls go through the BrowserHub daemon (started on demand, exits 60 s after its last client), which owns the Chrome
 and makes write actions of different sessions wait their turn. network covers requests since the daemon attached.
@@ -65,6 +69,8 @@ func toolArguments(_ words: [String], engine: String) -> [String: Any] {
     return args
 }
 
+// Chrome starts browserctl as the native messaging host of the BrowserHub extension, with the extension's origin.
+if NativeMessaging.isHostLaunch(CommandLine.arguments) { runNativeHost() }
 var words = Array(CommandLine.arguments.dropFirst())
 let version = "0.2.0"
 let executable = Bundle.main.executablePath ?? CommandLine.arguments[0]

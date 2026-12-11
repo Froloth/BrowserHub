@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "BrowserHub",
+  "version": "0.3.0",
+  "description": "Lets BrowserHub (browserctl mcp) operate tabs of this Chrome profile: the browser tool with \"engine\": \"extension\".",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAt6vNvFKGLBGBREBqMHqY+Nlf0UYSYN50PGjOALCWsZXWffmfCsgfzarYeFbq2+0d8PEA1uvF7Na8Q8c/IxQ0GLFqhv2umA4GcfF+8sKnzCEs/nVIsF0Xuh6dU5Qf+3xD4IcDCzCmqL9/YgSdhoZAHBUYAD9cr+YOHiEx9Si05E5b0oPq/1O3PfFKORT6DWyEx8ITQVyhMTPytBuxovLqK7Vkc2z7NG2BRMBAXP7MdRyObFKH092O83JzTqneCKVxMYrVdv9KpXn9dTSUIFgeejuRyyed6tRCti8fZd4XTJMaJn1Lo27cYlk0ofu7XvUYjmPIH23iOHH9zZcb+KbloQIDAQAB",
+  "permissions": ["debugger", "tabs", "nativeMessaging", "alarms", "storage"],
+  "background": {"service_worker": "background.js"}
+}

@@ -10,9 +10,26 @@ Desktop browser automation for AI agents on macOS. BrowserHub reads and operates
 
 > **Status: migration in progress.** This repository is new. The browser engines are moving here from the `browser` tool of [mac-pilot](https://github.com/Froloth/mac-pilot) (`mac-cu`), the same way Xcode Simulator and Apple device automation moved to [GestureHub](https://github.com/Froloth/GestureHub). Until BrowserHub 1.0.0 is released, use the `browser` tool of mac-cu. The plan and its progress are in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md).
 
+## Use the extension engine
+
+`extension` works in your own Chrome profile, with your logins, through the BrowserHub Chrome extension (ID `mkdhchfcbldgnifojkannikdicnnakmd`) and its native messaging host `dev.browserhub.host` (`browserctl --native-host`). It can be installed next to the mac-cu extension; the two do not answer each other.
+
+```sh
+scripts/install-extension.sh        # builds .build/release/browserctl, copies the extension, registers the host
+```
+
+Then, once, in the Chrome profile BrowserHub should use: `chrome://extensions` → Developer mode on → Load unpacked → `~/Library/Application Support/BrowserHub/chrome-extension`. Register the MCP server with the same `browserctl` the script printed (the host serves only that executable). The script changes no Chrome setting; `--uninstall` removes its files.
+
+```sh
+.build/release/browserctl --engine extension tabs
+.build/release/browserctl --engine extension page
+```
+
+When BrowserHub first works in a tab, Chrome shows a bar saying that BrowserHub is debugging the browser. Cancel on that bar stops BrowserHub in that tab for the rest of the browser session; BrowserHub does not attach there again. After 5 idle minutes it detaches. With the extension in more than one Chrome profile, each profile has its own socket; name one with `--profile <id>` (the error lists them). Page scripts run only in an isolated world, input goes only through CDP `Input.*`, and `Runtime.enable` is never sent, so the page sees no automation signal.
+
 ## Try the devtools engine
 
-Only `devtools` is in BrowserHub so far. It is for debugging: a separate Chrome profile on a loopback debugging port, which pages can notice (`navigator.webdriver` is `true`).
+`devtools` is for debugging: a separate Chrome profile on a loopback debugging port, which pages can notice (`navigator.webdriver` is `true`).
 
 ```sh
 swift build

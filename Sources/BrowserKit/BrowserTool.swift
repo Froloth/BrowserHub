@@ -24,22 +24,27 @@ public struct BrowserResult: Equatable {
 /// One owner's `browser` tool. It keeps the last page read per tab, so a repeated `page` returns only the changes.
 public final class BrowserTool {
     private let devTools: DevToolsEngines
+    private let extensions: ExtensionEngines
     private weak var host: BrowserHost?
     private var pages: [String: BrowserPage] = [:]
     private var pageOrder: [String] = []
     private var lastPage: [String: String] = [:]
 
-    public init(devTools: DevToolsEngines = DevToolsEngines(), host: BrowserHost? = nil) {
+    public init(devTools: DevToolsEngines = DevToolsEngines(), extensions: ExtensionEngines = ExtensionEngines(), host: BrowserHost? = nil) {
         self.devTools = devTools
+        self.extensions = extensions
         self.host = host
     }
 
-    func engine(_ name: String, action: String) throws -> BrowserEngine {
+    func engine(_ name: String, action: String, profile: String? = nil) throws -> BrowserEngine {
         switch name {
         case "devtools":
             try host?.approve(engine: name)
             return try devTools.engine(action: action)
-        case "apple_events", "extension":
+        case "extension":
+            try host?.approve(engine: name)
+            return try extensions.engine(action: action, profile: profile)
+        case "apple_events":
             throw BrowserError(.unsupported, "BrowserHub does not have the \(name) engine yet. Use \"engine\": \"devtools\" (a separate Chrome that BrowserHub starts).")
         default: throw BrowserError(.invalidRequest, "engine is \"apple_events\", \"extension\" or \"devtools\".")
         }
@@ -68,7 +73,7 @@ public final class BrowserTool {
         if args["verify"] != nil {
             throw BrowserError(.unsupported, "BrowserHub has no verify: it does not send pages to a decision service. Read the page with the page action instead.")
         }
-        let engine = try self.engine(engineName, action: action)
+        let engine = try self.engine(engineName, action: action, profile: args.str("profile"))
         func req(_ k: String) throws -> String {
             if let v = args.str(k), !v.isEmpty { return v }
             if let v = args[k] as? NSNumber { return v.stringValue }

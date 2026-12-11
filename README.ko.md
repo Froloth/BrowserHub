@@ -10,9 +10,26 @@ macOS에서 AI 에이전트가 데스크톱 브라우저를 다루는 도구입�
 
 > **상태: 이전 작업 중.** 브라우저 엔진을 [mac-pilot](https://github.com/Froloth/mac-pilot)(`mac-cu`)의 `browser` 도구에서 이곳으로 옮기고 있습니다. Xcode 시뮬레이터와 Apple 기기 자동화를 [GestureHub](https://github.com/Froloth/GestureHub)로 옮긴 것과 같은 방식입니다. BrowserHub 1.0.0이 나오기 전까지는 mac-cu의 `browser` 도구를 사용하세요. 계획과 진행 상황은 [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)에 있습니다.
 
+## extension 엔진 쓰기
+
+`extension`은 BrowserHub Chrome 확장(ID `mkdhchfcbldgnifojkannikdicnnakmd`)과 네이티브 메시징 호스트 `dev.browserhub.host`(`browserctl --native-host`)를 거쳐, 로그인된 사용자 본인의 Chrome 프로필에서 동작합니다. mac-cu 확장과 함께 설치해도 서로 응답하지 않습니다.
+
+```sh
+scripts/install-extension.sh        # .build/release/browserctl 빌드, 확장 복사, 호스트 등록
+```
+
+그다음 BrowserHub가 쓸 Chrome 프로필에서 한 번만: `chrome://extensions` → 개발자 모드 켜기 → 압축해제된 확장 프로그램 로드 → `~/Library/Application Support/BrowserHub/chrome-extension`. MCP 서버는 스크립트가 보여 준 것과 같은 `browserctl`로 등록합니다(호스트는 그 실행 파일만 받습니다). 스크립트는 Chrome 설정을 바꾸지 않고, `--uninstall`로 자기 파일을 지웁니다.
+
+```sh
+.build/release/browserctl --engine extension tabs
+.build/release/browserctl --engine extension page
+```
+
+BrowserHub가 탭에서 처음 동작하면 Chrome이 BrowserHub가 브라우저를 디버깅 중이라는 안내 막대를 보여 줍니다. 그 막대에서 취소하면 브라우저를 다시 열 때까지 그 탭에서 멈추고 다시 붙지 않습니다. 5분 동안 쓰지 않으면 분리합니다. 여러 Chrome 프로필에 확장이 있으면 프로필마다 소켓이 따로 있고, `--profile <id>`로 하나를 고릅니다(오류 문구에 목록이 나옵니다). 페이지 스크립트는 격리된 월드에서만 실행하고 입력은 CDP `Input.*`으로만 보내며 `Runtime.enable`을 보내지 않으므로, 페이지에 자동화 신호가 보이지 않습니다.
+
 ## devtools 엔진 써 보기
 
-지금 BrowserHub에는 `devtools` 엔진만 있습니다. 디버깅용입니다. 별도 Chrome 프로필을 loopback 디버깅 포트로 띄우므로 페이지가 알아챌 수 있습니다(`navigator.webdriver`가 `true`).
+`devtools`는 디버깅용입니다. 별도 Chrome 프로필을 loopback 디버깅 포트로 띄우므로 페이지가 알아챌 수 있습니다(`navigator.webdriver`가 `true`).
 
 ```sh
 swift build
