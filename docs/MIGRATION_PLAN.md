@@ -1,0 +1,117 @@
+# mac-cu `browser` → BrowserHub 이전 계획
+
+목표: mac-pilot(`mac-cu`) 2.3.0의 `browser` 도구(`apple_events`, `extension`, `devtools` 엔진), Chrome 확장과 네이티브 메시징 호스트를 BrowserHub로 옮긴다. BrowserHub 1.0.0이 기능 동등성을 증명한 다음에 mac-pilot 3.0.0에서 브라우저 기능을 제거한다. GestureHub 분리(mac-pilot 2.0.0)와 같은 순서다.
+
+원본 기준점: `Froloth/mac-pilot` `6965390` (mac-computer-use 2.3.0)
+- `mac-cu-src/Browser.swift` (856줄): 세 엔진, 페이지 스크립트, `browserTool`, 네이티브 호스트 `runNativeHost`
+- `chrome-extension/` (`manifest.json`, `background.js` 99줄)
+- `tests/browser-safety-selfcheck.swift`, `references/browser.md`, `setup.py`의 `install_chrome_extension`
+- 결합 지점: `main.swift`(도구 스키마·디스패치·네이티브 호스트 진입), `Daemon.swift`(브라우저 자원 대기열), `CoordinationQueue.swift`(`.browser(engine)`), `Decide.swift`(`decide page`), 접근성 세션·앱 승인·창 캡처(`apple_events` 스크린숏)
+
+## 구조 (GestureHub 선례)
+
+| GestureHub | BrowserHub |
+| --- | --- |
+| `GestureKit` 라이브러리 | `BrowserKit`: 엔진, 페이지 스크립트, 대기열, 도구 디스패치 |
+| `gesturectl` CLI, `gesturectl mcp` | `browserctl` CLI, `browserctl mcp`, `browserctl --native-host` |
+| `GestureHub.app` 메뉴 막대 앱 | `BrowserHub.app`: 권한, 세션·대기열 상태, 확장 설치 안내 |
+| 번들 ID `dev.gesturehub.GestureHub` | `dev.browserhub.BrowserHub`, 네이티브 호스트 이름 `dev.browserhub.host` |
+
+## 운영자 결정 (PR 착수 전)
+
+- [ ] **Q1. 페이지 `decide`/`verify`(OpenAI 전송)를 옮길지.** 추천: BrowserHub 1.0.0에서는 제외하고, mac-cu `decide`는 앱·텍스트 입력만 남긴다. 옮기면 `DecisionService`와 키체인 키 관리도 함께 옮겨야 한다.
+- [ ] **Q2. 확장 ID.** 새 확장 키(새 ID)로 바꾸면 사용자가 확장을 한 번 다시 설치해야 한다. 추천: 새 키. 기존 mac-cu 확장과 동시에 설치될 수 있도록 이름과 호스트를 분리한다.
+
+## 프로토타입으로 정할 것
+
+- **P1. 세션 간 조정 방식** (BH-2 전): (a) `BrowserHub.app`이 데몬으로 소켓·대기열을 소유하고 `browserctl mcp`가 클라이언트로 붙는 방식(mac-cu 방식), (b) `browserctl mcp` 프로세스마다 파일 잠금으로 조정하는 방식. 두 에이전트 세션이 같은 Chrome에 `click`을 동시에 보내는 시나리오로 두 방식을 모두 실행해, 순서 보장과 `coordination.waiting` 알림을 비교한다.
+
+## PR 순서와 의존 관계
+
+```
+BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
+                    └─ BH-4 ─┴─ BH-5 ─ BH-6 ─ MP-1
+```
+
+- BH-3과 BH-4는 BH-2 다음에 서로 독립적으로 진행한다(파일이 겹치지 않음: `AppleEvents*.swift` / `Extension*.swift`, `chrome-extension/`).
+- 운영자 검토가 필요한 PR: BH-4(확장 재설치), BH-5(메뉴 막대 UI), MP-1(호환성 깨짐).
+
+---
+
+## BH-0 리포 골격과 계획
+
+- [x] 의존: 없음
+- [x] 파일: `LICENSE`(GPL-3.0), `README.md`, `README.ko.md`, `AGENTS.md`, `THIRD_PARTY_NOTICES.md`, `docs/MIGRATION_PLAN.md`
+- [x] 결과: 퍼블릭 리포 `Froloth/BrowserHub`에 계획과 규칙이 있다.
+- [x] 검증: GitHub 라이선스 API가 `GPL-3.0`을 반환한다. BrickleRex MIT 고지가 mac-pilot 원본과 같다.
+
+## BH-1 BrowserKit 핵심과 `devtools` 엔진
+
+- [ ] 의존: BH-0
+- [ ] 파일: `Package.swift`, `Sources/BrowserKit/*`, `Sources/browserctl/main.swift`, `Tests/BrowserKitTests/*`
+- [ ] 변경: `Browser.swift`의 공통 부분(페이지 스크립트, 순위 후 자르기, `jsString`, `ownedDebuggerURL`, `selectedDevToolsPage`)과 `devtools` 엔진을 옮긴다. 접근성·승인·결정 의존은 프로토콜 경계로 분리한다. CLI: `browserctl --engine devtools page|open|click|fill|js|network|quit`.
+- [ ] 결과: `browserctl`만으로 별도 프로필 Chrome을 열고 페이지를 읽고 클릭할 수 있다.
+- [ ] 단위: `browser-safety-selfcheck`의 모든 사례를 `swift test`로 옮겨 통과(가린 요소 클릭 거부, 소유 포트, 대상 선택, 순위·자르기 안내).
+- [ ] 실제: 로컬 정적 페이지(링크·버튼·입력·가림 요소 포함)를 `devtools`로 열어 `page` → `fill` → `click` → 값 확인, 가린 버튼 `click`은 전송 전 거부. `quit` 뒤 Chrome 프로세스 0개.
+- [ ] 성능: 같은 페이지에서 mac-cu 2.3.0 `browser page`(devtools)의 지연 시간과 출력 글자 수를 먼저 측정한다. 지연 중앙값이 20% 넘게 늘거나 출력이 늘면 실패.
+
+## BH-2 `browserctl mcp`와 세션 조정
+
+- [ ] 의존: BH-1, P1
+- [ ] 파일: `Sources/BrowserKit/MCP*.swift`, `Sources/BrowserKit/Coordination*.swift`, `Sources/browserctl/*`
+- [ ] 변경: mac-cu 2.3.0과 같은 `browser` 도구 스키마(액션 20개, `engine`, `tab`, `element`, `read`, `tree`, `wait`)를 MCP로 제공한다. P1 결과에 따라 대기열을 옮긴다. `initialize`에 짧은 `instructions`를 둔다.
+- [ ] 결과: Claude Code와 Codex가 `browserctl mcp`를 등록해 `devtools` 엔진을 쓸 수 있다.
+- [ ] 단위: `tools/list` 스키마가 mac-cu 2.3.0 `browser`와 같은 액션·엔진 열거값을 가진다(`check-mcp-tools.py`와 같은 방식의 검사).
+- [ ] 실제: 두 MCP 세션이 같은 엔진에 쓰기 액션을 보내면 두 번째가 대기하고 `coordination.waiting`을 받는다. 순서대로 끝난다.
+- [ ] 성능: `tools/list` 응답 크기를 mac-cu `browser` 도구 정의 크기 이하로 유지.
+
+## BH-3 `apple_events` 엔진
+
+- [ ] 의존: BH-2
+- [ ] 파일: `Sources/BrowserKit/AppleEvents*.swift`, 관련 테스트
+- [ ] 변경: Chrome·Chromium·Safari AppleScript 경로, "Apple Events의 JavaScript 허용" 꺼짐 안내, 창 스크린숏(화면 기록 권한), 앱 승인. 권한 주체는 `BrowserHub.app`이다.
+- [ ] 결과: 사용자 로그인 상태의 Chrome과 Safari에서 탭·페이지·클릭·입력이 된다.
+- [ ] 단위: 스크립트 생성과 따옴표 처리, 설정 꺼짐 판정.
+- [ ] 실제: Chrome과 Safari 각각 `tabs` → `page` → `fill` → 값 확인. 설정이 꺼진 브라우저에서는 탭 조작만 되고 `page`는 안내와 함께 거부.
+- [ ] 성능: BH-1 기준과 같은 페이지로 `page` 지연을 mac-cu 2.3.0 `apple_events`와 비교, 20% 초과 증가 시 실패.
+
+## BH-4 `extension` 엔진과 네이티브 호스트 (운영자 검토)
+
+- [ ] 의존: BH-2, Q2
+- [ ] 파일: `chrome-extension/*`, `Sources/BrowserKit/Extension*.swift`, `Sources/browserctl/NativeHost.swift`, 설치 스크립트
+- [ ] 변경: 새 확장 키와 이름 "BrowserHub", 호스트 `dev.browserhub.host`, 프로필별 소켓 분리, 메시지 크기 제한, 디버깅 막대 취소 처리.
+- [ ] 결과: 사용자 Chrome에서 실제 마우스·키 입력, `await` JS, 네트워크·응답 본문이 된다.
+- [ ] 단위: 소켓 경로 검증, 호스트 메시지 크기 제한, 프로필별 소켓 이름.
+- [ ] 실제: Chrome 프로필 두 개에 확장을 설치하고 각 프로필에서 `page`·`click`. 한 프로필이 다른 프로필의 소켓을 지우지 않는다. mac-cu 확장과 동시에 설치된 상태에서도 서로 응답하지 않는다.
+- [ ] 성능: `extension` `page` 지연을 mac-cu 2.3.0과 비교.
+
+## BH-5 BrowserHub.app (운영자 검토)
+
+- [ ] 의존: BH-3, BH-4
+- [ ] 파일: `Sources/BrowserHub/*`, 서명·공증 스크립트
+- [ ] 변경: 메뉴 막대 앱(버전, 연결된 세션과 대기열, 권한 상태와 안내, 확장 설치 안내, 종료). 필요할 때 `browserctl mcp`가 앱을 백그라운드로 실행한다.
+- [ ] 결과: 사용자가 권한과 확장 상태를 한곳에서 확인한다.
+- [ ] 실제: 감시자(마감 시간, 프로세스 수 제한) 아래에서 앱을 띄워 메뉴 항목과 접근성 레이블 확인, 종료 후 프로세스 0개.
+- [ ] 성능: 해당 없음(유휴 CPU 0.5% 이하 확인).
+
+## BH-6 에이전트 스킬, 플러그인, 1.0.0 릴리스
+
+- [ ] 의존: BH-5
+- [ ] 파일: `skills/browserhub/SKILL.md`, 참고 문서, 플러그인 매니페스트, `docs/CAPABILITY_LEDGER.md`, README
+- [ ] 변경: mac-cu `references/browser.md`의 엔진 선택·인증·입력 규칙을 옮기고 트리거 문구를 맞춘다.
+- [ ] 결과: 새 세션의 에이전트가 브라우저 작업에 BrowserHub를 고른다.
+- [ ] 실제: 새 Claude Code와 Codex 세션에서 도구 목록과 스킬 노출 확인, 기능 대장에 측정한 항목과 `not measured` 항목을 구분.
+
+## MP-1 mac-pilot 3.0.0: 브라우저 기능 제거 (운영자 검토, 다른 리포)
+
+- [ ] 의존: BH-6 릴리스
+- [ ] 파일(mac-pilot): `Browser.swift` 삭제, `main.swift`·`Daemon.swift`·`CoordinationQueue.swift`·`Decide.swift`의 브라우저 경로, `chrome-extension/`, `setup.py` 확장 설치, `references/browser.md`, 테스트, 매니페스트·README·CHANGELOG
+- [ ] 변경: `browser` 도구와 `decide page`를 제거하고, 설치 프로그램이 기존 네이티브 호스트 매니페스트와 확장 폴더를 지운다. 이전 안내 문서를 쓴다.
+- [ ] 결과: mac-cu 도구는 `get_app_state`, `act`, `decide`, `tutor` 네 개.
+- [ ] 단위: `check-mcp-tools.py`가 네 도구를 확인, 전체 `scripts/check.sh` 통과.
+- [ ] 실제: 설치된 mac-cu 3.0.0과 BrowserHub 1.0.0을 함께 등록한 새 세션에서 브라우저 작업이 BrowserHub로 처리된다.
+
+## 아직 증명하지 못한 것
+
+- P1의 결론과 Q1·Q2 결정
+- 모든 PR의 실제·성능 항목(아직 측정 전)
