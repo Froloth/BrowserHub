@@ -1,12 +1,27 @@
 # mac-cu `browser` → BrowserHub 이전 계획
 
-목표: mac-pilot(`mac-cu`) 2.3.0의 `browser` 도구(`apple_events`, `extension`, `devtools` 엔진), Chrome 확장과 네이티브 메시징 호스트를 BrowserHub로 옮긴다. BrowserHub 1.0.0이 기능 동등성을 증명한 다음에 mac-pilot 3.0.0에서 브라우저 기능을 제거한다. GestureHub 분리(mac-pilot 2.0.0)와 같은 순서다.
+목표: mac-pilot(`mac-cu`) 2.3.0의 `browser` 도구(`apple_events`, `extension`, `devtools` 엔진), Chrome 확장과 네이티브 메시징 호스트를 BrowserHub로 옮긴다. BrowserHub 1.0.0이 기능 동등성을 증명한 다음에 mac-pilot 4.0.0에서 브라우저 기능을 제거한다(3.0.0은 OpenAI `decide`/`verify` 제거). GestureHub 분리(mac-pilot 2.0.0)와 같은 순서다.
 
 원본 기준점: `Froloth/mac-pilot` `6965390` (mac-computer-use 2.3.0)
 - `mac-cu-src/Browser.swift` (856줄): 세 엔진, 페이지 스크립트, `browserTool`, 네이티브 호스트 `runNativeHost`
 - `chrome-extension/` (`manifest.json`, `background.js` 99줄)
 - `tests/browser-safety-selfcheck.swift`, `references/browser.md`, `setup.py`의 `install_chrome_extension`
-- 결합 지점: `main.swift`(도구 스키마·디스패치·네이티브 호스트 진입), `Daemon.swift`(브라우저 자원 대기열), `CoordinationQueue.swift`(`.browser(engine)`), `Decide.swift`(`decide page`), 접근성 세션·앱 승인·창 캡처(`apple_events` 스크린숏)
+- 결합 지점: `main.swift`(도구 스키마·디스패치·네이티브 호스트 진입), `Daemon.swift`(브라우저 자원 대기열), `CoordinationQueue.swift`(`.browser(engine)`), 접근성 세션·앱 승인·창 캡처(`apple_events` 스크린숏). `decidePage`·`verifyPage`·`pageForDecide`는 옮기지 않는다(Q1).
+
+## 핵심 원칙: 웹사이트가 AI·자동화로 의심하지 않는다
+
+BrowserHub의 가장 중요한 요구 사항이다(2026-12-12). BrowserHub는 사용자의 실제 브라우저에서 사용자 본인이 조작할 때와 구분되지 않는 경로로만 동작한다. 기능 동등성보다 이 원칙이 앞선다. 원본 동작이 원칙과 충돌하면 원본을 옮기지 않고 다시 설계한다.
+
+| 규칙 | mac-cu 2.3.0에서 어긋나는 곳 (`Browser.swift`) |
+| --- | --- |
+| 입력은 신뢰된 이벤트(`isTrusted: true`)만 쓴다: CDP `Input.*` 또는 macOS 입력 이벤트. 페이지 스크립트의 `click()`·`dispatchEvent`로 입력하지 않는다. | `apple_events`의 `click`(`el.click()`), 모든 엔진의 `fill` 폴백(`input`·`change` 합성 이벤트) |
+| 페이지 메인 월드에 전역 값, 래퍼, 속성을 남기지 않는다. 읽기 스크립트는 격리된 월드(isolated world)에서 실행하고, 요소 번호는 BrowserHub 쪽에 보관한다. | `window.__mcuLog`, `console.*` 래퍼, `window.__mcuPage`, `window.__mcuNextId`, DOM `data-mcu` 속성 |
+| 자동화 전용 신호를 켜지 않는다: `navigator.webdriver`, `--enable-automation`, 자동화 안내 막대, `Runtime.enable` 탐지 흔적. | `devtools`의 `Runtime.enable`, 원격 디버깅 포트로 띄운 별도 프로필 |
+| 사용자 프로필과 로그인을 그대로 쓰는 엔진(`extension`, `apple_events`)을 기본으로 한다. `devtools`(별도 프로필)는 디버깅 전용이다. | `devtools`가 권장 엔진처럼 문서화된 부분 |
+
+경계: CAPTCHA와 사람 확인 화면은 풀거나 우회하지 않고 사용자에게 넘긴다. 다른 사람이나 기기로 위장하는 지문 조작, 계정 대량 생성, 요청 속도 제한 우회는 만들지 않는다. 사용자 권한 안에서 사용자 대신 하는 작업만 다룬다.
+
+검증: 저장소 안의 로컬 탐지 점검 페이지(`Tests/Fixtures/signals.html`)가 각 엔진에서 다음을 기록한다. `navigator.webdriver`, 클릭·입력 이벤트의 `isTrusted`, 메인 월드 전역 객체와 `console` 함수의 변경, DOM 속성 변화, CDP 연결 탐지 흔적. 모든 엔진 PR의 실제 검증에 이 페이지의 결과를 넣고, 하나라도 자동화 신호가 보이면 그 PR은 실패다.
 
 ## 구조 (GestureHub 선례)
 
@@ -19,11 +34,12 @@
 
 ## 운영자 결정 (PR 착수 전)
 
-- [ ] **Q1. 페이지 `decide`/`verify`(OpenAI 전송)를 옮길지.** 추천: BrowserHub 1.0.0에서는 제외하고, mac-cu `decide`는 앱·텍스트 입력만 남긴다. 옮기면 `DecisionService`와 키체인 키 관리도 함께 옮겨야 한다.
-- [ ] **Q2. 확장 ID.** 새 확장 키(새 ID)로 바꾸면 사용자가 확장을 한 번 다시 설치해야 한다. 추천: 새 키. 기존 mac-cu 확장과 동시에 설치될 수 있도록 이름과 호스트를 분리한다.
+- [x] **Q1. 페이지 `decide`/`verify`(OpenAI 전송)를 옮길지.** 결정(2026-12-12): 옮기지 않는다. 제어하는 에이전트 외의 곳으로 화면·페이지를 보내는 기능은 BrowserHub와 mac-cu 모두에서 제거한다. mac-cu의 `decide` 도구와 `verify`는 mac-pilot 3.0.0에서 따로 제거한다(BrowserHub 이전과 독립).
+- [x] **Q2. 확장 ID.** 결정(2026-12-12): 새 확장 키(새 ID), 이름 "BrowserHub", 호스트 `dev.browserhub.host`. 이전 기간에 mac-cu 확장과 함께 설치되어도 서로 응답하지 않는다.
 
 ## 프로토타입으로 정할 것
 
+- **P2. 엔진별 자동화 신호** (BH-1 안에서 시작, BH-3·BH-4 전 완료): `signals.html`을 mac-cu 2.3.0의 세 엔진과 BrowserHub 엔진으로 각각 열어 신호를 표로 비교한다. 격리된 월드 실행, `Runtime.enable` 없이 콘솔·예외 수집, CDP `Input`으로 입력하는 방식을 시험 구현으로 확인한다.
 - **P1. 세션 간 조정 방식** (BH-2 전): (a) `BrowserHub.app`이 데몬으로 소켓·대기열을 소유하고 `browserctl mcp`가 클라이언트로 붙는 방식(mac-cu 방식), (b) `browserctl mcp` 프로세스마다 파일 잠금으로 조정하는 방식. 두 에이전트 세션이 같은 Chrome에 `click`을 동시에 보내는 시나리오로 두 방식을 모두 실행해, 순서 보장과 `coordination.waiting` 알림을 비교한다.
 
 ## PR 순서와 의존 관계
@@ -53,6 +69,7 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 - [ ] 결과: `browserctl`만으로 별도 프로필 Chrome을 열고 페이지를 읽고 클릭할 수 있다.
 - [ ] 단위: `browser-safety-selfcheck`의 모든 사례를 `swift test`로 옮겨 통과(가린 요소 클릭 거부, 소유 포트, 대상 선택, 순위·자르기 안내).
 - [ ] 실제: 로컬 정적 페이지(링크·버튼·입력·가림 요소 포함)를 `devtools`로 열어 `page` → `fill` → `click` → 값 확인, 가린 버튼 `click`은 전송 전 거부. `quit` 뒤 Chrome 프로세스 0개.
+- [ ] 자동화 신호: `signals.html`에서 메인 월드 전역·`console` 변경·DOM 속성 0개, 클릭·입력 `isTrusted` 모두 `true`. mac-cu 2.3.0 `devtools`의 같은 측정값을 함께 적는다.
 - [ ] 성능: 같은 페이지에서 mac-cu 2.3.0 `browser page`(devtools)의 지연 시간과 출력 글자 수를 먼저 측정한다. 지연 중앙값이 20% 넘게 늘거나 출력이 늘면 실패.
 
 ## BH-2 `browserctl mcp`와 세션 조정
@@ -72,6 +89,7 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 - [ ] 변경: Chrome·Chromium·Safari AppleScript 경로, "Apple Events의 JavaScript 허용" 꺼짐 안내, 창 스크린숏(화면 기록 권한), 앱 승인. 권한 주체는 `BrowserHub.app`이다.
 - [ ] 결과: 사용자 로그인 상태의 Chrome과 Safari에서 탭·페이지·클릭·입력이 된다.
 - [ ] 단위: 스크립트 생성과 따옴표 처리, 설정 꺼짐 판정.
+- [ ] 자동화 신호: Chrome과 Safari에서 `signals.html` 신호 0개(입력은 macOS 입력 이벤트 또는 동등한 신뢰 경로).
 - [ ] 실제: Chrome과 Safari 각각 `tabs` → `page` → `fill` → 값 확인. 설정이 꺼진 브라우저에서는 탭 조작만 되고 `page`는 안내와 함께 거부.
 - [ ] 성능: BH-1 기준과 같은 페이지로 `page` 지연을 mac-cu 2.3.0 `apple_events`와 비교, 20% 초과 증가 시 실패.
 
@@ -82,6 +100,7 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 - [ ] 변경: 새 확장 키와 이름 "BrowserHub", 호스트 `dev.browserhub.host`, 프로필별 소켓 분리, 메시지 크기 제한, 디버깅 막대 취소 처리.
 - [ ] 결과: 사용자 Chrome에서 실제 마우스·키 입력, `await` JS, 네트워크·응답 본문이 된다.
 - [ ] 단위: 소켓 경로 검증, 호스트 메시지 크기 제한, 프로필별 소켓 이름.
+- [ ] 자동화 신호: 사용자 Chrome에서 `signals.html` 신호 0개.
 - [ ] 실제: Chrome 프로필 두 개에 확장을 설치하고 각 프로필에서 `page`·`click`. 한 프로필이 다른 프로필의 소켓을 지우지 않는다. mac-cu 확장과 동시에 설치된 상태에서도 서로 응답하지 않는다.
 - [ ] 성능: `extension` `page` 지연을 mac-cu 2.3.0과 비교.
 
@@ -102,16 +121,16 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 - [ ] 결과: 새 세션의 에이전트가 브라우저 작업에 BrowserHub를 고른다.
 - [ ] 실제: 새 Claude Code와 Codex 세션에서 도구 목록과 스킬 노출 확인, 기능 대장에 측정한 항목과 `not measured` 항목을 구분.
 
-## MP-1 mac-pilot 3.0.0: 브라우저 기능 제거 (운영자 검토, 다른 리포)
+## MP-1 mac-pilot 4.0.0: 브라우저 기능 제거 (운영자 검토, 다른 리포)
 
 - [ ] 의존: BH-6 릴리스
-- [ ] 파일(mac-pilot): `Browser.swift` 삭제, `main.swift`·`Daemon.swift`·`CoordinationQueue.swift`·`Decide.swift`의 브라우저 경로, `chrome-extension/`, `setup.py` 확장 설치, `references/browser.md`, 테스트, 매니페스트·README·CHANGELOG
-- [ ] 변경: `browser` 도구와 `decide page`를 제거하고, 설치 프로그램이 기존 네이티브 호스트 매니페스트와 확장 폴더를 지운다. 이전 안내 문서를 쓴다.
-- [ ] 결과: mac-cu 도구는 `get_app_state`, `act`, `decide`, `tutor` 네 개.
+- [ ] 파일(mac-pilot): `Browser.swift` 삭제, `main.swift`·`Daemon.swift`·`CoordinationQueue.swift`의 브라우저 경로, `chrome-extension/`, `setup.py` 확장 설치, `references/browser.md`, 테스트, 매니페스트·README·CHANGELOG
+- [ ] 변경: `browser` 도구를 제거하고, 설치 프로그램이 기존 네이티브 호스트 매니페스트와 확장 폴더를 지운다. 이전 안내 문서를 쓴다.
+- [ ] 결과: mac-cu 도구는 `get_app_state`, `act`, `tutor` 세 개(`decide`는 mac-pilot 3.0.0에서 먼저 제거).
 - [ ] 단위: `check-mcp-tools.py`가 네 도구를 확인, 전체 `scripts/check.sh` 통과.
 - [ ] 실제: 설치된 mac-cu 3.0.0과 BrowserHub 1.0.0을 함께 등록한 새 세션에서 브라우저 작업이 BrowserHub로 처리된다.
 
 ## 아직 증명하지 못한 것
 
-- P1의 결론과 Q1·Q2 결정
+- P1, P2의 결론
 - 모든 PR의 실제·성능 항목(아직 측정 전)
