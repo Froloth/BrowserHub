@@ -404,6 +404,20 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         #expect(try !jsCodeIsExpression("for (const a of []) {}\nreturn 1"))
     }
 
+    @Test func safariRefusesTheJSActionBeforeAnythingRunsButKeepsItsOwnReads() throws {
+        let (safari, tab, _) = engine(safari: true)
+        expectError(.refused, containing: "main world") { _ = try safari.runJS("document.title") }
+        #expect(tab.javascripts.isEmpty, "nothing ran in the page")
+        #expect(try safari.cookies().hasPrefix("Cookies that the page can read"))
+        #expect(tab.leftovers.isEmpty)
+        let (chrome, _, _) = engine()
+        #expect(try chrome.runJS("document.title") as? String == "Form", "Chrome runs js in its isolated world")
+        // Through the tool the refusal comes before any AppleScript, so no Safari is needed.
+        expectError(.refused, containing: "main world") {
+            _ = try BrowserTool().call(["action": "js", "engine": "apple_events", "browser": "Safari", "code": "1"])
+        }
+    }
+
     @Test func consoleAndQuitAreRefused() {
         let (e, _, _) = engine()
         expectError(.unsupported, containing: "console") { _ = try e.console(limit: 5) }

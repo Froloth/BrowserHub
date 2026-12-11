@@ -40,6 +40,9 @@ BrowserHub의 가장 중요한 요구 사항이다(2026-12-12). BrowserHub는 �
 
 - [x] **Q1. 페이지 `decide`/`verify`(OpenAI 전송)를 옮길지.** 결정(2026-12-12): 옮기지 않는다. 제어하는 에이전트 외의 곳으로 화면·페이지를 보내는 기능은 BrowserHub와 mac-cu 모두에서 제거한다. mac-cu의 `decide` 도구와 `verify`는 mac-pilot 3.0.0에서 따로 제거한다(BrowserHub 이전과 독립).
 - [x] **Q2. 확장 ID.** 결정(2026-12-12): 새 확장 키(새 ID), 이름 "BrowserHub", 호스트 `dev.browserhub.host`. 이전 기간에 mac-cu 확장과 함께 설치되어도 서로 응답하지 않는다.
+- [x] **Q3. Safari의 `js`.** 결정(2026-12-12): 거부한다. Safari의 AppleScript `do JavaScript`는 격리된 월드 없이 페이지 메인 월드에서만 실행되므로(BH-3 시험 구현에서 확인), `js` 요청은 실행 전에 `effect: refused`로 돌려보낸다. 페이지 읽기와 신뢰된 입력(macOS 입력 이벤트)은 허용한다. BrowserHub 자체의 읽기 스크립트는 전역·속성·래퍼를 남기지 않는 즉시 실행 식이다. 남는 한계: 메인 월드라서 내장 함수를 바꿔치기한 페이지는 이 읽기 호출을 관찰할 수 있다. Chrome의 `execute javascript`는 격리된 월드에서 실행되므로 Chrome의 `js`는 허용한다(DOM만 본다).
+- [x] **Q4. 입력기가 켜진 상태의 `fill`.** 결정(2026-12-12): 거부를 유지한다. 한국어처럼 키를 조합하는 입력 소스가 선택되어 있으면 `fill`은 입력 전에 거부하고, BrowserHub는 입력 소스 설정을 바꾸지 않는다.
+- [x] **Q5. BH-3 실제 검사 방식.** 결정(2026-12-12): 엔진 계약(앞 창의 탭)은 그대로 두고 window id 고정 옵션은 추가하지 않는다. 사용자가 검사 동안 Chrome·Safari 창을 닫거나 최소화하고, `scripts/apple-events-live-check.py`는 최소화되지 않은 창이 하나라도 있으면 시작하지 않는다(창 개수만 세고 제목·URL·탭은 읽지 않음). 앞선 실행 네 번은 검사용 창을 만든 뒤 사용자의 기존 Chrome 창이 다시 앞으로 와서 안전장치에 걸려 멈췄다.
 
 ## 프로토타입으로 정할 것
 

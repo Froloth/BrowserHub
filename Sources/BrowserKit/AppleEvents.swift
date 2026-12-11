@@ -244,9 +244,9 @@ public final class AppleEventsEngine: BrowserEngine {
         return try appleScriptValue(try channel.javascript(appleElementScript(number, refs: refs, body)))
     }
 
-    /// Evaluates `code` in the front tab and returns its JSON value. Chrome runs it in an isolated world (DOM only);
-    /// Safari runs it in the page's main world, where it also sees the page's variables. Code that adds globals is an
-    /// error, and the names are removed again, because pages can see them.
+    /// Evaluates `code` in the front tab and returns its JSON value: BrowserHub's own reads, and the `js` action in
+    /// Chrome (`runJS`). Chrome runs it in an isolated world (DOM only); Safari in the page's main world. Code that adds
+    /// globals is an error, and the names are removed again, because pages can see them.
     public func evaluate(_ code: String) throws -> Any? {
         let script = appleJSWrapper(code, expression: try jsCodeIsExpression(code))
         guard let out = try run(script) as? [String: Any] else { throw BrowserError(.browser, "No result from the page.") }
@@ -256,6 +256,16 @@ public final class AppleEventsEngine: BrowserEngine {
         }
         if let error = out.str("error") { throw BrowserError(.javascript, "JavaScript error: \(error)") }
         return out["value"]
+    }
+
+    /// The `js` action. Safari runs Apple Events JavaScript only in the page's main world, where the caller's code could
+    /// leave values the page sees, so it is refused there (migration plan decision Q3). BrowserHub's own reads still run:
+    /// they are fixed expressions that keep nothing. Chrome runs the code in its isolated world.
+    public func runJS(_ code: String) throws -> Any? {
+        guard !browser.safari else {
+            throw BrowserError(.refused, "js is refused in Safari: Safari runs Apple Events JavaScript in the page's own main world, where code can leave traces the page sees. Use page to read it, or use Chrome (isolated world) or engine devtools.")
+        }
+        return try evaluate(code)
     }
 
     public func network(filter: String?, limit: Int) throws -> String {
@@ -269,7 +279,7 @@ public final class AppleEventsEngine: BrowserEngine {
     }
     /// Console messages need a wrapper around the page's console, which pages can see, so BrowserHub does not collect them.
     public func console(limit: Int) throws -> String {
-        throw BrowserError(.unsupported, "console needs a wrapper around the page's console, which pages can detect. BrowserHub does not read console messages; use js to read page state.")
+        throw BrowserError(.unsupported, "console needs a wrapper around the page's console, which pages can detect. BrowserHub does not read console messages; read page state with page (or js in Chrome).")
     }
     public func cookies() throws -> String {
         listing("Cookies that the page can read (not HttpOnly; use engine devtools for all):",

@@ -26,7 +26,7 @@ Pages cannot tell that BrowserHub is there:
 
 - Page scripts are single expressions that keep nothing in the page: no globals, attributes or wrapped functions. BrowserHub keeps the element numbers and finds an element again by its place in the page and a hash of its tag, labels and link; if it changed, the action is refused before any input.
 - `click`, `fill` and `key` are macOS mouse and key events at the element's place on screen. The browser window must be uncovered there: a covered element, another window over the browser, a hidden tab or a zoom that BrowserHub cannot map is refused before any input. The pointer moves and the browser comes to the front, as when a person clicks.
-- Chrome runs these scripts in an isolated world. Safari runs them in the page's main world, so `js` there also sees the page's variables; code that adds a global is an error, and the global is removed.
+- Chrome runs these scripts in an isolated world, and `js` there sees the DOM only; code that adds a global is an error, and the global is removed. Safari runs them in the page's main world, so `js` is refused in Safari; reading pages and input still work.
 - `console` is refused (it would need a wrapper in the page), and `quit` is for `devtools` only.
 
 The app that runs BrowserHub needs Automation (for the browser), Accessibility (to find the page on screen and post input) and, for `screenshot`, Screen & System Audio Recording permission. Typing needs an ASCII input source such as ABC; with an input method such as Korean selected, `fill` is refused.

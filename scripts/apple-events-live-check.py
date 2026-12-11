@@ -11,7 +11,9 @@ times `page` on Tests/Fixtures/page.html for both tools.
 A watchdog thread enforces a deadline and an exact process budget (one main Chrome and one Safari, two Chromes only
 while the Guest window is being opened; one daemon for this run's BROWSERHUB_HOME). On failure or interruption it
 closes only the windows this run opened and stops only this run's daemon. Run it on an unlocked desktop, alone: it
-moves the pointer and types. It starts only after the desktop has had no input for --idle seconds, and before every
+moves the pointer and types. It does not start while any Chrome or Safari window is open and not minimized (it
+counts windows only, reading no title, URL or tab), and checks that again right before it opens its first window.
+It starts only after the desktop has had no input for --idle seconds, and before every
 step it checks that its test window is still the browser's front window (and, for input, that the browser is the front
 app); if a person took over, it stops.
 Usage: scripts/apple-events-live-check.py --baseline /tmp/bh3-baseline/mac-cu-baseline [--runs 30] [--deadline 420]
@@ -44,6 +46,24 @@ def front_bundle():
     asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
     m = re.search(r'"([^"]+)"', subprocess.run(["lsappinfo", "info", "-only", "bundleid", asn], capture_output=True, text=True).stdout)
     return m.group(1) if m else ""
+
+
+def open_windows():
+    """Non-minimized windows of Chrome and Safari, counted without reading any title, URL or tab."""
+    out = {}
+    for bundle, name, minimized in [("com.google.Chrome", "Google Chrome", "minimized is false"),
+                                    ("com.apple.Safari", "Safari", "miniaturized is false and visible is true")]:
+        if not count(name):
+            raise SystemExit(f"{name} is not running. Start it with no windows open; this check does not launch browsers.")
+        out[name] = int(osa(f'tell application id "{bundle}" to count (every window whose {minimized})'))
+    return out
+
+
+def require_empty_browsers():
+    windows = open_windows()
+    if any(windows.values()):
+        raise SystemExit(f"Not started: the user's browser windows are open ({windows}). Close or minimize every Chrome and "
+                         "Safari window first; the check then opens and closes only its own windows.")
 
 
 current = {}  # the test window the next step must act on: {"bundle", "wid"}
@@ -122,10 +142,22 @@ def element(page, pattern):
     raise AssertionError(f"no element {pattern} in page:\n{page[:600]}")
 
 
-def signals(tool):
-    text, err = tool.call({"action": "js", "code": "document.getElementById('signals').textContent"})
+def read(tool):
+    """The page as text, read with page (tree full). js is refused in Safari, so values come from the element lines and
+    the page text, the same way for both tools and browsers."""
+    text, err = tool.call({"action": "page", "tree": "full", "text_limit": 20000})
     assert text, err
     return text
+
+
+def field_value(page):
+    m = re.search(r'^\d+ input\[text\].*? value="([^"]*)"', page, re.M)
+    return m.group(1) if m else ""
+
+
+def signals(page):
+    m = re.search(r"^SIGNALS \d+[\s\S]*?^events: .*$", page, re.M)
+    return m.group(0) if m else "no signals block"
 
 
 def scenario(tool, bundle):
@@ -134,21 +166,23 @@ def scenario(tool, bundle):
     try:
         tabs, err = tool.call({"action": "tabs"})
         out["tabs"] = "front tab listed" if tabs and re.search(r"^1\.1 \* BrowserHub signals — ", tabs, re.M) else f"FAIL {err or 'test tab not first'}"
-        t = time.perf_counter(); page, err = tool.call({"action": "page", "tree": "full"}); out["page ms"] = round((time.perf_counter() - t) * 1000, 1)
-        assert page, err
+        t = time.perf_counter(); page = read(tool); out["page ms"] = round((time.perf_counter() - t) * 1000, 1)
         name, go, covered = element(page, "input[text]"), element(page, 'button "Go"'), element(page, 'button "Covered"')
         time.sleep(0.6)
-        out["signals after page"] = signals(tool).split("\n")[0]
+        out["signals after page"] = signals(read(tool)).split("\n")[0]
         for text in ["에이다 ✓", "Ada Lovelace"]:
             t = time.perf_counter(); r = tool.call({"action": "fill", "element": name, "text": text})
             out[f"fill {text}"] = (r[0] or r[1], round((time.perf_counter() - t) * 1000))
-            out[f"value after fill {text}"] = tool.call({"action": "js", "code": "document.getElementById('name').value"})[0]
+            out[f"value after fill {text}"] = field_value(read(tool))
         out["click Go"] = tool.call({"action": "click", "element": go})
-        out["result"] = tool.call({"action": "js", "code": "document.getElementById('result').textContent"})[0]
         out["click Covered"] = tool.call({"action": "click", "element": covered})
-        out["covered result"] = tool.call({"action": "js", "code": "document.getElementById('covered-result').textContent"})[0]
         time.sleep(0.6)
-        out["signals"] = signals(tool)
+        page = read(tool)
+        out["result"] = re.search(r"^Go (.*)$", page, re.M).group(1) if re.search(r"^Go (.*)$", page, re.M) else "?"
+        out["covered result"] = "covered not clicked" if "covered not clicked" in page else "covered was clicked" if "covered was clicked" in page else "?"
+        out["signals"] = signals(page)
+        if bundle == "com.apple.Safari":
+            out["js in Safari"] = tool.call({"action": "js", "code": "1"})
     finally:
         close_window(bundle, wid)
     return out
@@ -175,7 +209,8 @@ def covered_by_other(tool, bundle, other):
         if osa(f'tell application id "{bundle}" to id of window 1') != wid:
             raise TakenOver("the test window is no longer window 1")
         current.clear()
-        result = tool.call({"action": "js", "code": "document.getElementById('result').textContent"})[0]
+        page = read(tool)
+        result = "not clicked" if re.search(r"^Go not clicked$", page, re.M) else "clicked"
         return {"click under another window": r, "result": result}
     finally:
         close_window(bundle, wid)
@@ -227,6 +262,7 @@ def main():
     ap.add_argument("--idle", type=float, default=60, help="seconds without input before starting")
     ap.add_argument("--wait", type=float, default=1800, help="longest wait for an idle desktop")
     a = ap.parse_args()
+    require_empty_browsers()
     waited = time.monotonic()
     while idle_seconds() < a.idle:
         if time.monotonic() - waited > a.wait:
@@ -254,6 +290,7 @@ def main():
     def interrupted(signum, frame):
         raise Interrupted(failure[-1] if failure else f"signal {signum}")
 
+    require_empty_browsers()
     signal.signal(signal.SIGTERM, interrupted); signal.signal(signal.SIGINT, interrupted)
     threading.Thread(target=watchdog, daemon=True).start()
     asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()

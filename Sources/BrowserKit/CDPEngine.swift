@@ -27,8 +27,11 @@ public protocol BrowserEngine: AnyObject {
     func quit() throws
     /// One read of the page as `BrowserPage` takes it. CDP engines run `pageScript` in their isolated world.
     func pageData(textLimit: Int) throws -> [String: Any]
+    /// The `js` action: the caller's code. An engine that cannot run it without leaving traces in the page refuses.
+    func runJS(_ code: String) throws -> Any?
 }
 public extension BrowserEngine {
+    func runJS(_ code: String) throws -> Any? { try evaluate(code) }
     func pageData(textLimit: Int) throws -> [String: Any] { try evaluate(pageScript(textLimit: textLimit)) as? [String: Any] ?? [:] }
 }
 

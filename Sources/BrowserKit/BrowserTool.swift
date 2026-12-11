@@ -90,7 +90,7 @@ public final class BrowserTool {
         case "select_tab": let t = try req("tab"); try engine.nav(action, t); text = "Selected tab \(t)."
         case "close_tab": let t = try req("tab"); try engine.nav(action, t); text = "Closed tab \(t)."
         case "back", "forward", "reload": try engine.nav(action, ""); text = "\(action): " + (try wait15())
-        case "js": text = json(try engine.evaluate(try req("code")))
+        case "js": text = json(try engine.runJS(try req("code")))
         case "page": text = try pageResponse(engine, engineName: engineName, args: args)
         case "click": text = try engine.click(try idx())
         case "fill": text = try engine.fill(try idx(), args.str("text") ?? "")
