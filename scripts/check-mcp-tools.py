@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Compares the `browser` tool of `browserctl mcp` tools/list with mac-cu 3.0.0's, and checks its size.
+
+The mac-cu definition comes from mac-pilot `main` main.swift: its schema helpers and the `browser` toolDef are cut out
+and run as a Swift script that prints the JSON, so nothing of mac-cu is built or started and no daemon is reached.
+browserctl answers initialize and tools/list without starting its daemon (only tools/call does).
+Usage: scripts/check-mcp-tools.py [--mac-pilot /path/to/mac-pilot] [--ref main]
+"""
+import argparse, json, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = "mac-computer-use/skills/mac-computer-use/scripts/mac-cu-src/main.swift"
+
+
+def mac_cu_browser(repo, ref):
+    main = subprocess.run(["git", "-C", repo, "show", f"{ref}:{SRC}"], check=True, capture_output=True, text=True).stdout
+    helpers = main[main.index("private func p("):main.index("private let guidesP")]
+    start = main.index('    toolDef("browser"')
+    end = main.index('req: ["action"]),', start) + len('req: ["action"])')
+    script = ("import Foundation\n" + helpers.replace("private ", "")
+              + 'let engines = ["apple_events", "extension", "devtools"]\n'
+              + 'let treeP: [String: Any] = ' + main[main.index("private let treeP: [String: Any] = ") + len("private let treeP: [String: Any] = "):].split("\n", 1)[0] + "\n"
+              + "let browser = " + main[start:end].strip() + "\n"
+              + 'print(String(decoding: try! JSONSerialization.data(withJSONObject: browser, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self))\n')
+    with tempfile.TemporaryDirectory() as d:
+        path = Path(d) / "browser.swift"
+        path.write_text(script)
+        out = subprocess.run(["swift", str(path)], check=True, capture_output=True, text=True, timeout=300).stdout
+    return json.loads(out)
+
+
+def browserhub_tools():
+    subprocess.run(["swift", "build", "--package-path", str(ROOT), "--product", "browserctl"], check=True, capture_output=True)
+    lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
+             {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
+    with tempfile.TemporaryDirectory() as home:
+        out = subprocess.run([str(ROOT / ".build/debug/browserctl"), "mcp"], input="".join(json.dumps(l) + "\n" for l in lines),
+                             capture_output=True, text=True, timeout=30, env={"BROWSERHUB_HOME": home, "PATH": "/usr/bin:/bin"}).stdout
+        if (Path(home) / "daemon.lock").exists():
+            sys.exit("FAIL: tools/list started the daemon")
+    replies = {r["id"]: r for r in map(json.loads, out.splitlines())}
+    return replies[1]["result"], replies[2]["result"]["tools"]
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mac-pilot", default="/Users/oozoofrog/develop/plugins/mac-pilot")
+    ap.add_argument("--ref", default="main")
+    a = ap.parse_args()
+    theirs = mac_cu_browser(a.mac_pilot, a.ref)
+    init, tools = browserhub_tools()
+    fails = []
+    if [t["name"] for t in tools] != ["browser"]:
+        fails.append(f"tools/list names {[t['name'] for t in tools]}")
+    ours = tools[0]
+    tp, op = theirs["inputSchema"]["properties"], ours["inputSchema"]["properties"]
+    for key in ("action", "engine"):
+        if tp[key]["enum"] != op[key]["enum"]:
+            fails.append(f"{key} enum differs: {op[key]['enum']} vs {tp[key]['enum']}")
+    if set(tp) != set(op):
+        fails.append(f"properties differ: only BrowserHub {sorted(set(op) - set(tp))}, only mac-cu {sorted(set(tp) - set(op))}")
+    for key in set(tp) & set(op):
+        if tp[key].get("type") != op[key].get("type"):
+            fails.append(f"{key} type {op[key].get('type')} vs {tp[key].get('type')}")
+    if "verify" in op:
+        fails.append("verify is offered")
+    if theirs["inputSchema"].get("required") != ours["inputSchema"].get("required"):
+        fails.append("required differs")
+    size = lambda t: len(json.dumps(t, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode())
+    print(f"mac-cu {a.ref} browser: {len(tp['action']['enum'])} actions, engines {tp['engine']['enum']}, {size(theirs)} bytes")
+    print(f"BrowserHub browser:   {len(op['action']['enum'])} actions, engines {op['engine']['enum']}, {size(ours)} bytes")
+    print(f"BrowserHub initialize instructions: {len(init.get('instructions', ''))} chars")
+    if size(ours) > size(theirs):
+        fails.append(f"tools/list browser definition is larger ({size(ours)} > {size(theirs)} bytes)")
+    if fails:
+        sys.exit("FAIL: " + "; ".join(fails))
+    print("PASS same actions, engines, properties, types and required; no verify; not larger")
+
+
+if __name__ == "__main__":
+    main()

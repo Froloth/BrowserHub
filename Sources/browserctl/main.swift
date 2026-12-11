@@ -21,7 +21,8 @@ Actions (devtools: a separate Chrome with the BrowserHub profile, on an owned lo
   network [--filter F] [--limit N] | response_body <request_id> | console [--limit N] | cookies
   quit                                      closes the Chrome that BrowserHub started
 
-Each run connects again, so network, console and page changes cover that run only; --batch keeps them.
+Calls go through the BrowserHub daemon (started on demand, exits 60 s after its last client), which owns the Chrome
+and makes write actions of different sessions wait their turn. network covers requests since the daemon attached.
 Results go to stdout. Errors go to stderr with exit 1; usage errors exit 64.
 BROWSERHUB_HOME sets the folder of the profile and state file (default ~/Library/Application Support/BrowserHub).
 """
@@ -67,8 +68,6 @@ func toolArguments(_ words: [String], engine: String) -> [String: Any] {
 var words = Array(CommandLine.arguments.dropFirst())
 let version = "0.2.0"
 let executable = Bundle.main.executablePath ?? CommandLine.arguments[0]
-// P1 prototype switch: BROWSERHUB_COORDINATION=daemon (default) or lock.
-let lockMode = ProcessInfo.processInfo.environment["BROWSERHUB_COORDINATION"] == "lock"
 if words == ["daemon"] { runBrowserDaemon() }
 if words == ["status"] {
     let reply = DaemonClient(identity: SessionIdentity.detect(), executable: executable).status()
@@ -77,14 +76,9 @@ if words == ["status"] {
     exit(0)
 }
 if words == ["mcp"] {
-    let identity = SessionIdentity.detect()
-    if lockMode {
-        let session = BrowserSession(identity: identity, tool: BrowserTool(), coordination: LockCoordination(home: .standard))
-        runMCPServer(version: version, call: session.call)
-    } else {
-        let client = DaemonClient(identity: identity, executable: executable)
-        runMCPServer(version: version, call: client.call)
-    }
+    // Every MCP session is a client of one daemon, which owns the engines and the queue (migration plan P1).
+    let client = DaemonClient(identity: SessionIdentity.detect(), executable: executable)
+    runMCPServer(version: version, call: client.call)
     exit(0)
 }
 if words.isEmpty || words.contains("--help") || words.contains("-h") { print(usage); exit(words.isEmpty ? 64 : 0) }
@@ -93,7 +87,16 @@ if let at = words.firstIndex(of: "--engine") {
     guard at + 1 < words.count else { fail(usage, 64) }
     engine = words[at + 1]; words.removeSubrange(at...at + 1)
 }
-let tool = BrowserTool()
+// Command-line calls go through the daemon too, so they wait for MCP sessions and keep the engine state between runs.
+let client = DaemonClient(identity: SessionIdentity.detect(), executable: executable)
+
+/// The text, image, error and error kind of an MCP tool result.
+func unpack(_ result: [String: Any]) -> (text: String, jpeg: String?, error: Bool, kind: String?) {
+    let content = result["content"] as? [[String: Any]] ?? []
+    let text = content.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined(separator: "\n")
+    let jpeg = content.first { $0["type"] as? String == "image" }?["data"] as? String
+    return (text, jpeg, result["isError"] as? Bool == true, (result["structuredContent"] as? [String: Any])?["kind"] as? String)
+}
 
 if words == ["--batch"] {
     // One reply line per request line: {"text": …, "jpeg"?: …} or {"error": …, "kind": …}.
@@ -102,12 +105,9 @@ if words == ["--batch"] {
         var reply: [String: Any]
         if var args = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] {
             if args["engine"] == nil { args["engine"] = engine }
-            do {
-                let result = try tool.call(args)
-                reply = ["text": result.text]
-                if let jpeg = result.jpeg { reply["jpeg"] = jpeg }
-            } catch let error as BrowserError { reply = ["error": error.message, "kind": error.kind.rawValue] }
-            catch { reply = ["error": "\(error)", "kind": "browser"] }
+            let r = unpack(client.call(args))
+            reply = r.error ? ["error": r.text, "kind": r.kind ?? "browser"] : ["text": r.text]
+            if let jpeg = r.jpeg { reply["jpeg"] = jpeg }
         } else {
             reply = ["error": "Each line is one JSON object of browser tool arguments.", "kind": "invalidRequest"]
         }
@@ -120,19 +120,13 @@ if words == ["--batch"] {
 var args = toolArguments(words, engine: engine)
 let out = args.removeValue(forKey: "out") as? String
 if args.str("action") == "screenshot", out == nil { fail("screenshot needs --out <file.jpg>.", 64) }
-do {
-    let result = try tool.call(args)
-    if let jpeg = result.jpeg, let out {
-        guard let data = Data(base64Encoded: jpeg) else { fail("The screenshot was not a JPEG.", 1) }
-        try data.write(to: URL(fileURLWithPath: out))
-        print(result.text + " Saved to \(out).")
-    } else {
-        print(result.text)
-    }
-} catch let error as BrowserError {
-    fail(error.message, error.kind == .invalidRequest ? 64 : 1)
-} catch {
-    fail("\(error)", 1)
+let result = unpack(client.call(args))
+if result.error { fail(result.text, result.kind == BrowserError.Kind.invalidRequest.rawValue ? 64 : 1) }
+if let jpeg = result.jpeg, let out {
+    guard let data = Data(base64Encoded: jpeg), (try? data.write(to: URL(fileURLWithPath: out))) != nil else { fail("Could not save the screenshot to \(out).", 1) }
+    print(result.text + " Saved to \(out).")
+} else {
+    print(result.text)
 }
 
 private extension Dictionary where Key == String, Value == Any {

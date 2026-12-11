@@ -14,8 +14,10 @@ export BROWSERHUB_HOME="$run/home"
 profile="$BROWSERHUB_HOME/devtools-profile"
 page_url="file://$root/Tests/Fixtures/signals.html"
 
-profile_pids() { pgrep -f -- "--user-data-dir=$profile" 2>/dev/null; }
-main_pids() { for p in $(profile_pids); do ps -o comm= -p $p | grep -q 'Google Chrome$' && echo $p; done; true; }
+# browserctl calls go through a daemon started on demand; it records its pid in daemon.lock.
+daemon_pid() { local p=$(cat "$BROWSERHUB_HOME/daemon.lock" 2>/dev/null); [[ -n $p ]] && ps -o args= -p $p 2>/dev/null | grep -q 'browserctl daemon' && print $p; true; }
+profile_pids() { pgrep -f -- "--user-data-dir=$profile" 2>/dev/null; daemon_pid; }
+main_pids() { for p in $(pgrep -f -- "--user-data-dir=$profile" 2>/dev/null); do ps -o comm= -p $p | grep -q 'Google Chrome$' && echo $p; done; true; }
 cleanup() {
   for i in 1 2 3; do
     local owned=($(profile_pids))
@@ -66,10 +68,13 @@ sleep 0.6
 signals=$(ctl js "document.getElementById('signals').textContent") || fail "signals"
 print -r -- "$signals"
 ctl quit || fail "quit"
+kill $(daemon_pid) 2>/dev/null
 for i in {1..20}; do (( $(profile_pids | wc -l) == 0 )) && break; sleep 0.25; done
 left=$(profile_pids | wc -l | tr -d ' ')
-print "processes of this run's profile after quit: $left"
+print "processes of this run's profile and daemon after quit: $left"
 (( left == 0 )) || fail "processes remain after quit"
 print "PASS page, fill, click, value check, covered-click refusal, quit with no process left"
-[[ $(print -r -- "$signals" | head -1) == 'SIGNALS 0' ]] || fail "automation signals seen (see the counts above)"
-print "PASS no automation signals"
+# The plan allows one signal for devtools only: navigator.webdriver of the Chrome started with a debugging port.
+other=$(( $(print -r -- "$signals" | head -1 | cut -d' ' -f2) - $(print -r -- "$signals" | grep '^webdriver ' | cut -d' ' -f2) ))
+(( other == 0 )) || fail "automation signals other than the devtools navigator.webdriver exception (see the counts above)"
+print "PASS no automation signals besides the allowed devtools navigator.webdriver"

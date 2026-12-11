@@ -1,5 +1,5 @@
-// P1 option (a): one resident process owns the coordination queue and the engines; every `browserctl mcp` is a
-// client of its Unix socket. Socket layout and peer checks follow mac-pilot 6965390 Daemon.swift and Support.swift.
+// One resident process owns the coordination queue and the engines; every `browserctl mcp` is a client of its Unix
+// socket (migration plan P1, option a). BrowserHub.app hosts the same daemon in BH-5. Socket layout and peer checks follow mac-pilot 6965390 Daemon.swift and Support.swift.
 import Darwin
 import Foundation
 

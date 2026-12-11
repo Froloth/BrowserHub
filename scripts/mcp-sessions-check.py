@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""P1 and BH-2 live check: several `browserctl mcp` sessions send write actions to the same devtools Chrome.
+"""BH-2 live check (P1 measured the lock-file option with the prototype commit 2357965): several `browserctl mcp` sessions send write actions to the same devtools Chrome.
 
 Scenarios on Tests/Fixtures/queue.html, where each button takes about 400 ms to handle a click:
   order      sessions A, B, C click their buttons 100 ms apart; the page must log A,B,C; B and C must report waiting
              time, and A's result must name the sessions waiting behind it (coordination.waiting).
   crash      A clicks, B clicks 100 ms later, A's MCP process is killed with SIGKILL 200 ms after its click; B must finish.
-  daemon     (daemon mode) the daemon is killed with SIGKILL between calls; the next call must work.
+  daemon     the daemon is killed with SIGKILL between calls; the next call must work.
   latency    one session, `page` tree:full, median over --runs calls.
 
 Every run uses its own BROWSERHUB_HOME. A watchdog thread enforces a deadline, a budget of one main Chrome for the
 run's profile and one daemon for its home, and on failure or interruption kills only those processes.
-Usage: scripts/p1-coordination.py --mode daemon|lock [--rounds 5] [--runs 30] [--deadline 180] [--keep-home DIR]
+Usage: scripts/p1-coordination.py [--rounds 5] [--runs 30] [--deadline 180] [--keep-home DIR]
 """
 import argparse, json, os, signal, statistics, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -108,7 +108,7 @@ def timed_calls(plan):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["daemon", "lock"], required=True)
+    ap.add_argument("--mode", choices=["daemon"], default="daemon")
     ap.add_argument("--rounds", type=int, default=5)
     ap.add_argument("--runs", type=int, default=30)
     ap.add_argument("--deadline", type=float, default=180)
@@ -117,7 +117,7 @@ def main():
     home = Path(tempfile.mkdtemp(prefix="bh-p1.")) / "home"
     home.mkdir(parents=True)
     profile = home / "devtools-profile"
-    env = dict(os.environ, BROWSERHUB_HOME=str(home), BROWSERHUB_COORDINATION=a.mode)
+    env = dict(os.environ, BROWSERHUB_HOME=str(home))
     failure, me, done = [], os.getpid(), threading.Event()
 
     def watchdog():
@@ -140,6 +140,8 @@ def main():
         A, B, C = (Session(n, env) for n in "ABC")
         sessions += [A, B, C]
         r, text = A.call({"action": "open", "url": QUEUE}); assert not r.get("isError"), text
+        r, text = A.call({"action": "console"})
+        report["console"] = text if r.get("isError") else "NOT REFUSED: " + text
         r, page = A.call({"action": "page", "tree": "full"})
         buttons = {n: element(page, n) for n in "ABC"}
 

@@ -45,6 +45,7 @@ BrowserHub의 가장 중요한 요구 사항이다(2026-12-12). BrowserHub는 �
 
 - **P2. 엔진별 자동화 신호** (BH-1 안에서 시작, BH-3·BH-4 전 완료): `signals.html`을 mac-cu 2.3.0의 세 엔진과 BrowserHub 엔진으로 각각 열어 신호를 표로 비교한다. 격리된 월드 실행, `Runtime.enable` 없이 콘솔·예외 수집, CDP `Input`으로 입력하는 방식을 시험 구현으로 확인한다.
 - **P1. 세션 간 조정 방식** (BH-2 전): (a) `BrowserHub.app`이 데몬으로 소켓·대기열을 소유하고 `browserctl mcp`가 클라이언트로 붙는 방식(mac-cu 방식), (b) `browserctl mcp` 프로세스마다 파일 잠금으로 조정하는 방식. 두 에이전트 세션이 같은 Chrome에 `click`을 동시에 보내는 시나리오로 두 방식을 모두 실행해, 순서 보장과 `coordination.waiting` 알림을 비교한다.
+  - 결론(2026-12-12): **(a) 데몬.** 두 방식을 `browserctl mcp`에 시험 구현해(커밋 2357965) `Tests/Fixtures/queue.html`(버튼마다 클릭 처리 약 400 ms)에서 세 세션 A·B·C가 100 ms 간격으로 `click`했다. 둘 다 5/5 라운드 순서 `A,B,C`, B·C 대기 약 0.31·0.63초, A의 결과에 B·C가 `coordination.waiting`으로 표시됐다. 차이: A의 MCP 프로세스를 클릭 도중 SIGKILL하면 (a)는 A의 클릭이 데몬 안에서 끝난 뒤 B가 시작하고(B 대기 0.31초), (b)는 커널이 잠금을 바로 풀어 A의 입력이 처리 중인데 B가 들어간다(B 대기 0.12초). (a)는 모든 세션이 CDP 연결·선택 탭·network 기록을 공유하고, (b)는 프로세스마다 연결이 따로라 상태 파일로 탭 선택을 맞춰야 한다. 데몬을 호출 사이에 죽이면 다음 호출이 재시작까지 144~161 ms, 호출 도중에 죽이면 그 호출은 `effect: unverifiable` 오류이고 다음 호출은 256~260 ms. 한 세션 `page` 지연 중앙값은 (a) 0.64~0.86 ms, (b) 0.44 ms. BH-5 메뉴 막대 앱은 같은 데몬을 품어 대기열을 메모리에서 바로 보여 줄 수 있다.
 
 ## PR 순서와 의존 관계
 
@@ -83,13 +84,17 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 
 ## BH-2 `browserctl mcp`와 세션 조정
 
-- [ ] 의존: BH-1, P1
-- [ ] 파일: `Sources/BrowserKit/MCP*.swift`, `Sources/BrowserKit/Coordination*.swift`, `Sources/browserctl/*`
-- [ ] 변경: mac-cu 2.3.0과 같은 `browser` 도구 스키마(액션 20개, `engine`, `tab`, `element`, `read`, `tree`, `wait`)를 MCP로 제공한다. P1 결과에 따라 대기열을 옮긴다. `initialize`에 짧은 `instructions`를 둔다.
+- [x] 의존: BH-1, P1
+- [x] 파일: `Sources/BrowserKit/MCP.swift`, `Sources/BrowserKit/Coordination.swift`, `Sources/BrowserKit/Daemon.swift`, `Sources/browserctl/main.swift`, `Tests/BrowserKitTests/MCPCoordinationTests.swift`, `Tests/Fixtures/queue.html`, `scripts/check-mcp-tools.py`·`mcp-sessions-check.py`·`agent-registration-check.py`
+- [x] 변경: mac-cu 2.3.0과 같은 `browser` 도구 스키마(액션 20개, `engine`, `tab`, `element`, `read`, `tree`, `wait`)를 MCP로 제공한다. P1 결과에 따라 대기열을 옮긴다. `initialize`에 짧은 `instructions`를 둔다.
+  - 스키마는 mac-cu 3.0.0(`main`)의 `browser`와 같다(2.3.0에서 `verify`만 뺌, Q1). 설명 문구만 BrowserHub 상태에 맞췄다. 아직 없는 엔진(`apple_events`, `extension`)과 `console`은 `isError`와 `structuredContent.kind: "unsupported"`로 거부한다.
+  - `browserctl daemon`(필요할 때 `browserctl mcp`가 띄우고, 마지막 클라이언트 뒤 60초에 끝남)이 엔진과 대기열을 소유한다. `browserctl mcp`, 한 번 실행하는 `browserctl`, `--batch`가 모두 그 클라이언트다. 쓰기 액션만 `browser:<engine>`을 FIFO로 잡고 읽기 액션은 기다리지 않는다(mac-cu와 같음). 보유자 결과에 `coordination.waiting`, 기다린 세션 결과에 `coordination.waited_seconds`(BrowserHub 추가)를 넣는다. 연결이 끊긴 세션과 죽은 프로세스의 보유·대기는 바로 푼다. `browserctl status`가 보유자와 대기열을 보여 준다.
 - [ ] 결과: Claude Code와 Codex가 `browserctl mcp`를 등록해 `devtools` 엔진을 쓸 수 있다.
-- [ ] 단위: `tools/list` 스키마가 mac-cu 2.3.0 `browser`와 같은 액션·엔진 열거값을 가진다(`check-mcp-tools.py`와 같은 방식의 검사).
-- [ ] 실제: 두 MCP 세션이 같은 엔진에 쓰기 액션을 보내면 두 번째가 대기하고 `coordination.waiting`을 받는다. 순서대로 끝난다.
-- [ ] 성능: `tools/list` 응답 크기를 mac-cu `browser` 도구 정의 크기 이하로 유지.
+  - Claude Code 2.1.339: 2026-12-12 `scripts/agent-registration-check.py`(일회성 `--strict-mcp-config --mcp-config`, 사용자 설정 변경 없음, 감시자 아래)에서 `open` → `page`로 `Tab: BrowserHub static page … (complete)`, 요소 64개. 정리 뒤 프로세스 0개.
+  - Codex: 이 Mac에 Codex CLI가 없어 측정하지 못했다.
+- [x] 단위: `tools/list` 스키마가 mac-cu 2.3.0 `browser`와 같은 액션·엔진 열거값을 가진다(`check-mcp-tools.py`와 같은 방식의 검사). 2026-12-12: `swift test` 30개 통과(BH-2에서 9개 추가: 스키마, FIFO 순서와 보유자에게 보이는 대기자, 시간 초과 `busy`, 죽은 보유자 교체, 연결 끊김 해제, 세션 결과 모양, `verify` 거부). `scripts/check-mcp-tools.py`가 mac-pilot `main`의 정의를 Swift로 실행해 비교: 액션 20개·엔진 3개·속성·타입·`required` 같음, `verify` 없음. 6965390과는 `verify` 하나만 다르다.
+- [x] 실제: 두 MCP 세션이 같은 엔진에 쓰기 액션을 보내면 두 번째가 대기하고 `coordination.waiting`을 받는다. 순서대로 끝난다. 2026-12-12 `scripts/mcp-sessions-check.py`(감시자: 마감 180초, 이 실행의 주 Chrome 1개·데몬 1개 예산): 세 세션 5/5 라운드 `A,B,C`, 끝난 시각 약 0.41·0.83·1.25초, 대기 0·0.31·0.63초, A의 결과에 B·C가 대기 1·2번으로 표시. 세션 비정상 종료·데몬 재시작은 P1 결론과 같다. `console`은 거부. `quit` 뒤 Chrome·데몬 0개. BH-1 `devtools-live-check.sh`도 데몬을 거쳐 다시 통과했다.
+- [x] 성능: `tools/list` 응답 크기를 mac-cu `browser` 도구 정의 크기 이하로 유지. `browser` 정의 1433 B(mac-cu 3.0.0 1442 B, 정렬된 키·공백 없는 JSON). `initialize` 안내 289자.
 
 ## BH-3 `apple_events` 엔진
 
@@ -141,6 +146,7 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 
 ## 아직 증명하지 못한 것
 
-- P1의 결론. P2는 `devtools`만 측정했다(BH-1). `extension`·`apple_events`는 BH-3·BH-4 전에 측정한다.
+- P2는 `devtools`만 측정했다(BH-1). `extension`·`apple_events`는 BH-3·BH-4 전에 측정한다.
 - `devtools`의 `navigator.webdriver` `true`가 `--remote-debugging-port` 때문인지(디버깅 포트 없이 띄운 Chrome과의 비교)
-- 모든 PR의 실제·성능 항목(아직 측정 전)
+- Codex에서 `browserctl mcp` 사용(BH-2, Codex CLI 없음)
+- BH-3 이후 PR의 실제·성능 항목(아직 측정 전)

@@ -91,30 +91,32 @@ public final class BrowserSession {
     }
 }
 
+/// The reply to one MCP JSON-RPC request, or nil for a notification.
+public func mcpReply(_ req: [String: Any], version: String, call: ([String: Any]) -> [String: Any]) -> [String: Any]? {
+    guard let method = req.str("method"), let id = req["id"] else { return nil }
+    let params = req.dict("params") ?? [:]
+    var out: [String: Any] = ["jsonrpc": "2.0", "id": id]
+    switch method {
+    case "initialize":
+        out["result"] = ["protocolVersion": params.str("protocolVersion") ?? "2025-06-18", "capabilities": ["tools": [String: Any]()],
+                         "serverInfo": ["name": "browserhub", "version": version], "instructions": serverInstructions]
+    case "tools/list": out["result"] = ["tools": [browserToolDefinition]]
+    case "tools/call":
+        if params.str("name") == "browser" { out["result"] = call(params.dict("arguments") ?? [:]) }
+        else { out["result"] = ["content": [["type": "text", "text": "Unknown tool \(params.str("name") ?? "")."]], "isError": true] }
+    case "ping": out["result"] = [String: Any]()
+    default: out["error"] = ["code": -32601, "message": "Method not found: \(method)"]
+    }
+    return out
+}
+
 /// MCP JSON-RPC over newline-delimited stdio. `call` runs tools/call of `browser`.
 public func runMCPServer(version: String, call: @escaping ([String: Any]) -> [String: Any]) {
-    func reply(_ obj: [String: Any]) {
-        let data = (try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes])) ?? Data()
-        FileHandle.standardOutput.write(data + Data([0x0a]))
-    }
     while let line = readLine(strippingNewline: true) {
-        guard let req = parseJSONDict(Data(line.utf8)) else {
-            reply(["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Parse error"]]); continue
-        }
-        guard let method = req.str("method"), let id = req["id"] else { continue }
-        let params = req.dict("params") ?? [:]
-        var out: [String: Any] = ["jsonrpc": "2.0", "id": id]
-        switch method {
-        case "initialize":
-            out["result"] = ["protocolVersion": params.str("protocolVersion") ?? "2025-06-18", "capabilities": ["tools": [String: Any]()],
-                             "serverInfo": ["name": "browserhub", "version": version], "instructions": serverInstructions]
-        case "tools/list": out["result"] = ["tools": [browserToolDefinition]]
-        case "tools/call":
-            if params.str("name") == "browser" { out["result"] = call(params.dict("arguments") ?? [:]) }
-            else { out["result"] = ["content": [["type": "text", "text": "Unknown tool \(params.str("name") ?? "")."]], "isError": true] }
-        case "ping": out["result"] = [String: Any]()
-        default: out["error"] = ["code": -32601, "message": "Method not found: \(method)"]
-        }
-        reply(out)
+        let reply: [String: Any]?
+        if let req = parseJSONDict(Data(line.utf8)) { reply = mcpReply(req, version: version, call: call) }
+        else { reply = ["jsonrpc": "2.0", "id": NSNull(), "error": ["code": -32700, "message": "Parse error"]] }
+        guard let reply, let data = try? JSONSerialization.data(withJSONObject: reply, options: [.withoutEscapingSlashes]) else { continue }
+        FileHandle.standardOutput.write(data + Data([0x0a]))
     }
 }

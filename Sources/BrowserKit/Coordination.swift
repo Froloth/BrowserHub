@@ -56,7 +56,7 @@ public struct CoordinationWait: Equatable {
     public let resource: String, waiter: SessionIdentity, position: Int
 }
 
-/// Who may use a browser engine now. Implementations: an in-memory queue in one process, or lock files.
+/// Who may use a browser engine now. The daemon's `QueueCoordination` is the one implementation; tests use it too.
 public protocol BrowserCoordination: AnyObject {
     /// Waits in FIFO order up to `seconds` and takes `resource`. Returns the seconds waited.
     /// Throws `.busy` naming the holder when the time runs out.
@@ -83,14 +83,19 @@ public final class QueueCoordination: BrowserCoordination {
     public init() {}
 
     private func pruneLocked() {
-        for (r, h) in holders where !isProcessAlive(h.pid, start: h.processStart) { holders[r] = nil }
-        for (r, q) in queues { queues[r] = q.filter { isProcessAlive($0.who.pid, start: $0.who.processStart) } }
-        cond.broadcast()
+        var changed = false
+        for (r, h) in holders where !isProcessAlive(h.pid, start: h.processStart) { holders[r] = nil; changed = true }
+        for (r, q) in queues {
+            let live = q.filter { isProcessAlive($0.who.pid, start: $0.who.processStart) }
+            if live.count != q.count { queues[r] = live; changed = true }
+        }
+        if changed { cond.broadcast() }
     }
 
     public func acquire(_ resource: String, by holder: SessionIdentity, purpose: String, seconds: Double) throws -> Double {
         let start = Date(), deadline = start.addingTimeInterval(max(0, seconds))
         let ticket = Ticket(who: holder)
+        var announced = false
         cond.lock()
         defer { cond.unlock(); onChange?() }
         queues[resource, default: []].append(ticket)
@@ -109,7 +114,7 @@ public final class QueueCoordination: BrowserCoordination {
                 cond.broadcast()
                 throw busyError(resource, holder: holders[resource] ?? queues[resource]?.first?.who, position: position)
             }
-            onChange?()
+            if !announced { announced = true; cond.unlock(); onChange?(); cond.lock(); continue }
             _ = cond.wait(until: min(deadline, Date().addingTimeInterval(0.2)))
         }
     }
