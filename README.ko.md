@@ -4,15 +4,36 @@ macOS에서 AI 에이전트가 데스크톱 브라우저를 다루는 도구입�
 
 | 엔진 | 브라우저 | 할 수 있는 일 |
 | --- | --- | --- |
-| `apple_events` | 사용자의 Chrome, 다른 Chromium 브라우저, Safari(로그인 유지) | 탭, 번호 붙은 페이지 요소, 클릭, 입력, JavaScript, 콘솔, 읽을 수 있는 쿠키, 창 스크린숏 |
+| `apple_events` | 사용자의 Chrome, 다른 Chromium 브라우저, Safari(로그인 유지) | 탭, 번호 붙은 페이지 요소, macOS 입력으로 하는 클릭·입력·키, JavaScript, 읽을 수 있는 쿠키, 창 스크린숏 |
 | `extension` | BrowserHub Chrome 확장을 설치한 사용자의 Chrome | 실제 마우스·키 입력, `await` JavaScript, 네트워크 요청과 응답 본문, 모든 쿠키 |
 | `devtools` | BrowserHub가 띄우는 별도 프로필의 Chrome | 위 기능 전부(사용자 로그인 제외)와 `quit` |
 
 > **상태: 이전 작업 중.** 브라우저 엔진을 [mac-pilot](https://github.com/Froloth/mac-pilot)(`mac-cu`)의 `browser` 도구에서 이곳으로 옮기고 있습니다. Xcode 시뮬레이터와 Apple 기기 자동화를 [GestureHub](https://github.com/Froloth/GestureHub)로 옮긴 것과 같은 방식입니다. BrowserHub 1.0.0이 나오기 전까지는 mac-cu의 `browser` 도구를 사용하세요. 계획과 진행 상황은 [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)에 있습니다.
 
+## apple_events 엔진 써 보기
+
+`apple_events`는 지금 쓰는 브라우저를 로그인 상태 그대로 씁니다. 브라우저에서 **Apple Events의 JavaScript 허용**을 켜야 합니다(Chrome: 보기 > 개발자, Safari: 설정 > 고급 > 웹 개발자용 기능 보기를 켠 다음 개발자용 메뉴). 꺼져 있으면 탭 액션만 됩니다.
+
+```sh
+swift build
+.build/debug/browserctl tabs                       # 기본은 Chrome
+.build/debug/browserctl --browser safari page
+.build/debug/browserctl --browser safari fill 3 "Ada Lovelace"
+.build/debug/browserctl --browser safari click 4
+```
+
+페이지는 BrowserHub가 있는지 알 수 없습니다.
+
+- 페이지 스크립트는 페이지에 아무것도 남기지 않는 식 하나입니다. 전역 값, 속성, 함수 래퍼가 없습니다. 요소 번호는 BrowserHub가 보관하고, 페이지 안의 위치와 태그·레이블·링크의 해시로 요소를 다시 찾습니다. 요소가 바뀌었으면 입력 전에 거부합니다.
+- `click`, `fill`, `key`는 요소의 화면 위치에 보내는 macOS 마우스·키 이벤트입니다. 그 위치에서 브라우저 창이 가려지지 않아야 합니다. 가린 요소, 브라우저 위의 다른 창, 보이지 않는 탭, BrowserHub가 좌표를 맞출 수 없는 확대는 입력 전에 거부합니다. 사람이 클릭할 때처럼 포인터가 움직이고 브라우저가 앞으로 옵니다.
+- Chrome은 이 스크립트를 격리된 월드에서 실행합니다. Safari는 페이지의 메인 월드에서 실행하므로 Safari의 `js`는 페이지 변수도 봅니다. 전역 값을 추가하는 코드는 오류이고, 추가된 값은 지웁니다.
+- `console`은 거부합니다(페이지에 래퍼가 필요). `quit`은 `devtools` 전용입니다.
+
+BrowserHub를 실행하는 앱에 자동화(브라우저), 손쉬운 사용(화면에서 페이지 찾기와 입력 보내기), `screenshot`에는 화면 및 시스템 오디오 녹음 권한이 필요합니다. 입력에는 ABC 같은 ASCII 입력 소스가 필요합니다. 한국어 같은 입력기가 선택되어 있으면 `fill`을 거부합니다.
+
 ## devtools 엔진 써 보기
 
-지금 BrowserHub에는 `devtools` 엔진만 있습니다. 디버깅용입니다. 별도 Chrome 프로필을 loopback 디버깅 포트로 띄우므로 페이지가 알아챌 수 있습니다(`navigator.webdriver`가 `true`).
+`devtools`는 디버깅용입니다. 별도 Chrome 프로필을 loopback 디버깅 포트로 띄우므로 페이지가 알아챌 수 있습니다(`navigator.webdriver`가 `true`).
 
 ```sh
 swift build

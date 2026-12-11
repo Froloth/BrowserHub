@@ -14,7 +14,7 @@ public let browserEngines = ["apple_events", "extension", "devtools"]
 /// The `browser` tool definition for tools/list.
 public let browserToolDefinition: [String: Any] = [
     "name": "browser",
-    "description": "Browser DOM/JS: tabs → page → click/fill by number. Only engine devtools works yet: a separate Chrome profile for debugging; pages can see navigator.webdriver. Scripts run in an isolated world; input is trusted.",
+    "description": "Browser DOM/JS: tabs → page → click/fill by number. apple_events: the user's Chrome or Safari (browser), real macOS input. devtools: a separate Chrome for debugging; pages see navigator.webdriver. No traces in the page.",
     "inputSchema": [
         "type": "object",
         "properties": [
@@ -32,7 +32,7 @@ public let browserToolDefinition: [String: Any] = [
     ] as [String: Any],
 ]
 
-public let serverInstructions = "browser: tabs → page → click/fill by element number. Only engine devtools works yet (a separate Chrome for debugging). Write actions wait while another session uses the engine; if coordination.waiting names a session behind you, finish promptly. Hand CAPTCHAs and human checks to the user."
+public let serverInstructions = "browser: tabs → page → click/fill by element number. Engines apple_events (the user's Chrome or Safari; default) and devtools (a separate Chrome for debugging); extension is not here yet. Write actions wait while another session uses the engine; if coordination.waiting names a session behind you, finish promptly. Hand CAPTCHAs and human checks to the user."
 
 /// One agent session's use of the `browser` tool: coordination around write actions, and the MCP result.
 public final class BrowserSession {

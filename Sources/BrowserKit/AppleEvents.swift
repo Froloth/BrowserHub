@@ -1,0 +1,363 @@
+// The apple_events engine: the user's own Chrome, other Chromium browsers or Safari, through AppleScript.
+// Tabs and the AppleScript text follow mac-pilot 6965390 mac-cu-src/Browser.swift AppleEventsBrowser (see
+// THIRD_PARTY_NOTICES.md). Page access is new: scripts leave nothing in the page (AppleEventsPage.swift), element numbers
+// live here, and click, fill and key are macOS input events at the element's place on screen (AppleEventsInput.swift).
+import AppKit
+import JavaScriptCore
+
+/// A browser that the apple_events engine drives.
+public struct AppleBrowser: Equatable, Sendable {
+    public let bundleID: String
+    public let name: String
+    /// Safari's AppleScript terms (`current tab`, `do JavaScript`, `name`); otherwise Chrome's.
+    public var safari: Bool { bundleID.hasPrefix("com.apple.Safari") }
+
+    private static let known: [String: (String, String)] = [
+        "chrome": ("com.google.Chrome", "Google Chrome"), "google chrome": ("com.google.Chrome", "Google Chrome"),
+        "safari": ("com.apple.Safari", "Safari"), "chromium": ("org.chromium.Chromium", "Chromium"),
+        "brave": ("com.brave.Browser", "Brave Browser"), "brave browser": ("com.brave.Browser", "Brave Browser"),
+        "edge": ("com.microsoft.edgemac", "Microsoft Edge"), "microsoft edge": ("com.microsoft.edgemac", "Microsoft Edge"),
+        "vivaldi": ("com.vivaldi.Vivaldi", "Vivaldi"), "arc": ("company.thebrowser.Browser", "Arc"),
+        "opera": ("com.operasoftware.Opera", "Opera"),
+    ]
+
+    /// The browser for the `browser` argument: a name ("Safari", "chrome") or a bundle ID. Default Chrome.
+    public static func resolve(_ wanted: String?) throws -> AppleBrowser {
+        let text = (wanted ?? "com.google.Chrome").trimmingCharacters(in: .whitespacesAndNewlines)
+        var resolved: AppleBrowser?
+        if let (id, name) = known[text.lowercased()] { resolved = AppleBrowser(bundleID: id, name: name) }
+        else if text.contains(".") {
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: text)
+            resolved = AppleBrowser(bundleID: text, name: url.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? text)
+        } else {
+            for folder in ["/Applications", NSHomeDirectory() + "/Applications"] {
+                let url = URL(fileURLWithPath: folder).appendingPathComponent(text + ".app")
+                if let id = Bundle(url: url)?.bundleIdentifier { resolved = AppleBrowser(bundleID: id, name: text); break }
+            }
+        }
+        guard let resolved else { throw BrowserError(.invalidRequest, "No browser named \"\(text)\". Use its bundle ID, for example com.google.Chrome or com.apple.Safari.") }
+        if resolved.bundleID.hasPrefix("org.mozilla.") {
+            throw BrowserError(.unsupported, "Firefox cannot run JavaScript through Apple Events. Use \"engine\": \"devtools\".")
+        }
+        return resolved
+    }
+
+    /// Where the user allows JavaScript from Apple Events in this browser.
+    var javaScriptSetting: String {
+        safari ? "Safari > Settings > Advanced > Show features for web developers, then Develop > Allow JavaScript from Apple Events"
+               : "View > Developer > Allow JavaScript from Apple Events"
+    }
+}
+
+/// An AppleScript string literal for `text`.
+func appleScriptString(_ text: String) -> String {
+    "\"" + text.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+}
+
+/// The tool error for an AppleScript error of `browser`. `javascript` is true for a JavaScript command, whose refusal
+/// with error 12 or a message about JavaScript means the browser's "Allow JavaScript from Apple Events" is off. The
+/// message is localized (Chrome in Korean says "자바스크립트"), so the number decides first.
+func appleEventsError(number: Int, message: String, browser: AppleBrowser, javascript: Bool) -> BrowserError {
+    switch number {
+    case -1743:
+        return BrowserError(.refused, "macOS did not allow Apple Events to \(browser.name). The user turns on \(browser.name) for the app that runs BrowserHub in System Settings > Privacy & Security > Automation.")
+    case -1712:
+        return BrowserError(.timeout, "\(browser.name) did not answer in 20 seconds. A dialog may be open in the page; hand it to the user.")
+    case -600, -609:
+        return BrowserError(.browser, "\(browser.name) is not running.")
+    case -1728, -1719:
+        return BrowserError(.missingTab, "\(browser.name) has no window or tab for this. Open one with the open action. (\(message))")
+    default: break
+    }
+    let lower = message.lowercased()
+    if javascript, number == 12 || lower.contains("javascript") || message.contains("자바스크립트") || lower.contains("p=applescript") {
+        return BrowserError(.unsupported, "\(browser.name) does not allow JavaScript from Apple Events, so BrowserHub can use its tabs but not read or use pages. The user turns it on in \(browser.javaScriptSetting). Ask the user first; it is a browser setting. Or use \"engine\": \"devtools\".")
+    }
+    return BrowserError(.browser, "\(browser.name): \(message) (\(number))")
+}
+
+/// How the engine reaches the browser: AppleScript in its tell block, and JavaScript in the front window's tab.
+protocol AppleEventsChannel: AnyObject {
+    func script(_ body: String) throws -> String
+    /// Runs `source` in the selected tab of the front window and returns its string result.
+    func javascript(_ source: String) throws -> String
+}
+
+/// NSAppleScript, one call at a time. It runs on the caller's thread, so a daemon with a busy main thread can use it.
+final class AppleScriptChannel: AppleEventsChannel {
+    let browser: AppleBrowser
+    private static let lock = NSLock()
+    init(_ browser: AppleBrowser) { self.browser = browser }
+
+    private func run(_ body: String, javascript: Bool) throws -> String {
+        let source = "with timeout of 20 seconds\ntell application id \(appleScriptString(browser.bundleID))\n\(body)\nend tell\nend timeout"
+        let (out, error): (String, NSDictionary?) = Self.lock.withLock {
+            var error: NSDictionary?
+            let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+            return (result?.stringValue ?? "", error)
+        }
+        guard let error else { return out }
+        throw appleEventsError(number: error[NSAppleScript.errorNumber] as? Int ?? 0, message: error[NSAppleScript.errorMessage] as? String ?? "\(error)",
+                               browser: browser, javascript: javascript)
+    }
+    func script(_ body: String) throws -> String { try run(body, javascript: false) }
+    func javascript(_ source: String) throws -> String {
+        try run(browser.safari ? "do JavaScript \(appleScriptString(source)) in current tab of front window"
+                               : "execute active tab of front window javascript \(appleScriptString(source))", javascript: true)
+    }
+}
+
+/// The apple_events engines of one owner, one per browser, sharing element numbers between that owner's sessions.
+public final class AppleEventsEngines {
+    private var engines: [String: AppleEventsEngine] = [:]
+    private let lock = NSLock()
+    public init() {}
+
+    func engine(browser wanted: String?) throws -> AppleEventsEngine {
+        let browser = try AppleBrowser.resolve(wanted)
+        return lock.withLock {
+            if let engine = engines[browser.bundleID] { return engine }
+            let engine = AppleEventsEngine(browser: browser, channel: AppleScriptChannel(browser), desktop: MacDesktop())
+            engines[browser.bundleID] = engine
+            return engine
+        }
+    }
+}
+
+/// Decides whether `code` of the `js` action is one expression or a function body, with JavaScriptCore's parser, so the
+/// page never runs `eval`. Throws for code that is neither.
+func jsCodeIsExpression(_ code: String) throws -> Bool {
+    let context = JSGlobalContextCreate(nil)
+    defer { JSGlobalContextRelease(context) }
+    func parses(_ source: String) -> String? {
+        let text = JSStringCreateWithUTF8CString(source)
+        defer { JSStringRelease(text) }
+        var exception: JSValueRef?
+        if JSCheckScriptSyntax(context, text, nil, 1, &exception) { return nil }
+        return exception.flatMap { JSValueToStringCopy(context, $0, nil) }.map { s in defer { JSStringRelease(s) }; return JSStringCopyCFString(nil, s) as String } ?? "syntax error"
+    }
+    if parses("(() => (\n\(code)\n))") == nil { return true }
+    if let error = parses("(() => { 'use strict';\n\(code)\n})") {
+        throw BrowserError(.invalidRequest, "The code is not JavaScript that BrowserHub can run: \(error). Give one expression, or statements that return a value.")
+    }
+    return false
+}
+
+/// The apple_events engine for one browser. Page scripts leave nothing in the page; click, fill and key are macOS input
+/// events at the element's place on screen, after checks that refuse before any input.
+public final class AppleEventsEngine: BrowserEngine {
+    public let browser: AppleBrowser
+    let channel: AppleEventsChannel
+    let desktop: AppleDesktop
+    private var numbers = PageNumbers()
+
+    init(browser: AppleBrowser, channel: AppleEventsChannel, desktop: AppleDesktop) {
+        (self.browser, self.channel, self.desktop) = (browser, channel, desktop)
+    }
+    public var appName: String { browser.name }
+    public var pid: pid_t? { desktop.pid(of: browser.bundleID) }
+
+    // MARK: Tabs
+
+    public func tabs() throws -> String {
+        let s = browser.safari
+        let raw = try channel.script("""
+            set out to ""
+            -- Inside a browser's tell block, the word tab names its tab class, not the character.
+            set sep to character id 9
+            repeat with w from 1 to count of windows
+              try
+                set a to \(s ? "index of current tab of window w" : "active tab index of window w")
+                repeat with t from 1 to count of tabs of window w
+                  set out to out & (w as text) & "." & (t as text) & sep & ((t = a) as text) & sep & (\(s ? "name" : "title") of tab t of window w) & sep & (URL of tab t of window w) & linefeed
+                end repeat
+              end try
+            end repeat
+            out
+            """)
+        let lines = raw.split(separator: "\n").map { l -> String in
+            let f = l.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+            return f.count >= 4 ? "\(f[0])\(f[1] == "true" ? " *" : "") \(f[2]) — \(f[3])" : String(l)
+        }
+        return lines.isEmpty ? "No open tabs." : "Tabs (window.tab, * = shown in its window; window 1 is the front window):\n" + lines.joined(separator: "\n")
+    }
+
+    private func windowTab(_ tab: String) throws -> (Int, Int) {
+        let p = tab.split(separator: ".").compactMap { Int($0) }
+        guard p.count == 2 else { throw BrowserError(.invalidRequest, "tab is \"window.tab\" from the tabs action, for example \"1.2\".") }
+        return (p[0], p[1])
+    }
+
+    public func nav(_ action: String, _ argument: String) throws {
+        let s = browser.safari, current = s ? "current tab of front window" : "active tab of front window", url = appleScriptString(argument)
+        switch action {
+        case "open":
+            _ = try channel.script(s ? "if (count of documents) = 0 then make new document\ntell front window to set current tab to (make new tab with properties {URL:\(url)})"
+                                     : "if (count of windows) = 0 then make new window\ntell front window to make new tab with properties {URL:\(url)}")
+        case "navigate": _ = try channel.script("set URL of \(current) to \(url)")
+        case "select_tab":
+            let (w, t) = try windowTab(argument)
+            _ = try channel.script((s ? "set current tab of window \(w) to tab \(t) of window \(w)" : "set active tab index of window \(w) to \(t)") + "\nset index of window \(w) to 1")
+        case "close_tab": let (w, t) = try windowTab(argument); _ = try channel.script("close tab \(t) of window \(w)")
+        case "reload" where s: _ = try channel.script("set URL of \(current) to (URL of \(current))")
+        case "back" where s, "forward" where s:
+            // Safari has no AppleScript command for history; this one call returns at once and leaves nothing behind.
+            _ = try evaluate("history.\(action)()")
+        default: _ = try channel.script("tell \(current) to \(action == "back" ? "go back" : action == "forward" ? "go forward" : "reload")")
+        }
+    }
+
+    public func quit() throws {
+        throw BrowserError(.unsupported, "quit is for the devtools engine. BrowserHub does not close the user's browser.")
+    }
+
+    // MARK: Page
+
+    /// Runs one of BrowserHub's own scripts, which return JSON text.
+    private func run(_ script: String) throws -> Any? {
+        let raw = try channel.javascript(script)
+        guard let data = raw.data(using: .utf8), let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
+            throw BrowserError(.browser, "No result from the page (\(raw.isEmpty ? "empty" : String(raw.prefix(80)))). Pages such as chrome:// and the browser's own pages do not run JavaScript.")
+        }
+        return value
+    }
+
+    /// Reads the page and numbers its elements here, keyed by the document.
+    public func pageData(textLimit: Int) throws -> [String: Any] {
+        guard var page = try run(applePageScript(textLimit: textLimit)) as? [String: Any], let document = page.str("documentID") else {
+            throw BrowserError(.browser, "No page read from \(browser.name).")
+        }
+        let items = (page["items"] as? [[Any]] ?? []).compactMap { item -> (index: Int, key: String, line: String)? in
+            guard item.count == 3, let index = item[0] as? Int, let key = item[1] as? String, let line = item[2] as? String else { return nil }
+            return (index, key, line)
+        }
+        let numbered = numbers.number(document: document, items.map { ($0.index, $0.key) }, truncated: page.bool("truncated") == true)
+        page["elements"] = zip(numbered, items).map { "\($0) \($1.line)" }
+        page["items"] = nil
+        return page
+    }
+
+    /// Runs `body` on element `number` of the page read last, found again by the rule of `ElementRef`.
+    func onElement(_ number: Int, _ body: String) throws -> Any? {
+        let refs = numbers.refs(number)
+        guard !refs.isEmpty else { throw BrowserError(.refused, "No element \(number). Read the page again with the page action.") }
+        return try appleScriptValue(try channel.javascript(appleElementScript(number, refs: refs, body)))
+    }
+
+    /// Evaluates `code` in the front tab and returns its JSON value. Chrome runs it in an isolated world (DOM only);
+    /// Safari runs it in the page's main world, where it also sees the page's variables. Code that adds globals is an
+    /// error, and the names are removed again, because pages can see them.
+    public func evaluate(_ code: String) throws -> Any? {
+        let script = appleJSWrapper(code, expression: try jsCodeIsExpression(code))
+        guard let out = try run(script) as? [String: Any] else { throw BrowserError(.browser, "No result from the page.") }
+        if let added = out["added"] as? [String], !added.isEmpty {
+            _ = try? channel.javascript("(() => { for (const k of \(json(added).replacingOccurrences(of: "\n", with: ""))) delete globalThis[k]; return ''; })()")
+            throw BrowserError(.javascript, "The code added \(added.joined(separator: ", ")) to the page's global object, which pages can see; BrowserHub removed it. Keep values in local variables. Result: \(json(out["value"] ?? out["error"]))")
+        }
+        if let error = out.str("error") { throw BrowserError(.javascript, "JavaScript error: \(error)") }
+        return out["value"]
+    }
+
+    public func network(filter: String?, limit: Int) throws -> String {
+        let rows = try evaluate("performance.getEntries().filter(e => e.entryType === 'navigation' || e.entryType === 'resource').map(e => [e.entryType === 'navigation' ? 'document' : e.initiatorType, e.responseStatus || '', Math.round(e.duration), e.transferSize, e.name])") as? [[Any]] ?? []
+        let lines = rows.map { $0.map { "\($0)" } }.filter { $0.count == 5 && (filter == nil || $0[4].localizedCaseInsensitiveContains(filter!)) }.suffix(limit)
+            .map { "\($0[0]) status=\($0[1].isEmpty ? "?" : $0[1]) \($0[2])ms \($0[3])B \($0[4])" }
+        return listing("Requests of this page from the browser's performance records (no headers or bodies; use engine devtools for those):", Array(lines))
+    }
+    public func responseBody(_ requestID: String) throws -> String {
+        throw BrowserError(.unsupported, "response_body needs \"engine\": \"devtools\" (a separate Chrome that BrowserHub starts).")
+    }
+    /// Console messages need a wrapper around the page's console, which pages can see, so BrowserHub does not collect them.
+    public func console(limit: Int) throws -> String {
+        throw BrowserError(.unsupported, "console needs a wrapper around the page's console, which pages can detect. BrowserHub does not read console messages; use js to read page state.")
+    }
+    public func cookies() throws -> String {
+        listing("Cookies that the page can read (not HttpOnly; use engine devtools for all):",
+                (try evaluate("document.cookie") as? String ?? "").split(separator: ";").map { cookie in
+                    let pair = cookie.trimmingCharacters(in: .whitespaces), value = pair.drop { $0 != "=" }.dropFirst()
+                    return value.count > 60 ? String(pair.prefix(pair.count - value.count)) + String(value.prefix(60)) + "…" : pair
+                })
+    }
+
+    public func screenshot() throws -> String? {
+        let page = try viewport()
+        return try desktop.capture(try desktop.locate(pid: try running(), page: page))
+    }
+
+    // MARK: Input
+
+    private func running() throws -> pid_t {
+        guard let pid else { throw BrowserError(.browser, "\(browser.name) is not running.") }
+        return pid
+    }
+
+    /// The viewport of the front tab, for `key` and `screenshot`: no element, the center of the page.
+    private func viewport() throws -> PageViewport {
+        guard let v = try run("""
+            (() => JSON.stringify(document.visibilityState !== 'visible' ? {refused: 'The tab is not shown. Select it with select_tab and show its window.'} :
+              {x: innerWidth / 2, y: innerHeight / 2, width: innerWidth, height: innerHeight, scale: visualViewport ? visualViewport.scale : 1,
+               url: location.href.split('#')[0], document: String(performance.timeOrigin)}))()
+            """) as? [String: Any] else { throw BrowserError(.browser, "No page in \(browser.name).") }
+        if let refused = v.str("refused") { throw BrowserError(.refused, refused) }
+        return try PageViewport(v)
+    }
+
+    private func hitTest(_ number: Int, scroll: Bool) throws -> PageViewport {
+        let value = try onElement(number, appleHitTestBody(number, scroll: scroll))
+        guard let v = value as? [String: Any] else { throw BrowserError(.refused, "Could not hit-test element \(number).") }
+        return try PageViewport(v)
+    }
+
+    /// Clicks the center of element `number` with macOS mouse events. Refuses before any input an element that changed,
+    /// is hidden, sizeless or covered in the page, a tab that is not shown, a page whose place on screen BrowserHub cannot
+    /// confirm, and a point where another window covers the browser. After the pointer moves there, the element must
+    /// still be the hit at the same point.
+    public func click(_ number: Int) throws -> String {
+        let pid = try running()
+        let page = try hitTest(number, scroll: true)
+        let target = try desktop.locate(pid: pid, page: page)
+        let point = try target.screenPoint(page)
+        try desktop.bringForward(target, at: point)
+        try desktop.move(to: point)
+        let after = try hitTest(number, scroll: false)
+        guard after.x == page.x, after.y == page.y, after.document == page.document else {
+            throw BrowserError(.refused, "Element \(number) moved when the pointer reached it. Read the page again.")
+        }
+        try desktop.click(at: point, in: target)
+        return String(format: "clicked at (%.0f, %.0f)", page.x.rounded(.towardZero), page.y.rounded(.towardZero))
+    }
+
+    /// Replaces the text of a text field as a person does: a real click on it, cmd+a, then the text typed as key events
+    /// (Delete for empty text). Select menus and line breaks in one-line fields are refused before any input.
+    public func fill(_ number: Int, _ text: String) throws -> String {
+        let kind = try onElement(number, appleFieldKindBody) as? String
+        switch kind {
+        case "field" where text.contains(where: \.isNewline):
+            throw BrowserError(.invalidRequest, "Element \(number) is a one-line field; a line break would press Return. Fill it without line breaks and use key Enter to submit.")
+        case "field", "multiline": break
+        case "select": throw BrowserError(.unsupported, "fill cannot choose an option of a select menu with trusted input. Click it and use key (ArrowDown, Enter).")
+        default: throw BrowserError(.invalidRequest, "Element \(number) is not a text field.")
+        }
+        try desktop.checkTyping(text)
+        _ = try click(number)
+        guard try onElement(number, appleFocusBody) as? Bool == true else {
+            throw BrowserError(.refused, "Element \(number) did not take the keyboard focus after the click, so BrowserHub typed nothing.")
+        }
+        let pid = try running()
+        try desktop.key("cmd+a", pid: pid)
+        if text.isEmpty { try desktop.key("Backspace", pid: pid) } else { try desktop.type(text, pid: pid) }
+        guard let value = try onElement(number, appleValueBody) as? String else { return "filled" }
+        return value == text ? "filled" : "typed; the field now shows \"\(value.prefix(80))\""
+    }
+
+    /// Presses a key combination in the front tab with macOS key events. The browser comes forward first when its window
+    /// is uncovered at the page's center; otherwise it is refused.
+    public func press(_ combination: String) throws -> String {
+        let pid = try running()
+        let page = try viewport()
+        let target = try desktop.locate(pid: pid, page: page)
+        try desktop.bringForward(target, at: try target.screenPoint(page))
+        try desktop.key(combination, pid: pid)
+        return "pressed \(combination)"
+    }
+}

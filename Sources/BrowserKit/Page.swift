@@ -3,47 +3,66 @@
 // nothing in the page: no data-mcu attributes and no window globals. The element numbers live in the isolated world.
 import Foundation
 
-/// Reads the visible interactive elements and the text of the page. Elements in the viewport are kept first, up to 500,
-/// then listed in DOM order. Elements keep their numbers across reads of the same document.
-func pageScript(textLimit: Int) -> String {
-    """
-    (() => { const out = [], clean = s => String(s || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
-      const sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=textbox],[contenteditable=""],[contenteditable=true],[onclick]';
-      if (globalThis.__bhPage?.document !== document)
-        globalThis.__bhPage = {document, id: crypto.getRandomValues(new Uint32Array(4)).join('.'), ids: new WeakMap(), marked: new Map(), next: 0};
-      const state = globalThis.__bhPage;
-      let next = state.next;
-      const marked = new Map(), onScreen = [], offScreen = [];
+/// JavaScript declarations that every engine's page read shares, so the element lines are the same in every engine:
+/// `clean(s)`, `sel` (the elements a page read numbers), `describe(el, visible)` (an element line without its number),
+/// `collect()` (the elements kept, in DOM order, with their index in `querySelectorAll(sel)`) and `readText(limit)`.
+/// Elements in the viewport are kept first, up to 500, then elements below or beside it. Nothing here writes to the page.
+let pageHelpers = """
+    const clean = s => String(s || '').replace(/\\s+/g, ' ').trim().slice(0, 80);
+    const sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=tab],[role=menuitem],[role=option],[role=switch],[role=textbox],[contenteditable=""],[contenteditable=true],[onclick]';
+    const isField = el => el.matches('textarea,select') || (el.tagName === 'INPUT' && !/^(submit|button|reset|image|checkbox|radio)$/.test(el.type));
+    const labelOf = el => clean(el.getAttribute('aria-label') || (isField(el) ? '' : el.innerText || el.value) || el.title || el.alt);
+    const describe = (el, visible) => {
+      const field = isField(el), label = labelOf(el);
+      const value = el.tagName === 'SELECT' ? el.selectedOptions[0]?.text : el.value;
+      let line = el.tagName.toLowerCase() + (el.type && el.tagName !== 'BUTTON' ? '[' + el.type + ']' : '');
+      if (el.getAttribute('role')) line += ' role=' + el.getAttribute('role'); if (label) line += ' "' + label + '"';
+      if (field && value) line += el.type === 'password' ? ' value=(hidden)' : ' value="' + clean(value) + '"';
+      if (el.placeholder) line += ' placeholder="' + clean(el.placeholder) + '"'; if (el.href) line += ' href=' + String(el.href).slice(0, 120);
+      if (el.checked) line += ' checked'; if (el.disabled) line += ' disabled'; if (!visible) line += ' offscreen';
+      return line;
+    };
+    const collect = () => {
+      const all = document.querySelectorAll(sel), onScreen = [], offScreen = [];
       let total = 0;
-      for (const el of document.querySelectorAll(sel)) {
-        const r = el.getBoundingClientRect(), st = getComputedStyle(el);
+      for (let i = 0; i < all.length; i++) {
+        const el = all[i], r = el.getBoundingClientRect(), st = getComputedStyle(el);
         if (!r.width || !r.height || st.visibility === 'hidden' || st.display === 'none') continue;
         const visible = r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
         const group = visible ? onScreen : offScreen;
-        if (group.length < 500) group.push({el, visible, order: total});
+        if (group.length < 500) group.push({el, visible, order: i});
         total++;
       }
-      const selected = onScreen.concat(offScreen.slice(0, 500 - onScreen.length));
-      for (const {el, visible} of selected.sort((a, b) => a.order - b.order)) {
-        const n = state.ids.get(el) ?? next++;
-        state.ids.set(el, n); marked.set(n, el);
-        const field = el.matches('textarea,select') || (el.tagName === 'INPUT' && !/^(submit|button|reset|image|checkbox|radio)$/.test(el.type));
-        const label = clean(el.getAttribute('aria-label') || (field ? '' : el.innerText || el.value) || el.title || el.alt);
-        const value = el.tagName === 'SELECT' ? el.selectedOptions[0]?.text : el.value;
-        let line = n + ' ' + el.tagName.toLowerCase() + (el.type && el.tagName !== 'BUTTON' ? '[' + el.type + ']' : '');
-        if (el.getAttribute('role')) line += ' role=' + el.getAttribute('role'); if (label) line += ' "' + label + '"';
-        if (field && value) line += el.type === 'password' ? ' value=(hidden)' : ' value="' + clean(value) + '"';
-        if (el.placeholder) line += ' placeholder="' + clean(el.placeholder) + '"'; if (el.href) line += ' href=' + String(el.href).slice(0, 120);
-        if (el.checked) line += ' checked'; if (el.disabled) line += ' disabled'; if (!visible) line += ' offscreen';
-        out.push(line); }
-      state.marked = marked; state.next = next;
+      return {selected: onScreen.concat(offScreen.slice(0, 500 - onScreen.length)).sort((a, b) => a.order - b.order), total};
+    };
+    const readText = limit => {
       const text = (document.body ? document.body.innerText : '').replace(/\\n{3,}/g, '\\n\\n');
       let hash = 0x811c9dc5, secondHash = 5381;
       for (let i = 0; i < text.length; i++) {
         const c = text.charCodeAt(i); hash = Math.imul(hash ^ c, 0x01000193); secondHash = Math.imul(secondHash, 33) ^ c;
       }
+      return {text: text.slice(0, limit), textLength: text.length, textHash: hash + ':' + secondHash};
+    };
+    """
+
+/// Reads the visible interactive elements and the text of the page in BrowserHub's isolated world (CDP engines).
+/// Elements keep their numbers across reads of the same document; the numbers live in the isolated world.
+func pageScript(textLimit: Int) -> String {
+    """
+    (() => { \(pageHelpers)
+      if (globalThis.__bhPage?.document !== document)
+        globalThis.__bhPage = {document, id: crypto.getRandomValues(new Uint32Array(4)).join('.'), ids: new WeakMap(), marked: new Map(), next: 0};
+      const state = globalThis.__bhPage, marked = new Map(), out = [];
+      let next = state.next;
+      const {selected, total} = collect();
+      for (const {el, visible} of selected) {
+        const n = state.ids.get(el) ?? next++;
+        state.ids.set(el, n); marked.set(n, el);
+        out.push(n + ' ' + describe(el, visible));
+      }
+      state.marked = marked; state.next = next;
       return {documentID: state.id, title: document.title, url: location.href, ready: document.readyState,
-              elements: out, total, truncated: total > out.length, text: text.slice(0, \(textLimit)), textLength: text.length, textHash: hash + ':' + secondHash};
+              elements: out, total, truncated: total > out.length, ...readText(\(textLimit))};
     })()
     """
 }
@@ -96,7 +115,7 @@ struct BrowserPage {
 
 /// Reads the page as the `page` action shows it on its first call.
 public func readPage(_ engine: BrowserEngine, textLimit: Int = 4000) throws -> (text: String, elements: [String]) {
-    let page = BrowserPage(try engine.evaluate(pageScript(textLimit: textLimit)) as? [String: Any] ?? [:])
+    let page = BrowserPage(try engine.pageData(textLimit: textLimit))
     return (page.fullPage, page.elements)
 }
 
@@ -106,6 +125,7 @@ func waitForPage(_ engine: BrowserEngine, selector: String?, seconds: Double) th
     while Date() < end {
         do { if try engine.evaluate(check) as? Bool == true { return "ready" } }
         catch let e as BrowserError where e.kind == .missingTab { throw e }
+        catch let e as BrowserError where e.kind == .unsupported { return "done; BrowserHub cannot check the page. " + e.message }
         catch {}
         usleep(250_000)
     }

@@ -24,34 +24,40 @@ public struct BrowserResult: Equatable {
 /// One owner's `browser` tool. It keeps the last page read per tab, so a repeated `page` returns only the changes.
 public final class BrowserTool {
     private let devTools: DevToolsEngines
+    private let appleEvents: AppleEventsEngines
     private weak var host: BrowserHost?
     private var pages: [String: BrowserPage] = [:]
     private var pageOrder: [String] = []
     private var lastPage: [String: String] = [:]
 
-    public init(devTools: DevToolsEngines = DevToolsEngines(), host: BrowserHost? = nil) {
+    public init(devTools: DevToolsEngines = DevToolsEngines(), appleEvents: AppleEventsEngines = AppleEventsEngines(), host: BrowserHost? = nil) {
         self.devTools = devTools
+        self.appleEvents = appleEvents
         self.host = host
     }
 
-    func engine(_ name: String, action: String) throws -> BrowserEngine {
+    func engine(_ name: String, action: String, browser: String? = nil) throws -> BrowserEngine {
         switch name {
         case "devtools":
             try host?.approve(engine: name)
             return try devTools.engine(action: action)
-        case "apple_events", "extension":
+        case "apple_events":
+            try host?.approve(engine: name)
+            return try appleEvents.engine(browser: browser)
+        case "extension":
             throw BrowserError(.unsupported, "BrowserHub does not have the \(name) engine yet. Use \"engine\": \"devtools\" (a separate Chrome that BrowserHub starts).")
         default: throw BrowserError(.invalidRequest, "engine is \"apple_events\", \"extension\" or \"devtools\".")
         }
     }
 
     private func pageResponse(_ engine: BrowserEngine, engineName: String, args: [String: Any]) throws -> String {
-        let page = BrowserPage(try engine.evaluate(pageScript(textLimit: args.int("text_limit") ?? 4000)) as? [String: Any] ?? [:])
+        let page = BrowserPage(try engine.pageData(textLimit: args.int("text_limit") ?? 4000))
         guard let documentID = page.documentID else { return page.fullPage }
-        let key = engineName + "\n" + documentID
-        let priorTab = lastPage[engineName]
+        let key = engineName + "\n" + (args.str("browser") ?? "") + "\n" + documentID
+        let lastKey = engineName + "\n" + (args.str("browser") ?? "")
+        let priorTab = lastPage[lastKey]
         let previous = pages.updateValue(page, forKey: key)
-        lastPage[engineName] = key
+        lastPage[lastKey] = key
         pageOrder.removeAll { $0 == key }
         pageOrder.append(key)
         if pageOrder.count > 32 { pages.removeValue(forKey: pageOrder.removeFirst()) }
@@ -68,7 +74,7 @@ public final class BrowserTool {
         if args["verify"] != nil {
             throw BrowserError(.unsupported, "BrowserHub has no verify: it does not send pages to a decision service. Read the page with the page action instead.")
         }
-        let engine = try self.engine(engineName, action: action)
+        let engine = try self.engine(engineName, action: action, browser: args.str("browser"))
         func req(_ k: String) throws -> String {
             if let v = args.str(k), !v.isEmpty { return v }
             if let v = args[k] as? NSNumber { return v.stringValue }
@@ -92,7 +98,7 @@ public final class BrowserTool {
         case "wait": text = try waitForPage(engine, selector: args.str("selector"), seconds: args.dbl("seconds") ?? 10)
         case "screenshot":
             guard let jpeg = try engine.screenshot() else { throw BrowserError(.browser, "No screenshot of the browser window.") }
-            (image, text) = (jpeg, "Screenshot of the page.")
+            (image, text) = (jpeg, engine is AppleEventsEngine ? "Screenshot of the browser window." : "Screenshot of the page.")
         case "network": text = try engine.network(filter: args.str("filter"), limit: limit)
         case "response_body": text = try engine.responseBody(try req("request_id"))
         case "console": text = try engine.console(limit: limit)

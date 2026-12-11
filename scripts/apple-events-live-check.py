@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""Live check of the apple_events engine in the user's own Chrome and Safari (migration plan BH-3), next to the original
+mac-cu 6965390 apple_events engine (scripts/build-mac-cu-baseline.sh, BASELINE_ENGINE=apple_events).
+
+For each browser it opens its own test window (never touching the user's windows and tabs), brings it forward, and runs
+tabs -> page -> fill -> value -> click -> covered click -> signals.html counts with BrowserHub and then with the baseline,
+each on a fresh document. It then checks that a window of the other browser over the test window refuses the click,
+that a Chrome Guest window (where "Allow JavaScript from Apple Events" starts off) lists tabs but refuses page, and it
+times `page` on Tests/Fixtures/page.html for both tools.
+
+A watchdog thread enforces a deadline and an exact process budget (one main Chrome and one Safari, two Chromes only
+while the Guest window is being opened; one daemon for this run's BROWSERHUB_HOME). On failure or interruption it
+closes only the windows this run opened and stops only this run's daemon. Run it on an unlocked desktop, alone: it
+moves the pointer and types. It starts only after the desktop has had no input for --idle seconds, and before every
+step it checks that its test window is still the browser's front window (and, for input, that the browser is the front
+app); if a person took over, it stops.
+Usage: scripts/apple-events-live-check.py --baseline /tmp/bh3-baseline/mac-cu-baseline [--runs 30] [--deadline 420]
+       [--only chrome|safari]
+"""
+import argparse, json, os, re, signal, statistics, subprocess, sys, tempfile, threading, time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SIGNALS = f"file://{ROOT}/Tests/Fixtures/signals.html"
+STATIC = f"file://{ROOT}/Tests/Fixtures/page.html"
+BROWSERS = {"chrome": ("com.google.Chrome", "Google Chrome"), "safari": ("com.apple.Safari", "Safari")}
+BOUNDS = "{80, 80, 1180, 880}"
+
+
+class Interrupted(RuntimeError):
+    pass
+
+
+class TakenOver(RuntimeError):
+    pass
+
+
+def idle_seconds():
+    out = subprocess.run(["ioreg", "-c", "IOHIDSystem"], capture_output=True, text=True).stdout
+    return int(re.search(r'"HIDIdleTime" = (\d+)', out).group(1)) / 1e9
+
+
+def front_bundle():
+    asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
+    m = re.search(r'"([^"]+)"', subprocess.run(["lsappinfo", "info", "-only", "bundleid", asn], capture_output=True, text=True).stdout)
+    return m.group(1) if m else ""
+
+
+current = {}  # the test window the next step must act on: {"bundle", "wid"}
+INPUT = {"click", "fill", "key"}
+
+
+def osa(script, timeout=20):
+    r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=timeout)
+    if r.returncode:
+        raise RuntimeError(f"osascript: {r.stderr.strip()}")
+    return r.stdout.strip()
+
+
+def count(name):
+    return len(subprocess.run(["pgrep", "-x", name], capture_output=True, text=True).stdout.split())
+
+
+opened = []  # (bundle id, window id) of every window this run opened
+
+
+def open_window(bundle, url):
+    if bundle == "com.apple.Safari":
+        wid = osa(f'tell application id "{bundle}"\nmake new document with properties {{URL:"{url}"}}\nid of front window\nend tell')
+    else:
+        wid = osa(f'tell application id "{bundle}"\nset w to make new window\nset URL of active tab of w to "{url}"\nid of w\nend tell')
+    opened.append((bundle, wid))
+    osa(f'tell application id "{bundle}" to set bounds of (first window whose id is {wid}) to {BOUNDS}')
+    osa(f'tell application id "{bundle}" to activate')
+    time.sleep(1.5)
+    current.update(bundle=bundle, wid=wid)
+    return wid
+
+
+def close_window(bundle, wid):
+    try:
+        osa(f'tell application id "{bundle}" to close (first window whose id is {wid})')
+    except Exception as e:  # already closed
+        print(f"  (close {bundle} {wid}: {e})")
+    if (bundle, wid) in opened:
+        opened.remove((bundle, wid))
+    if current.get("wid") == wid:
+        current.clear()
+
+
+class Lines:
+    """A tool that answers one JSON line per request line: browserctl --batch or the baseline."""
+
+    def __init__(self, command, env):
+        self.p = subprocess.Popen(command, env=dict(os.environ, **env), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True)
+
+    def call(self, args):
+        if current:
+            front = osa(f'tell application id "{current["bundle"]}" to id of window 1')
+            if front != current["wid"]:
+                raise TakenOver(f"window 1 of {current['bundle']} is {front}, not the test window {current['wid']}")
+            if args.get("action") in INPUT and front_bundle() != current["bundle"]:
+                raise TakenOver(f"{front_bundle()} is the front app")
+        self.p.stdin.write(json.dumps(args) + "\n"); self.p.stdin.flush()
+        r = json.loads(self.p.stdout.readline())
+        return (r.get("text"), r.get("error"))
+
+    def close(self):
+        self.p.stdin.close(); self.p.wait(timeout=10)
+
+
+def element(page, pattern):
+    for line in page.splitlines():
+        parts = line.split(" ", 1)
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].startswith(pattern):
+            return int(parts[0])
+    raise AssertionError(f"no element {pattern} in page:\n{page[:600]}")
+
+
+def signals(tool):
+    text, err = tool.call({"action": "js", "code": "document.getElementById('signals').textContent"})
+    assert text, err
+    return text
+
+
+def scenario(tool, bundle):
+    out = {}
+    wid = open_window(bundle, SIGNALS)
+    try:
+        tabs, err = tool.call({"action": "tabs"})
+        out["tabs"] = "front tab listed" if tabs and re.search(r"^1\.1 \* BrowserHub signals — ", tabs, re.M) else f"FAIL {err or 'test tab not first'}"
+        t = time.perf_counter(); page, err = tool.call({"action": "page", "tree": "full"}); out["page ms"] = round((time.perf_counter() - t) * 1000, 1)
+        assert page, err
+        name, go, covered = element(page, "input[text]"), element(page, 'button "Go"'), element(page, 'button "Covered"')
+        time.sleep(0.6)
+        out["signals after page"] = signals(tool).split("\n")[0]
+        for text in ["에이다 ✓", "Ada Lovelace"]:
+            t = time.perf_counter(); r = tool.call({"action": "fill", "element": name, "text": text})
+            out[f"fill {text}"] = (r[0] or r[1], round((time.perf_counter() - t) * 1000))
+            out[f"value after fill {text}"] = tool.call({"action": "js", "code": "document.getElementById('name').value"})[0]
+        out["click Go"] = tool.call({"action": "click", "element": go})
+        out["result"] = tool.call({"action": "js", "code": "document.getElementById('result').textContent"})[0]
+        out["click Covered"] = tool.call({"action": "click", "element": covered})
+        out["covered result"] = tool.call({"action": "js", "code": "document.getElementById('covered-result').textContent"})[0]
+        time.sleep(0.6)
+        out["signals"] = signals(tool)
+    finally:
+        close_window(bundle, wid)
+    return out
+
+
+def covered_by_other(tool, bundle, other):
+    wid = open_window(bundle, SIGNALS)
+    try:
+        page, err = tool.call({"action": "page", "tree": "full"}); assert page, err
+        go = element(page, 'button "Go"')
+        cover = open_window(other, STATIC)
+        try:
+            # The other browser is the front app and its window lies over the test window; the click must be refused
+            # before any input. The guard checks the covered window, not the front app.
+            if osa(f'tell application id "{bundle}" to id of window 1') != wid or front_bundle() != other:
+                raise TakenOver("the covering setup changed")
+            current.clear()
+            r = tool.call({"action": "click", "element": go})
+        finally:
+            close_window(other, cover)
+            current.update(bundle=bundle, wid=wid)
+        osa(f'tell application id "{bundle}" to activate'); time.sleep(0.8)
+        result = tool.call({"action": "js", "code": "document.getElementById('result').textContent"})[0]
+        return {"click under another window": r, "result": result}
+    finally:
+        close_window(bundle, wid)
+
+
+def guest_setting_off(tool, guest):
+    before = set(osa('tell application id "com.google.Chrome" to get id of windows').replace(" ", "").split(","))
+    guest.set()
+    try:
+        subprocess.run(["open", "-na", "Google Chrome", "--args", "--guest", STATIC], check=True, timeout=20)
+        for _ in range(40):
+            time.sleep(0.25)
+            now = set(osa('tell application id "com.google.Chrome" to get id of windows').replace(" ", "").split(","))
+            if now - before and count("Google Chrome") == 1:
+                break
+    finally:
+        guest.clear()
+    new = sorted(now - before)
+    assert len(new) == 1, f"guest window not found: {new}"
+    opened.append(("com.google.Chrome", new[0]))
+    try:
+        osa(f'tell application id "com.google.Chrome" to set index of (first window whose id is {new[0]}) to 1')
+        time.sleep(0.5)
+        tabs, err = tool.call({"action": "tabs"})
+        page, page_err = tool.call({"action": "page"})
+        return {"tabs": "front tab listed" if tabs and tabs.splitlines()[1].startswith("1.1 *") else f"FAIL {err}",
+                "page": page_err if page is None else f"FAIL page answered: {page[:80]}"}
+    finally:
+        close_window("com.google.Chrome", new[0])
+
+
+def timing(tool, runs):
+    for _ in range(3):
+        tool.call({"action": "page", "tree": "full"})
+    times, sizes = [], set()
+    for _ in range(runs):
+        t = time.perf_counter(); text, err = tool.call({"action": "page", "tree": "full"}); times.append((time.perf_counter() - t) * 1000)
+        assert text, err
+        sizes.add(len(text))
+    return {"median ms": round(statistics.median(times), 2), "min": round(min(times), 2), "max": round(max(times), 2), "chars": sorted(sizes)}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--baseline", required=True)
+    ap.add_argument("--runs", type=int, default=30)
+    ap.add_argument("--deadline", type=float, default=420)
+    ap.add_argument("--only")
+    ap.add_argument("--idle", type=float, default=60, help="seconds without input before starting")
+    ap.add_argument("--wait", type=float, default=1800, help="longest wait for an idle desktop")
+    a = ap.parse_args()
+    waited = time.monotonic()
+    while idle_seconds() < a.idle:
+        if time.monotonic() - waited > a.wait:
+            sys.exit(f"The desktop was not idle for {a.idle}s within {a.wait}s; not started.")
+        time.sleep(5)
+    print(f"idle desktop after {round(time.monotonic() - waited)}s of waiting", file=sys.stderr)
+    home = Path(tempfile.mkdtemp(prefix="bh-ae."))
+    subprocess.run(["swift", "build", "-c", "release", "--package-path", str(ROOT), "--product", "browserctl"], check=True, capture_output=True)
+    ctl = str(ROOT / ".build/release/browserctl")
+    budget = {"Google Chrome": count("Google Chrome"), "Safari": count("Safari")}
+    if budget != {"Google Chrome": 1, "Safari": 1}:
+        sys.exit(f"Expected one running Chrome and one Safari, found {budget}.")
+    failure, me, done, guest = [], os.getpid(), threading.Event(), threading.Event()
+
+    def watchdog():
+        start = time.monotonic()
+        while not done.is_set():
+            chrome_limit = 2 if guest.is_set() else 1
+            if count("Google Chrome") > chrome_limit or count("Safari") > 1:
+                failure.append(f"process budget: Chrome {count('Google Chrome')}, Safari {count('Safari')}"); os.kill(me, signal.SIGTERM); return
+            if time.monotonic() - start > a.deadline:
+                failure.append(f"deadline {a.deadline}s"); os.kill(me, signal.SIGTERM); return
+            time.sleep(0.2)
+
+    def interrupted(signum, frame):
+        raise Interrupted(failure[-1] if failure else f"signal {signum}")
+
+    signal.signal(signal.SIGTERM, interrupted); signal.signal(signal.SIGINT, interrupted)
+    threading.Thread(target=watchdog, daemon=True).start()
+    asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
+    front = re.search(r'"([^"]+)"', subprocess.run(["lsappinfo", "info", "-only", "bundleid", asn], capture_output=True, text=True).stdout).group(1)
+    results, tools = {}, []
+    try:
+        for key, (bundle, _) in BROWSERS.items():
+            if a.only and a.only != key:
+                continue
+            other = BROWSERS["safari" if key == "chrome" else "chrome"][0]
+            bh = Lines([ctl, "--engine", "apple_events", "--browser", bundle, "--batch"], {"BROWSERHUB_HOME": str(home)})
+            base = Lines([a.baseline], {"BASELINE_ENGINE": "apple_events", "BASELINE_HOME": str(home / "baseline")})
+            tools += [bh, base]
+            # The baseline names the browser in each request; give it the bundle ID through a wrapper.
+            base_call = base.call
+            base.call = lambda args, c=base_call, b=bundle: c(dict(args, browser=b))
+            r = results[key] = {}
+            r["browserhub"] = scenario(bh, bundle)
+            r["mac-cu 6965390"] = scenario(base, bundle)
+            r["covered by another window"] = covered_by_other(bh, bundle, other)
+            if key == "chrome":
+                r["setting off (Guest window)"] = guest_setting_off(bh, guest)
+            wid = open_window(bundle, STATIC)
+            try:
+                r["page timing browserhub"] = timing(bh, a.runs)
+                r["page timing mac-cu 6965390"] = timing(base, a.runs)
+            finally:
+                close_window(bundle, wid)
+    finally:
+        done.set()
+        for t in tools:
+            try:
+                t.close()
+            except Exception:
+                t.p.kill()
+        for bundle, wid in list(opened):
+            close_window(bundle, wid)
+        lock = home / "daemon.lock"
+        if lock.exists():
+            pid = lock.read_text().strip()
+            if pid.isdigit():
+                subprocess.run(["kill", pid], capture_output=True)
+        try:
+            osa(f'tell application id "{front}" to activate')
+        except Exception:
+            pass
+        left = {"test windows": len(opened), "Chrome": count("Google Chrome"), "Safari": count("Safari")}
+    print(json.dumps({"results": results, "after": left, "failure": failure}, ensure_ascii=False, indent=1))
+
+
+if __name__ == "__main__":
+    main()

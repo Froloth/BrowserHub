@@ -5,7 +5,9 @@
 # WebSocket request as http://, so its `originalRequest?.url == endpoint` check fails and every devtools call answers
 # "Not connected to the devtools Chrome." The patch compares host, port and path instead, as BrowserKit does.
 # Differences from the installed tool: no accessibility "Window:" line, no approval prompt, devtools profile in a temporary
-# folder. The output goes to a temporary folder and is never committed.
+# folder. BASELINE_ENGINE=apple_events runs the original apple_events engine on the browser named by each request's
+# "browser" (a running app's bundle ID); its AppleScript runs on the main thread, as in mac-cu.
+# The output goes to a temporary folder and is never committed.
 # Usage: scripts/build-mac-cu-baseline.sh <mac-pilot checkout> <output folder>
 set -eu
 repo=$1 out=$2
@@ -25,10 +27,13 @@ cat > "$out/Baseline.swift" <<'EOF'
 import AppKit
 struct ToolError: Error { let message: String; init(_ message: String) { self.message = message } }
 let supportFolder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["BASELINE_HOME"]!)
-struct Session { let app: NSRunningApplication; var name: String { "baseline" }; let activityID = UUID() }
+struct Session { let app: NSRunningApplication; var name: String { app.localizedName ?? "baseline" }; let activityID = UUID() }
 let currentSession: Session? = Session(app: NSRunningApplication.current)
 var sessions: [pid_t: Session] = [:]
-func session(for name: String) throws -> Session { throw ToolError("baseline: devtools only") }
+func session(for name: String) throws -> Session {
+    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: name).first else { throw ToolError("baseline: \(name) is not running") }
+    return Session(app: app)
+}
 func frontWindow(of session: Session) -> AXUIElement? { nil }
 func capture(session: Session, window: AXUIElement) -> String? { nil }
 func string(_ el: AXUIElement, _ name: String) -> String? { nil }
@@ -52,15 +57,20 @@ func askDecide(questions: [String: Any], state: String, zone: String, lossy: Boo
 
 @main struct Baseline {
     static func main() {
-        while let line = readLine() {
-            var reply: [String: Any]
-            do {
-                var args = parseJSONDict(Data(line.utf8)) ?? [:]; args["engine"] = "devtools"
-                let r = try browserTool(args)
-                reply = ["text": ((r["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()]
-            } catch let e as ToolError { reply = ["error": e.message] } catch { reply = ["error": "\(error)"] }
-            FileHandle.standardOutput.write(encodeJSON(reply)! + Data([0x0a]))
+        let engine = ProcessInfo.processInfo.environment["BASELINE_ENGINE"] ?? "devtools"
+        Thread.detachNewThread {
+            while let line = readLine() {
+                var reply: [String: Any]
+                do {
+                    var args = parseJSONDict(Data(line.utf8)) ?? [:]; args["engine"] = engine
+                    let r = try browserTool(args)
+                    reply = ["text": ((r["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()]
+                } catch let e as ToolError { reply = ["error": e.message] } catch { reply = ["error": "\(error)"] }
+                FileHandle.standardOutput.write(encodeJSON(reply)! + Data([0x0a]))
+            }
+            exit(0)
         }
+        dispatchMain()
     }
 }
 EOF

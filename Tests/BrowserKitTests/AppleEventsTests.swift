@@ -1,0 +1,412 @@
+// The apple_events engine without a browser: its scripts run on a small DOM in JavaScriptCore, the desktop is recorded.
+// AppleScript string literals are checked with the real AppleScript compiler (a local `return`, no app is addressed).
+import Foundation
+import JavaScriptCore
+import Testing
+@testable import BrowserKit
+
+/// A tab of a form page. `javascript` runs the engine's scripts in JavaScriptCore and records the global names before
+/// and after each one, so a script that leaves anything behind fails the test.
+private final class FakeBrowser: AppleEventsChannel {
+    let js = JSContext()!
+    var scripts: [String] = [], javascripts: [String] = []
+    var leftovers: [String] = []
+
+    @discardableResult func page(_ script: String) -> Any? {
+        let value = js.evaluateScript(script)
+        if let error = js.exception { js.exception = nil; Issue.record("page script failed: \(error)") }
+        return value?.toObject()
+    }
+    private func globals() -> Set<String> { Set(page("Object.getOwnPropertyNames(globalThis)") as? [String] ?? []) }
+
+    func script(_ body: String) throws -> String { scripts.append(body); return "" }
+    func javascript(_ source: String) throws -> String {
+        javascripts.append(source)
+        let before = globals(), value = js.evaluateScript(source)
+        if let error = js.exception { js.exception = nil; throw BrowserError(.javascript, "\(error)") }
+        leftovers += globals().subtracting(before)
+        return value?.toString() ?? ""
+    }
+
+    init() {
+        page("""
+            const window = globalThis, performance = {timeOrigin: 1000.5, getEntries: () => [{entryType: 'navigation', name: location.href, duration: 5, transferSize: 10, responseStatus: 200}]};
+            const location = {href: 'https://example.test/form#top'}, innerWidth = 1000, innerHeight = 700, visualViewport = {scale: 1};
+            let writes = 0, scrolls = 0, focused = null, hasFocus = true, hit = null;
+            class El {
+              constructor(tag, props) {
+                Object.assign(this, {tagName: tag, type: '', id: '', innerText: '', value: '', title: '', alt: '', placeholder: '', href: '',
+                  checked: false, disabled: false, attrs: {}, left: 10, top: 10, width: 100, height: 20, hidden: false, isContentEditable: false}, props);
+              }
+              getAttribute(k) { return this.attrs[k] ?? null; }
+              setAttribute() { writes++; } removeAttribute() { writes++; } focus() { writes++; } click() { writes++; } dispatchEvent() { writes++; }
+              matches(s) { return s.split(',').includes(this.tagName.toLowerCase()); }
+              getBoundingClientRect() { return {left: this.left, top: this.top, right: this.left + this.width, bottom: this.top + this.height, width: this.width, height: this.height}; }
+              checkVisibility() { return !this.hidden; }
+              contains(n) { return n === this; }
+              scrollIntoView() { scrolls++; this.top = 300; }
+            }
+            let nodes = [new El('INPUT', {type: 'text', id: 'name', attrs: {name: 'name'}}), new El('BUTTON', {innerText: 'Go', id: 'go', top: 50}),
+                         new El('BUTTON', {innerText: 'Covered', id: 'covered', top: 90})];
+            const overlay = {tagName: 'SPAN', id: 'overlay', textContent: '', getAttribute: k => k === 'aria-label' ? 'overlay' : null};
+            const at = (x, y) => nodes.find(n => { const r = n.getBoundingClientRect(); return !n.hidden && x >= r.left && x < r.right && y >= r.top && y < r.bottom; }) ?? null;
+            const document = {title: 'Form', readyState: 'complete', visibilityState: 'visible', body: {innerText: 'Form text'},
+              querySelectorAll: () => nodes, get activeElement() { return focused; }, hasFocus: () => hasFocus,
+              elementFromPoint: (x, y) => hit ?? at(x, y)};
+            const getComputedStyle = el => ({visibility: el.hidden ? 'hidden' : 'visible', display: 'block'});
+            void 0;
+            """)
+    }
+}
+
+/// The desktop as BrowserHub sees it: the page's web area at (0, 100) in a 1000×800 window, nothing covering it unless
+/// `coveredBy` names a window. Input is recorded and played into the page: a click focuses the element under it.
+private final class FakeDesktop: AppleDesktop {
+    let tab: FakeBrowser
+    var events: [String] = []
+    var coveredBy: String?
+    var inputSourceIsASCII = true
+    /// Runs in the page when the pointer arrives (a page that reacts to hover).
+    var hover = ""
+    let target = ScreenTarget(pid: 42, window: CGRect(x: 0, y: 0, width: 1000, height: 800), windowNumber: 7,
+                              webArea: CGRect(x: 0, y: 100, width: 1000, height: 700))
+    init(_ tab: FakeBrowser) { self.tab = tab }
+
+    func pid(of bundleID: String) -> pid_t? { 42 }
+    func locate(pid: pid_t, page: PageViewport) throws -> ScreenTarget {
+        events.append("locate \(page.url)")
+        return target
+    }
+    func bringForward(_ target: ScreenTarget, at point: CGPoint) throws {
+        try checkUncovered(coveredBy.map { ScreenHit(pid: 9, owner: $0, webArea: nil) } ?? ScreenHit(pid: 42, owner: "Browser", webArea: target.webArea), target: target)
+        events.append("forward")
+    }
+    func move(to point: CGPoint) throws { events.append("move \(Int(point.x)),\(Int(point.y))"); tab.page(hover) }
+    func click(at point: CGPoint, in target: ScreenTarget) throws {
+        events.append("click \(Int(point.x)),\(Int(point.y))")
+        tab.page("focused = at(\(point.x), \(point.y - 100)); void 0")
+    }
+    func checkTyping(_ text: String) throws { try checkInputSource(asciiCapable: inputSourceIsASCII, name: "2-Set Korean") }
+    func key(_ combination: String, pid: pid_t) throws {
+        events.append("key \(combination)")
+        if combination == "cmd+a" || combination == "Backspace" { tab.page("if (focused) focused.selected = true; void 0") }
+        if combination == "Backspace" { tab.page("if (focused) focused.value = ''; void 0") }
+    }
+    func type(_ text: String, pid: pid_t) throws {
+        events.append("type \(text)")
+        tab.page("focused.value = (focused.selected ? '' : focused.value) + \(jsString(text)); void 0")
+    }
+    func capture(_ target: ScreenTarget) throws -> String? { "jpeg" }
+}
+
+private func engine(safari: Bool = false) -> (AppleEventsEngine, FakeBrowser, FakeDesktop) {
+    let tab = FakeBrowser(), desktop = FakeDesktop(tab)
+    let browser = AppleBrowser(bundleID: safari ? "com.apple.Safari" : "com.google.Chrome", name: safari ? "Safari" : "Google Chrome")
+    return (AppleEventsEngine(browser: browser, channel: tab, desktop: desktop), tab, desktop)
+}
+
+private func expectError(_ kind: BrowserError.Kind, containing text: String, _ operation: () throws -> Void) {
+    do { try operation(); Issue.record("expected \(kind) containing \(text)") }
+    catch let error as BrowserError {
+        #expect(error.kind == kind, "\(error.message)")
+        #expect(error.message.contains(text), "\(error.message)")
+    } catch { Issue.record("unexpected error \(error)") }
+}
+
+@Suite struct AppleScriptText {
+    /// AppleScript compiles each literal back to the same text.
+    @Test func stringLiteralsRoundTripThroughAppleScript() throws {
+        let samples = ["plain", "say \"hi\"", #"back\slash \" and \\"#, "line\nbreak\r\ttab", "한글 ✓ 👩‍👩‍👧", "",
+                       applePageScript(textLimit: 4000), appleJSWrapper("document.title + \"\\\"\"", expression: true)]
+        for sample in samples {
+            var error: NSDictionary?
+            let result = NSAppleScript(source: "return " + appleScriptString(sample))?.executeAndReturnError(&error)
+            #expect(error == nil, "\(String(describing: error))")
+            #expect(result?.stringValue == sample)
+        }
+    }
+
+    @Test func chromeAndSafariUseTheirOwnTermsForTheFrontTab() throws {
+        let (chrome, chromeTab, _) = engine(), (safari, safariTab, _) = engine(safari: true)
+        for (e, _) in [(chrome, 0), (safari, 1)] {
+            try e.nav("navigate", "https://example.test/\"q\"")
+            try e.nav("select_tab", "2.3")
+            try e.nav("reload", "")
+        }
+        #expect(chromeTab.scripts == ["set URL of active tab of front window to \"https://example.test/\\\"q\\\"\"",
+                                      "set active tab index of window 2 to 3\nset index of window 2 to 1",
+                                      "tell active tab of front window to reload"])
+        #expect(safariTab.scripts == ["set URL of current tab of front window to \"https://example.test/\\\"q\\\"\"",
+                                      "set current tab of window 2 to tab 3 of window 2\nset index of window 2 to 1",
+                                      "set URL of current tab of front window to (URL of current tab of front window)"])
+        try chrome.nav("back", "")
+        #expect(chromeTab.scripts.last == "tell active tab of front window to go back", "Chrome goes back with its own command")
+        expectError(.invalidRequest, containing: "window.tab") { try chrome.nav("close_tab", "3") }
+    }
+
+    @Test func browserNamesResolveAndFirefoxIsRefused() throws {
+        #expect(try AppleBrowser.resolve(nil).bundleID == "com.google.Chrome")
+        #expect(try AppleBrowser.resolve("Safari").safari)
+        #expect(try AppleBrowser.resolve("com.apple.SafariTechnologyPreview").safari)
+        #expect(try !AppleBrowser.resolve("brave").safari)
+        expectError(.unsupported, containing: "Firefox") { _ = try AppleBrowser.resolve("org.mozilla.firefox") }
+    }
+}
+
+@Suite struct JavaScriptSetting {
+    let chrome = AppleBrowser(bundleID: "com.google.Chrome", name: "Google Chrome")
+    let safari = AppleBrowser(bundleID: "com.apple.Safari", name: "Safari")
+
+    /// The text Chrome 14x gave in a Korean session for a Guest window, where the setting starts off (2026-12-12).
+    @Test func chromesLocalizedRefusalIsTheSettingWithItsMenu() {
+        let message = "Google Chrome got an error: AppleScript를 통한 자바스크립트 실행 기능이 꺼져 있습니다. 이 기능을 사용하도록 설정하려면 메뉴 바에서 보기 > 개발자 > Apple Events의 자바스크립트 허용으로 이동하세요."
+        let error = appleEventsError(number: 12, message: message, browser: chrome, javascript: true)
+        #expect(error.kind == .unsupported)
+        #expect(error.message.contains("View > Developer > Allow JavaScript from Apple Events"))
+        #expect(error.message.contains("Ask the user first"))
+    }
+    @Test func safarisRefusalNamesTheDevelopMenu() {
+        let error = appleEventsError(number: 8, message: "You must enable the 'Allow JavaScript from Apple Events' option in Safari's Develop menu to use 'do JavaScript'.",
+                                     browser: safari, javascript: true)
+        #expect(error.kind == .unsupported)
+        #expect(error.message.contains("Develop > Allow JavaScript from Apple Events"))
+    }
+    @Test func otherErrorsAreNotTheSetting() {
+        #expect(appleEventsError(number: 12, message: "x", browser: chrome, javascript: false).kind == .browser, "tab commands never mean the setting")
+        #expect(appleEventsError(number: -1743, message: "Not authorized", browser: chrome, javascript: true).kind == .refused)
+        #expect(appleEventsError(number: -1712, message: "timed out", browser: safari, javascript: true).kind == .timeout)
+        #expect(appleEventsError(number: -1728, message: "Can't get window 1.", browser: safari, javascript: true).kind == .missingTab)
+    }
+    @Test func tabsStillWorkAndThePageIsRefusedWithTheGuidance() throws {
+        final class Off: AppleEventsChannel {
+            func script(_ body: String) throws -> String { "1.1\ttrue\tGuest\tfile:///x\n" }
+            func javascript(_ source: String) throws -> String {
+                throw appleEventsError(number: 12, message: "자바스크립트 실행 기능이 꺼져 있습니다", browser: AppleBrowser(bundleID: "com.google.Chrome", name: "Google Chrome"), javascript: true)
+            }
+        }
+        let tab = FakeBrowser()
+        let e = AppleEventsEngine(browser: chrome, channel: Off(), desktop: FakeDesktop(tab))
+        #expect(try e.tabs() == "Tabs (window.tab, * = shown in its window; window 1 is the front window):\n1.1 * Guest — file:///x")
+        expectError(.unsupported, containing: "View > Developer") { _ = try e.pageData(textLimit: 4000) }
+    }
+}
+
+@Suite struct ElementNumbers {
+    @Test func elementsKeepTheirNumbersWhenOthersAreAddedOrValuesChange() {
+        var numbers = DocumentNumbers()
+        #expect(numbers.number([(0, "name"), (1, "go"), (2, "covered")], truncated: false) == [0, 1, 2])
+        // A banner arrives first and the go button leaves; the field's value is not part of its key.
+        #expect(numbers.number([(0, "banner"), (1, "name"), (3, "covered")], truncated: false) == [3, 0, 2])
+        #expect(numbers.refs[0] == ElementRef(index: 1, key: "name", unique: true))
+        #expect(numbers.refs[1] == nil, "an element that is gone loses its number")
+        #expect(numbers.number([(0, "go")], truncated: false) == [4], "numbers are not reused in a document")
+    }
+    @Test func sameKeysAreTakenInDOMOrderAndAreNotUnique() {
+        var numbers = DocumentNumbers()
+        #expect(numbers.number([(0, "row"), (1, "row"), (2, "row")], truncated: false) == [0, 1, 2])
+        #expect(numbers.number([(0, "row"), (1, "row")], truncated: false) == [0, 1])
+        #expect(numbers.refs.values.allSatisfy { !$0.unique })
+    }
+    @Test func aCutReadHasNoUniqueKeys() {
+        var numbers = DocumentNumbers()
+        _ = numbers.number([(0, "a")], truncated: true)
+        #expect(numbers.refs[0]?.unique == false, "elements beyond the cut may share the key")
+    }
+    @Test func documentsAreKeptApart() {
+        var pages = PageNumbers()
+        _ = pages.number(document: "1", [(0, "a")], truncated: false)
+        _ = pages.number(document: "2", [(5, "b")], truncated: false)
+        #expect(pages.refs(0) == ["1": ElementRef(index: 0, key: "a", unique: true), "2": ElementRef(index: 5, key: "b", unique: true)])
+    }
+}
+
+@Suite struct FindingElementsAgain {
+    private func readAndClick(_ change: String) throws -> (FakeDesktop, Result<String, BrowserError>) {
+        let (e, tab, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        tab.page(change)
+        do { return (desktop, .success(try e.click(1))) } catch let error as BrowserError { return (desktop, .failure(error)) }
+    }
+
+    @Test func theSameElementAtItsIndexIsClicked() throws {
+        let (desktop, result) = try readAndClick("void 0")
+        #expect(try result.get() == "clicked at (60, 60)")
+        #expect(desktop.events == ["locate https://example.test/form", "forward", "move 60,160", "click 60,160"])
+    }
+    @Test func aUniqueElementThatMovedInTheDOMIsFoundByItsKey() throws {
+        let (desktop, result) = try readAndClick("nodes.unshift(new El('A', {innerText: 'News', href: 'https://example.test/n', attrs: {href: '/n'}, top: 200})); void 0")
+        #expect(try result.get() == "clicked at (60, 60)")
+        #expect(desktop.events.last == "click 60,160")
+    }
+    @Test func anElementWhoseKeyChangedIsRefusedBeforeInput() throws {
+        let (desktop, result) = try readAndClick("nodes[1].innerText = 'Delete'; void 0")
+        #expect(throws: BrowserError.self) { try result.get() }
+        if case .failure(let error) = result { #expect(error.message.contains("Element 1 changed")) }
+        #expect(desktop.events.isEmpty)
+    }
+    @Test func aRepeatedKeyIsNotGuessedAfterTheDOMMoved() throws {
+        let (e, tab, desktop) = engine()
+        tab.page("nodes.push(new El('BUTTON', {innerText: 'Go', id: 'go', top: 130})); void 0")
+        _ = try e.pageData(textLimit: 100)
+        tab.page("nodes.unshift(new El('BUTTON', {innerText: 'New', top: 200})); void 0")
+        expectError(.refused, containing: "Element 1 changed") { _ = try e.click(1) }
+        #expect(desktop.events.isEmpty)
+    }
+    @Test func anotherDocumentHasNoElementsYet() throws {
+        let (desktop, result) = try readAndClick("performance.timeOrigin = 2000.25; void 0")
+        if case .failure(let error) = result { #expect(error.message.contains("No element 1 in this page")) } else { Issue.record("clicked") }
+        #expect(desktop.events.isEmpty)
+    }
+}
+
+@Suite struct AppleEventsInput {
+    @Test func pageLinesAreNumberedByBrowserHub() throws {
+        let (e, _, _) = engine()
+        let page = try e.pageData(textLimit: 100)
+        #expect(page["elements"] as? [String] == ["0 input[text]", "1 button \"Go\"", "2 button \"Covered\""])
+        #expect(page["documentID"] as? String == "1000.5")
+        #expect(page["textHash"] != nil && page["items"] == nil)
+    }
+
+    @Test func pageCoveredElementIsRefusedBeforeInput() throws {
+        let (e, tab, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        tab.page("hit = overlay; void 0")
+        expectError(.refused, containing: "covered by span#overlay \"overlay\"") { _ = try e.click(2) }
+        #expect(desktop.events.isEmpty)
+    }
+    @Test func aWindowCoveringTheBrowserIsRefusedBeforeInput() throws {
+        let (e, _, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        desktop.coveredBy = "Terminal"
+        expectError(.refused, containing: "Another window (Terminal) covers the browser") { _ = try e.click(1) }
+        #expect(desktop.events == ["locate https://example.test/form"])
+    }
+    @Test func aHiddenTabIsRefused() throws {
+        let (e, tab, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        tab.page("document.visibilityState = 'hidden'; void 0")
+        expectError(.refused, containing: "not shown") { _ = try e.click(1) }
+        #expect(desktop.events.isEmpty)
+    }
+    @Test func anElementThatMovesOnHoverIsNotClicked() throws {
+        let (e, _, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        desktop.hover = "nodes[1].top = 52; void 0"
+        expectError(.refused, containing: "moved when the pointer reached it") { _ = try e.click(1) }
+        #expect(desktop.events.last == "move 60,160", "only the pointer moved")
+    }
+    @Test func anElementOutsideTheViewportIsScrolledInFirst() throws {
+        let (e, tab, desktop) = engine()
+        tab.page("nodes[2].top = 900; void 0")
+        _ = try e.pageData(textLimit: 100)
+        #expect(try e.click(2) == "clicked at (60, 310)")
+        #expect(tab.page("scrolls") as? Int == 1)
+        #expect(desktop.events.last == "click 60,410")
+    }
+
+    @Test func fillClicksSelectsAllAndTypesWithKeyEvents() throws {
+        let (e, tab, desktop) = engine()
+        tab.page("nodes[0].value = 'old'; void 0")
+        _ = try e.pageData(textLimit: 100)
+        #expect(try e.fill(0, "Ada Lovelace") == "filled")
+        #expect(desktop.events == ["locate https://example.test/form", "forward", "move 60,120", "click 60,120", "key cmd+a", "type Ada Lovelace"])
+        #expect(tab.page("nodes[0].value") as? String == "Ada Lovelace")
+        #expect(tab.page("writes") as? Int == 0, "no script focus, click, attribute or event")
+    }
+    @Test func emptyTextIsDeletedWithBackspace() throws {
+        let (e, tab, desktop) = engine()
+        tab.page("nodes[0].value = 'old'; void 0")
+        _ = try e.pageData(textLimit: 100)
+        #expect(try e.fill(0, "") == "filled")
+        #expect(desktop.events.suffix(2) == ["key cmd+a", "key Backspace"])
+    }
+    @Test func fillRefusalsComeBeforeAnyInput() throws {
+        let (e, tab, desktop) = engine()
+        tab.page("nodes.push(new El('SELECT', {top: 130, selectedOptions: []})); void 0")
+        _ = try e.pageData(textLimit: 100)
+        expectError(.unsupported, containing: "select menu") { _ = try e.fill(3, "x") }
+        expectError(.invalidRequest, containing: "not a text field") { _ = try e.fill(1, "x") }
+        expectError(.invalidRequest, containing: "one-line field") { _ = try e.fill(0, "a\nb") }
+        desktop.inputSourceIsASCII = false
+        expectError(.refused, containing: "2-Set Korean") { _ = try e.fill(0, "x") }
+        #expect(desktop.events.isEmpty)
+    }
+    @Test func typingWaitsForTheFocus() throws {
+        let (e, tab, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        tab.page("hasFocus = false; void 0")
+        expectError(.refused, containing: "did not take the keyboard focus") { _ = try e.fill(0, "x") }
+        #expect(!desktop.events.contains { $0.hasPrefix("key") || $0.hasPrefix("type") })
+    }
+
+    @Test func screenPointsFollowThePageZoom() throws {
+        let target = ScreenTarget(pid: 1, window: CGRect(x: 0, y: 30, width: 1000, height: 830), windowNumber: 1,
+                                  webArea: CGRect(x: 0, y: 130, width: 1000, height: 730))
+        #expect(try target.screenPoint(PageViewport(x: 10, y: 20, width: 1000, height: 730, url: "", document: "")) == CGPoint(x: 10, y: 150))
+        #expect(try target.screenPoint(PageViewport(x: 10, y: 20, width: 800, height: 584, url: "", document: "")) == CGPoint(x: 12.5, y: 155))
+        expectError(.refused, containing: "does not match") { _ = try target.screenPoint(PageViewport(x: 10, y: 20, width: 1000, height: 600, url: "", document: "")) }
+        expectError(.refused, containing: "pinch") { _ = try target.screenPoint(PageViewport(x: 10, y: 20, width: 1000, height: 730, scale: 1.5, url: "", document: "")) }
+    }
+    @Test func onlyThePageOfTheTargetTakesInput() throws {
+        let target = ScreenTarget(pid: 1, window: CGRect(x: 0, y: 0, width: 500, height: 500), windowNumber: 3, webArea: CGRect(x: 0, y: 50, width: 500, height: 450))
+        try checkUncovered(ScreenHit(pid: 1, owner: "Chrome", webArea: CGRect(x: 0, y: 50.2, width: 500, height: 450)), target: target)
+        expectError(.refused, containing: "(Notes) covers") { try checkUncovered(ScreenHit(pid: 3, owner: "Notes", webArea: nil), target: target) }
+        expectError(.refused, containing: "Part of the browser") { try checkUncovered(ScreenHit(pid: 1, owner: "Chrome", webArea: nil), target: target) }
+        expectError(.refused, containing: "Part of the browser") {
+            try checkUncovered(ScreenHit(pid: 1, owner: "Chrome", webArea: CGRect(x: 600, y: 50, width: 500, height: 450)), target: target)
+        }
+        expectError(.refused, containing: "Nothing on screen") { try checkUncovered(nil, target: target) }
+    }
+    @Test func keyCombinationsBecomeUSKeysWithModifiers() throws {
+        #expect(try KeyStroke("cmd+a") == KeyStroke(modifiers: [55], flags: .maskCommand, code: 0, text: "a"))
+        #expect(try KeyStroke("Enter") == KeyStroke(modifiers: [], flags: [], code: 36, text: nil))
+        #expect(try KeyStroke("shift+Tab").modifiers == [56])
+        #expect(try KeyStroke("ArrowDown").code == 125)
+        #expect(KeyStroke(character: "A") == KeyStroke(modifiers: [56], flags: .maskShift, code: 0, text: "A"))
+        #expect(KeyStroke(character: "!") == KeyStroke(modifiers: [56], flags: .maskShift, code: 18, text: "!"))
+        #expect(KeyStroke(character: "안") == KeyStroke(modifiers: [], flags: [], code: 0, text: "안"))
+        #expect(throws: BrowserError.self) { try KeyStroke("hyper+a") }
+    }
+}
+
+@Suite struct NothingLeftInThePage {
+    /// Every script the engine sends, after a page read, clicks, fills and js calls, ran without adding a global and
+    /// without calling setAttribute, focus, click or dispatchEvent on an element.
+    @Test func scriptsLeaveNoGlobalsAttributesOrScriptedEvents() throws {
+        let (e, tab, _) = engine(safari: true)
+        _ = try e.pageData(textLimit: 100)
+        _ = try e.click(1)
+        _ = try e.fill(0, "x")
+        _ = try e.evaluate("document.title")
+        _ = try e.network(filter: nil, limit: 5)
+        #expect(tab.leftovers.isEmpty, "\(tab.leftovers)")
+        #expect(tab.page("writes") as? Int == 0)
+        for script in tab.javascripts {
+            for pattern in [#"(window|globalThis|self)\s*\.\s*[\w$]+\s*="#, #"setAttribute|removeAttribute|dispatchEvent|\.click\(|\.focus\(|console\.|\beval\("#, "data-mcu", "__mcu", "__bh"] {
+                #expect(script.range(of: pattern, options: .regularExpression) == nil, "\(pattern) in \(script.prefix(120))")
+            }
+        }
+    }
+
+    @Test func jsIsStrictAndGlobalsItAddsAreAnErrorAndRemoved() throws {
+        let (e, tab, _) = engine(safari: true)
+        #expect(try e.evaluate("document.title") as? String == "Form")
+        #expect(try e.evaluate("const n = 2;\nreturn n * 2") as? Int == 4)
+        expectError(.javascript, containing: "ReferenceError") { _ = try e.evaluate("undeclared = 5") }
+        #expect(tab.page("typeof undeclared") as? String == "undefined", "strict mode made no global")
+        expectError(.javascript, containing: "added leak") { _ = try e.evaluate("window.leak = 1") }
+        #expect(tab.page("typeof leak") as? String == "undefined", "BrowserHub removed it")
+        let sent = tab.javascripts.count
+        expectError(.invalidRequest, containing: "not JavaScript") { _ = try e.evaluate("let x = ") }
+        #expect(tab.javascripts.count == sent, "code that does not parse is not sent")
+        #expect(try jsCodeIsExpression("document.querySelectorAll('a').length"))
+        #expect(try !jsCodeIsExpression("for (const a of []) {}\nreturn 1"))
+    }
+
+    @Test func consoleAndQuitAreRefused() {
+        let (e, _, _) = engine()
+        expectError(.unsupported, containing: "console") { _ = try e.console(limit: 5) }
+        expectError(.unsupported, containing: "does not close the user's browser") { try e.quit() }
+    }
+}
