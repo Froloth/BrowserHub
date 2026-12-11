@@ -150,6 +150,12 @@ final class DevToolsChrome: CDPTransport {
         return chrome
     }
 
+    /// The selected tab and world that the state file records, which another process may have changed.
+    static func recordedSelection(home: BrowserHome) -> (target: String?, world: IsolatedWorld?)? {
+        guard let data = try? Data(contentsOf: home.devToolsState), let state = try? JSONDecoder().decode(ChromeState.self, from: data) else { return nil }
+        return (state.target, state.world)
+    }
+
     /// Whether a state file exists, live or stale.
     static func hasRecord(home: BrowserHome) -> Bool { FileManager.default.fileExists(atPath: home.devToolsState.path) }
 
@@ -320,7 +326,8 @@ public final class DevToolsEngines {
         let management = ["tabs", "open", "select_tab", "close_tab", "quit"].contains(action)
         let dt: DevToolsChrome
         if chrome?.didQuit == true { chrome = nil; started = false }
-        if let existing = chrome, existing.pid != nil {
+        if let existing = chrome, existing.pid != nil,
+           DevToolsChrome.recordedSelection(home: home).map({ $0.target == existing.targetID && $0.world == existing.world }) ?? true {
             dt = existing
         } else if let adopted = try DevToolsChrome.adopt(home: home, attachSelected: !management) {
             dt = adopted

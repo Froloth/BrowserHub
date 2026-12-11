@@ -18,6 +18,8 @@ public struct BrowserError: Error, Equatable, CustomStringConvertible {
         case javascript
         /// The page did not become ready in time.
         case timeout
+        /// Another session holds the engine and the wait ran out.
+        case busy
     }
     public let kind: Kind
     public let message: String
