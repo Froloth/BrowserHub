@@ -23,6 +23,10 @@ BrowserHub의 가장 중요한 요구 사항이다(2026-12-12). BrowserHub는 �
 
 검증: 저장소 안의 로컬 탐지 점검 페이지(`Tests/Fixtures/signals.html`)가 각 엔진에서 다음을 기록한다. `navigator.webdriver`, 클릭·입력 이벤트의 `isTrusted`, 메인 월드 전역 객체와 `console` 함수의 변경, DOM 속성 변화, CDP 연결 탐지 흔적. 모든 엔진 PR의 실제 검증에 이 페이지의 결과를 넣고, 하나라도 자동화 신호가 보이면 그 PR은 실패다.
 
+예외(소유자 결정, 2026-12-12): `devtools`는 디버깅 전용 엔진이므로 원격 디버깅 포트로 띄운 별도 Chrome에서 생기는 `navigator.webdriver = true` 하나만 허용한다. 이 신호를 숨기는 플래그나 스크립트는 쓰지 않는다. 사용자 브라우저를 쓰는 `extension`과 `apple_events`에는 예외가 없다.
+
+`js` 액션은 격리된 월드에서만 실행한다(소유자 결정, 2026-12-12). DOM은 읽을 수 있고, 페이지 자체의 JavaScript 변수는 읽지 않는다.
+
 ## 구조 (GestureHub 선례)
 
 | GestureHub | BrowserHub |
@@ -71,7 +75,7 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 - [x] 결과: `browserctl`만으로 별도 프로필 Chrome을 열고 페이지를 읽고 클릭할 수 있다.
 - [x] 단위: `browser-safety-selfcheck`의 모든 사례를 `swift test`로 옮겨 통과(가린 요소 클릭 거부, 소유 포트, 대상 선택, 순위·자르기 안내). 2026-12-12 `swift test` 21개 통과. 원본 사례 중 소켓 경로 100바이트 제한은 `extension` 엔진과 함께 BH-4로, `pageForDecide`는 Q1로 옮기지 않았고, 숨은 탭의 스크립트 클릭 사례는 거부 사례로 바꿨다. 격리된 월드 실행, `Runtime.enable` 미전송, DOM 속성 쓰기 0, `fill`의 입력 순서를 새로 검사한다.
 - [x] 실제: 로컬 정적 페이지(링크·버튼·입력·가림 요소 포함)를 `devtools`로 열어 `page` → `fill` → `click` → 값 확인, 가린 버튼 `click`은 전송 전 거부. `quit` 뒤 Chrome 프로세스 0개. 2026-12-12 `scripts/devtools-live-check.sh`(감시자: 마감 120초, 주 Chrome 1개 예산): 단계마다 별도 `browserctl` 프로세스로 `fill` → `click` 뒤 값 `Ada Lovelace`, 가린 버튼은 `Element 3 is covered by span#overlay "overlay".`로 거부되고 결과 문구는 그대로, `quit` 뒤 그 프로필 프로세스 0개.
-- [ ] 자동화 신호: `signals.html`에서 메인 월드 전역·`console` 변경·DOM 속성 0개, 클릭·입력 `isTrusted` 모두 `true`. mac-cu 2.3.0 `devtools`의 같은 측정값을 함께 적는다.
+- [x] 자동화 신호: `signals.html`에서 메인 월드 전역·`console` 변경·DOM 속성 0개, 클릭·입력 `isTrusted` 모두 `true`. mac-cu 2.3.0 `devtools`의 같은 측정값을 함께 적는다. 결과: BrowserHub 1개(`navigator.webdriver`, 위 `devtools` 예외), mac-cu 원본 7개(PR #1).
   - 2026-12-12 측정(`scripts/compare-mac-cu.py`): BrowserHub는 전역 추가 0, `console` 변경 0, DOM 속성 변화 0, 신뢰되지 않은 이벤트 0, 입력 없는 사용자 활성화 0이지만 `navigator.webdriver`가 `true`다(`SIGNALS 1`). 원인은 `--remote-debugging-port`로 띄운 별도 Chrome으로 보이며 따로 분리해 확인하지 않았다. 숨기는 플래그는 쓰지 않는다. 원본 6965390 코드는 `SIGNALS 7`(`navigator.webdriver` `true`, 전역 `__mcuPage`·`__mcuNextId`, `data-mcu` 속성 변화 4건). 설치된 mac-cu 2.3.0은 아래 성능 항목의 이유로 측정하지 못했다. 페이지의 `Runtime.enable` 탐지(console 인자 직렬화)는 원본에서도 반응하지 않아, `Runtime.enable` 부재는 단위 테스트(보낸 CDP 메서드 기록)로만 확인했다.
 - [x] 성능: 같은 페이지에서 mac-cu 2.3.0 `browser page`(devtools)의 지연 시간과 출력 글자 수를 먼저 측정한다. 지연 중앙값이 20% 넘게 늘거나 출력이 늘면 실패.
   - 설치된 mac-cu 2.3.0은 macOS 27.2에서 `devtools` 첫 호출부터 `Not connected to the devtools Chrome.`로 실패한다(URLSession이 WebSocket 요청 URL을 `http://`로 보고해 `originalRequest?.url == endpoint` 비교가 틀림). 그래서 기준은 6965390의 `Browser.swift`·`Support.swift`를 그 한 줄만 고쳐 컴파일한 것이다(`scripts/build-mac-cu-baseline.sh`, 접근성 `Window:` 줄 없음).
