@@ -10,6 +10,20 @@ Desktop browser automation for AI agents on macOS. BrowserHub reads and operates
 
 > **Status: migration in progress.** This repository is new. The browser engines are moving here from the `browser` tool of [mac-pilot](https://github.com/Froloth/mac-pilot) (`mac-cu`), the same way Xcode Simulator and Apple device automation moved to [GestureHub](https://github.com/Froloth/GestureHub). Until BrowserHub 1.0.0 is released, use the `browser` tool of mac-cu. The plan and its progress are in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md).
 
+## Try the devtools engine (BH-1)
+
+Only `devtools` is in BrowserHub so far. It is for debugging: a separate Chrome profile on a loopback debugging port, which pages can notice (`navigator.webdriver` is `true`).
+
+```sh
+swift build
+.build/debug/browserctl --engine devtools open https://example.org
+.build/debug/browserctl --engine devtools page
+.build/debug/browserctl --engine devtools click 0
+.build/debug/browserctl --engine devtools quit
+```
+
+Page scripts run only in an isolated world and input goes only through CDP `Input.*`, so nothing is left in the page. `console` and `verify` are not available, `js` runs in the isolated world (DOM only, not page variables), and `fill` does not choose options of select menus. `browserctl --help` lists the actions.
+
 ## Requirements
 
 - macOS 26 or later, Xcode for building

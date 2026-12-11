@@ -10,6 +10,20 @@ macOS에서 AI 에이전트가 데스크톱 브라우저를 다루는 도구입�
 
 > **상태: 이전 작업 중.** 브라우저 엔진을 [mac-pilot](https://github.com/Froloth/mac-pilot)(`mac-cu`)의 `browser` 도구에서 이곳으로 옮기고 있습니다. Xcode 시뮬레이터와 Apple 기기 자동화를 [GestureHub](https://github.com/Froloth/GestureHub)로 옮긴 것과 같은 방식입니다. BrowserHub 1.0.0이 나오기 전까지는 mac-cu의 `browser` 도구를 사용하세요. 계획과 진행 상황은 [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)에 있습니다.
 
+## devtools 엔진 써 보기 (BH-1)
+
+지금 BrowserHub에는 `devtools` 엔진만 있습니다. 디버깅용입니다. 별도 Chrome 프로필을 loopback 디버깅 포트로 띄우므로 페이지가 알아챌 수 있습니다(`navigator.webdriver`가 `true`).
+
+```sh
+swift build
+.build/debug/browserctl --engine devtools open https://example.org
+.build/debug/browserctl --engine devtools page
+.build/debug/browserctl --engine devtools click 0
+.build/debug/browserctl --engine devtools quit
+```
+
+페이지 스크립트는 격리된 월드에서만 실행하고 입력은 CDP `Input.*`으로만 보내므로 페이지에 흔적을 남기지 않습니다. `console`과 `verify`는 쓸 수 없고, `js`는 격리된 월드에서 실행되며(DOM만 보이고 페이지 변수는 보이지 않음), `fill`은 선택 메뉴의 항목을 고르지 않습니다. 액션 목록은 `browserctl --help`에 있습니다.
+
 ## 요구 사항
 
 - macOS 26 이상, 빌드에는 Xcode

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BrowserHub signals</title>
+<style>
+  body { font: 14px -apple-system, sans-serif; margin: 24px; }
+  .row { margin: 12px 0; }
+  #covered-box { position: relative; display: inline-block; }
+  #overlay { position: absolute; inset: 0; background: rgba(200, 200, 200, 0.9); }
+  pre { background: #f4f4f4; padding: 8px; }
+</style>
+</head>
+<body>
+<!-- A local automation-signal check (migration plan, core rule). It only observes; it changes nothing it measures.
+     Open it, use the controls, then read the "Signals" block. Every count other than the event list should be 0. -->
+<h1>Signals check</h1>
+<div class="row"><a id="link" href="#linked">A link</a></div>
+<div class="row"><label>Name <input id="name" type="text" placeholder="your name"></label></div>
+<div class="row"><button id="go" type="button">Go</button> <span id="result">not clicked</span></div>
+<div class="row"><span id="covered-box"><button id="covered" type="button">Covered</button><span id="overlay" aria-label="overlay"></span></span>
+  <span id="covered-result">covered not clicked</span></div>
+<pre id="signals">waiting</pre>
+<script>
+(() => {
+  // Snapshots taken before anything else can run.
+  const baseGlobals = new Set(Object.getOwnPropertyNames(window));
+  const consoleNames = ['log', 'info', 'warn', 'error', 'debug'];
+  const baseConsole = Object.fromEntries(consoleNames.map(k => [k, console[k]]));
+  const fnToString = Function.prototype.toString;
+  const attributeChanges = [], events = [], untrusted = [];
+  let cdpTraces = 0, trustedInput = false;
+
+  new MutationObserver(list => {
+    for (const m of list) if (m.type === 'attributes') attributeChanges.push(m.target.tagName.toLowerCase() + '@' + m.attributeName);
+  }).observe(document, {attributes: true, subtree: true});
+
+  for (const type of ['mousemove', 'mousedown', 'mouseup', 'click', 'keydown', 'keyup', 'beforeinput', 'input', 'change', 'focusin']) {
+    addEventListener(type, e => {
+      if (type !== 'mousemove' || !events.includes('mousemove:' + e.isTrusted)) events.push(type + ':' + e.isTrusted);
+      if (!e.isTrusted) untrusted.push(type);
+      else if (type !== 'mousemove' && type !== 'focusin') trustedInput = true;
+    }, true);
+  }
+  document.getElementById('go').addEventListener('click', e => {
+    document.getElementById('result').textContent = 'clicked with name "' + document.getElementById('name').value + '"';
+  });
+  document.getElementById('covered').addEventListener('click', () => {
+    document.getElementById('covered-result').textContent = 'covered was clicked';
+  });
+
+  // A debugger with the Runtime domain on serializes console arguments, which reads this getter.
+  function probeCDP() {
+    const probe = new Error();
+    Object.defineProperty(probe, 'stack', {configurable: true, get() { cdpTraces++; return ''; }});
+    baseConsole.debug.call(console, probe);
+  }
+
+  function report() {
+    probeCDP();
+    const addedGlobals = Object.getOwnPropertyNames(window).filter(k => !baseGlobals.has(k));
+    const changedConsole = consoleNames.filter(k => console[k] !== baseConsole[k] || !fnToString.call(console[k]).includes('[native code]'));
+    const activationWithoutInput = navigator.userActivation.hasBeenActive && !trustedInput;
+    const counts = {
+      webdriver: navigator.webdriver ? 1 : 0,
+      untrustedEvents: untrusted.length,
+      addedGlobals: addedGlobals.length,
+      changedConsole: changedConsole.length,
+      attributeChanges: attributeChanges.length,
+      cdpTraces: cdpTraces ? 1 : 0,
+      activationWithoutInput: activationWithoutInput ? 1 : 0,
+    };
+    const total = Object.values(counts).reduce((a, b) => a + b, 0);
+    document.getElementById('signals').textContent = [
+      'SIGNALS ' + total,
+      ...Object.entries(counts).map(([k, v]) => k + ' ' + v),
+      'navigator.webdriver ' + navigator.webdriver,
+      'added globals: ' + (addedGlobals.join(', ') || 'none'),
+      'changed console: ' + (changedConsole.join(', ') || 'none'),
+      'attribute changes: ' + (attributeChanges.slice(0, 10).join(', ') || 'none'),
+      'untrusted events: ' + (untrusted.slice(0, 10).join(', ') || 'none'),
+      'events: ' + (events.join(' ') || 'none'),
+    ].join('\n');
+  }
+  setInterval(report, 250);
+  report();
+})();
+</script>
+</body>
+</html>
