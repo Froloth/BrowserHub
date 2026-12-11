@@ -65,14 +65,18 @@ opened = []  # (bundle id, window id) of every window this run opened
 
 
 def open_window(bundle, url):
+    # Activate first: activation raises the app's last key window, so the test window must be made after it.
+    osa(f'tell application id "{bundle}" to activate')
+    time.sleep(1.0)
     if bundle == "com.apple.Safari":
         wid = osa(f'tell application id "{bundle}"\nmake new document with properties {{URL:"{url}"}}\nid of front window\nend tell')
     else:
         wid = osa(f'tell application id "{bundle}"\nset w to make new window\nset URL of active tab of w to "{url}"\nid of w\nend tell')
     opened.append((bundle, wid))
     osa(f'tell application id "{bundle}" to set bounds of (first window whose id is {wid}) to {BOUNDS}')
-    osa(f'tell application id "{bundle}" to activate')
     time.sleep(1.5)
+    if osa(f'tell application id "{bundle}" to id of window 1') != wid:
+        raise TakenOver(f"the test window {wid} did not stay in front")
     current.update(bundle=bundle, wid=wid)
     return wid
 
@@ -166,7 +170,11 @@ def covered_by_other(tool, bundle, other):
         finally:
             close_window(other, cover)
             current.update(bundle=bundle, wid=wid)
-        osa(f'tell application id "{bundle}" to activate'); time.sleep(0.8)
+        # The covering window of the other app is closed; the click above was refused, so the result must be unchanged.
+        # Reading needs only the test window to be the browser's window 1, not the front app.
+        if osa(f'tell application id "{bundle}" to id of window 1') != wid:
+            raise TakenOver("the test window is no longer window 1")
+        current.clear()
         result = tool.call({"action": "js", "code": "document.getElementById('result').textContent"})[0]
         return {"click under another window": r, "result": result}
     finally:
@@ -250,7 +258,7 @@ def main():
     threading.Thread(target=watchdog, daemon=True).start()
     asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
     front = re.search(r'"([^"]+)"', subprocess.run(["lsappinfo", "info", "-only", "bundleid", asn], capture_output=True, text=True).stdout).group(1)
-    results, tools = {}, []
+    results, tools, error = {}, [], None
     try:
         for key, (bundle, _) in BROWSERS.items():
             if a.only and a.only != key:
@@ -274,6 +282,8 @@ def main():
                 r["page timing mac-cu 6965390"] = timing(base, a.runs)
             finally:
                 close_window(bundle, wid)
+    except Exception as e:
+        error = f"{type(e).__name__}: {e}"
     finally:
         done.set()
         for t in tools:
@@ -293,7 +303,8 @@ def main():
         except Exception:
             pass
         left = {"test windows": len(opened), "Chrome": count("Google Chrome"), "Safari": count("Safari")}
-    print(json.dumps({"results": results, "after": left, "failure": failure}, ensure_ascii=False, indent=1))
+    print(json.dumps({"results": results, "after": left, "failure": failure, "error": error}, ensure_ascii=False, indent=1))
+    sys.exit(1 if error or failure else 0)
 
 
 if __name__ == "__main__":

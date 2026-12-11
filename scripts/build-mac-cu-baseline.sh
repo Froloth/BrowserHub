@@ -31,8 +31,12 @@ struct Session { let app: NSRunningApplication; var name: String { app.localized
 let currentSession: Session? = Session(app: NSRunningApplication.current)
 var sessions: [pid_t: Session] = [:]
 func session(for name: String) throws -> Session {
-    guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: name).first else { throw ToolError("baseline: \(name) is not running") }
-    return Session(app: app)
+    // runningApplications can miss an app in a process without a main run loop; fall back to the executable's pid.
+    if let app = NSRunningApplication.runningApplications(withBundleIdentifier: name).first { return Session(app: app) }
+    if let exe = NSWorkspace.shared.urlForApplication(withBundleIdentifier: name).flatMap({ Bundle(url: $0)?.executableURL?.lastPathComponent }),
+       let pid = Int32(shell("/usr/bin/pgrep", ["-x", exe], timeout: 5).output.split(separator: "\n").first ?? ""),
+       let app = NSRunningApplication(processIdentifier: pid) { return Session(app: app) }
+    throw ToolError("baseline: \(name) is not running")
 }
 func frontWindow(of session: Session) -> AXUIElement? { nil }
 func capture(session: Session, window: AXUIElement) -> String? { nil }
