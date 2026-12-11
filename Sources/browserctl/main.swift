@@ -6,6 +6,8 @@ import Foundation
 let usage = """
 usage: browserctl --engine devtools <action> [arguments] [options]
        browserctl --engine devtools --batch      one JSON object of tool arguments per stdin line
+       browserctl mcp                            MCP server over stdio with the browser tool
+       browserctl status                         sessions holding or waiting for a browser engine
 
 Actions (devtools: a separate Chrome with the BrowserHub profile, on an owned loopback port)
   tabs | open <url> | navigate <url> | select_tab <id> | close_tab <id> | back | forward | reload
@@ -63,6 +65,28 @@ func toolArguments(_ words: [String], engine: String) -> [String: Any] {
 }
 
 var words = Array(CommandLine.arguments.dropFirst())
+let version = "0.2.0"
+let executable = Bundle.main.executablePath ?? CommandLine.arguments[0]
+// P1 prototype switch: BROWSERHUB_COORDINATION=daemon (default) or lock.
+let lockMode = ProcessInfo.processInfo.environment["BROWSERHUB_COORDINATION"] == "lock"
+if words == ["daemon"] { runBrowserDaemon() }
+if words == ["status"] {
+    let reply = DaemonClient(identity: SessionIdentity.detect(), executable: executable).status()
+    let data = reply.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.prettyPrinted, .sortedKeys]) }
+    print(data.map { String(decoding: $0, as: UTF8.self) } ?? "No BrowserHub daemon runs.")
+    exit(0)
+}
+if words == ["mcp"] {
+    let identity = SessionIdentity.detect()
+    if lockMode {
+        let session = BrowserSession(identity: identity, tool: BrowserTool(), coordination: LockCoordination(home: .standard))
+        runMCPServer(version: version, call: session.call)
+    } else {
+        let client = DaemonClient(identity: identity, executable: executable)
+        runMCPServer(version: version, call: client.call)
+    }
+    exit(0)
+}
 if words.isEmpty || words.contains("--help") || words.contains("-h") { print(usage); exit(words.isEmpty ? 64 : 0) }
 var engine = "apple_events"
 if let at = words.firstIndex(of: "--engine") {

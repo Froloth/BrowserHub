@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>BrowserHub queue</title></head>
+<body>
+<!-- P1 coordination check: each button takes about 400 ms to handle its click and records its name in order. -->
+<p><button id="a" type="button">A</button> <button id="b" type="button">B</button> <button id="c" type="button">C</button></p>
+<p id="log"></p>
+<script>
+for (const b of document.querySelectorAll('button')) b.addEventListener('click', () => {
+  const end = performance.now() + 400; while (performance.now() < end) {}
+  const log = document.getElementById('log'); log.textContent += (log.textContent ? ',' : '') + b.id.toUpperCase();
+});
+</script>
+</body>
+</html>
