@@ -101,13 +101,13 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 
 ## BH-3 `apple_events` 엔진
 
-- [ ] 의존: BH-2
-- [ ] 파일: `Sources/BrowserKit/AppleEvents*.swift`, 관련 테스트
+- [x] 의존: BH-2. BH-2는 #2로 머지됐다.
+- [x] 파일: `Sources/BrowserKit/AppleEvents*.swift`, 관련 테스트. 2026-12-12: `AppleEvents.swift`, `AppleEventsPage.swift`, `AppleEventsInput.swift`, `Tests/BrowserKitTests/AppleEventsTests.swift`.
 - [ ] 변경: Chrome·Chromium·Safari AppleScript 경로, "Apple Events의 JavaScript 허용" 꺼짐 안내, 창 스크린숏(화면 기록 권한), 앱 승인. 권한 주체는 `BrowserHub.app`이다.
 - [ ] 결과: 사용자 로그인 상태의 Chrome과 Safari에서 탭·페이지·클릭·입력이 된다.
-- [ ] 단위: 스크립트 생성과 따옴표 처리, 설정 꺼짐 판정.
-- [ ] 자동화 신호: Chrome과 Safari에서 `signals.html` 신호 0개(입력은 macOS 입력 이벤트 또는 동등한 신뢰 경로).
-- [ ] 실제: Chrome과 Safari 각각 `tabs` → `page` → `fill` → 값 확인. 설정이 꺼진 브라우저에서는 탭 조작만 되고 `page`는 안내와 함께 거부.
+- [x] 단위: 스크립트 생성과 따옴표 처리, 설정 꺼짐 판정. 2026-12-12: `swift test` 70개 통과(요소 재확인 규칙, 흔적 없는 스크립트, 수정 키 순서, 선택 실패 시 거부 포함).
+- [x] 자동화 신호: Chrome과 Safari에서 `signals.html` 신호 0개(입력은 macOS 입력 이벤트 또는 동등한 신뢰 경로). 2026-12-12 `scripts/apple-events-live-check.py`: BrowserHub의 마지막 신호는 Chrome 0(live-10·14·16), Safari 0(live-14·16)이고 모든 이벤트가 isTrusted다. 같은 실행에서 mac-cu 6965390 `apple_events`는 Chrome 10(신뢰되지 않은 이벤트 6, `data-mcu` 4), Safari 18(전역 3, console 래퍼 4, `data-mcu` 4, 신뢰되지 않은 이벤트 6, activationWithoutInput 1). Safari에서 입력 전 `page` 직후에는 1이 나온다(UI가 시작한 로드 뒤 `hasBeenActive`가 true인 activationWithoutInput). 신뢰된 입력 뒤에는 0이다.
+- [x] 실제: Chrome과 Safari 각각 `tabs` → `page` → `fill` → 값 확인. 설정이 꺼진 브라우저에서는 탭 조작만 되고 `page`는 안내와 함께 거부. 2026-12-12 live-14: 두 브라우저 모두 빈 필드에 `fill` 뒤 값이 일치했다. 가린 버튼은 입력 전에 거부했다(원본은 클릭함). 기존 값을 바꾸는 `fill`은 아직 성공하지 못했다(아래 결과 항목).
   - 설정 꺼짐(2026-12-12): Chrome Guest 창(설정이 꺼진 상태로 시작)에서 live-10과 live-14 두 번 모두 `tabs`는 되고 `page`는 켜는 방법을 알리며 거부했다. Guest 창을 쓴 뒤 Chrome이 `--new-window` 요청에 AppleScript 창 목록에 없는 창(1024×822)을 띄워 이후 검사 창을 열 수 없었으므로, 이후 실행에서 Guest 검사는 `--guest-check`를 줄 때만 한다. Safari 설정은 전역 설정이라 사용자 설정을 바꾸지 않고는 검사할 수 없다.
 - [ ] 성능: BH-1 기준과 같은 페이지로 `page` 지연을 mac-cu 2.3.0 `apple_events`와 비교, 20% 초과 증가 시 실패.
 

@@ -211,7 +211,54 @@ AX_DIALOG = None  # compiled scripts/ax-test-window-dialog.swift, if it built
 STALLED = re.compile(r"did not answer|timed out|-1712")
 
 
-def stall_report(where):
+HOME = None  # this run's BROWSERHUB_HOME, for the daemon's pid
+EVIDENCE = Path("/tmp/bh3-evidence")
+# How each tool sends page JavaScript (from the code; recorded with a stall).
+PATHS = {
+    "browserhub": "browserctl daemon: NSAppleScript on the client's detached thread (not the main thread, no run loop), "
+                  "one at a time under a static lock; 'with timeout of 20 seconds'; Chrome 'execute active tab of front "
+                  "window javascript' (Chrome's isolated world; no option chooses the world), Safari 'do JavaScript … in "
+                  "current tab of front window' (main world)",
+    "mac-cu 6965390": "baseline process: NSAppleScript on the main thread (DispatchQueue.main.sync under dispatchMain); "
+                      "no 'with timeout' (AppleScript's 120 s default); the same 'active tab of front window' target",
+    "osascript": "osascript child process: its main thread; 'execute active tab of (first window whose id is <test "
+                 "window>)'",
+}
+
+
+def tab_loading():
+    """Chrome's 'loading' of the test window's active tab (the test window only), or why not read."""
+    if not current or current["bundle"] != "com.google.Chrome":
+        return "not read (Chrome only)"
+    try:
+        return osa(f'tell application id "com.google.Chrome" to loading of active tab of (first window whose id is {current["wid"]})', timeout=10)
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return f"not read: {e}"
+
+
+def one_plus_one():
+    """1+1 in the test tab straight through osascript, with its time."""
+    if not current or current["bundle"] != "com.google.Chrome":
+        return "not sent (Chrome only)"
+    t = time.perf_counter()
+    try:
+        answer = osa(f'tell application id "com.google.Chrome" to execute active tab of (first window whose id is {current["wid"]}) javascript "1+1"', timeout=25)
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        answer = f"FAIL {e}"
+    return {"answer": answer, "ms": round((time.perf_counter() - t) * 1000)}
+
+
+def sample_process(pid, label):
+    """Two seconds of `sample` of one of this run's own processes, saved next to the evidence."""
+    path = EVIDENCE / f"sample-{label}-{time.strftime('%H%M%S')}.txt"
+    try:
+        subprocess.run(["sample", str(pid), "2", "-file", str(path)], capture_output=True, timeout=30)
+        return str(path) if path.exists() else "no sample file"
+    except Exception as e:
+        return f"not sampled: {e}"
+
+
+def stall_report(where, tool=None):
     """Chrome's process state and the test window, and whether a dialog shows in or over the test window (by
     accessibility, roles and frames only). Nothing of the user's windows or tabs is read."""
     report = {"at": where, "test window": dict(current) or None}
@@ -226,6 +273,15 @@ def stall_report(where):
         (subprocess.run(["ps", "-o", "stat=,%cpu=", "-p", pid], capture_output=True, text=True).stdout.split() for pid in renderers),
         key=lambda r: -float(r[1]) if len(r) == 2 else 0)[:8]
     report["dialog in the test window"] = test_window_dialog()
+    if tool is not None:
+        report["path"] = PATHS.get(tool.name, "?")
+        # Is Chrome answering others right after the stall? Then only the tool's own sending was stuck.
+        report["1+1 by osascript right after"] = one_plus_one()
+        report["osascript path"] = PATHS["osascript"]
+        lock = HOME / "daemon.lock" if HOME else None
+        pid = lock.read_text().strip() if tool.name == "browserhub" and lock and lock.exists() else tool.p.pid
+        report["sample (2 s)"] = sample_process(pid, tool.name.replace(" ", "-"))
+        report["tab loading after"] = tab_loading()
     stalls.append(report)
 
 
@@ -249,12 +305,17 @@ class Lines:
     """A tool that answers one JSON line per request line: browserctl --batch or the baseline."""
 
     def __init__(self, name, command, env):
-        self.name = name
+        self.name, self.paged = name, False
         self.p = subprocess.Popen(command, env=dict(os.environ, **env), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True)
 
     def call(self, args):
         where = f"{self.name} {args.get('action')}"
+        if args.get("action") == "page" and not self.paged:
+            # Before this tool's first page: the tab's loading state, and 1+1 through osascript as a warm-up (live-14 and
+            # live-16, which had it, did not stall).
+            self.paged = True
+            steps.append({"call": f"{self.name} before first page", "tab loading": tab_loading(), "1+1": one_plus_one()})
         if current:
             try:
                 front = osa(f'tell application id "{current["bundle"]}" to id of window 1')
@@ -271,7 +332,7 @@ class Lines:
         err = r.get("error")
         steps.append({"call": where, "ms": round((time.perf_counter() - t) * 1000), **({"error": err} if err else {})})
         if err and STALLED.search(err):
-            stall_report(where)
+            stall_report(where, self)
         return (r.get("text"), err)
 
     def close(self):
@@ -320,6 +381,7 @@ def scenario(tool, bundle, out):
                 out["1+1 in the test tab"] = f"FAIL {e}"
                 stall_report("1+1 in the test tab")
             out["1+1 ms"] = round((time.perf_counter() - t) * 1000)
+        out["tab loading before page"] = tab_loading()
         t = time.perf_counter(); page = read(tool); out["page ms"] = round((time.perf_counter() - t) * 1000, 1)
         name, go, covered = element(page, "input[text]"), element(page, 'button "Go"'), element(page, 'button "Covered"')
         time.sleep(0.6)
@@ -437,6 +499,8 @@ def main():
         time.sleep(5)
     print(f"idle desktop after {round(time.monotonic() - waited)}s of waiting", file=sys.stderr)
     home = Path(tempfile.mkdtemp(prefix="bh-ae."))
+    global HOME
+    HOME = home
     subprocess.run(["swift", "build", "-c", "release", "--package-path", str(ROOT), "--product", "browserctl"], check=True, capture_output=True)
     ctl = str(ROOT / ".build/release/browserctl")
     global AX_DIALOG
