@@ -221,10 +221,12 @@ public final class AppleEventsEngine: BrowserEngine {
         return id?.isEmpty == false ? id : nil
     }
 
-    /// The window contract: click, fill and key go only to the window whose page BrowserHub read last. A different
-    /// front window, or one whose ID cannot be read, is refused before any input.
+    /// The window contract: click, fill and key go only to the window whose page BrowserHub read last. No page read yet,
+    /// a different front window, or one whose ID cannot be read, is refused before any input.
     private func checkPageWindow() throws {
-        guard let pageWindow else { return }  // key before any page read: no window to compare
+        guard let pageWindow else {
+            throw BrowserError(.refused, "BrowserHub has not read a page in \(browser.name) yet, so it does not know which window the input would go to and sent no input. Read the page first with the page action.")
+        }
         guard !pageWindow.isEmpty, let front = frontWindowID() else {
             throw BrowserError(.refused, "BrowserHub could not read which \(browser.name) window is in front, so it sent no input. Read the page again with the page action.")
         }

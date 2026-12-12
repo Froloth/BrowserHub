@@ -20,7 +20,7 @@ Actions
   page [--text-limit N] [--tree full]       numbered elements and page text
   click <element> [--read]                  refuses a covered, hidden or detached element before input
   fill <element> <text> [--read]
-  key <combination> [--read]                Enter, Tab, ArrowDown, shift+Tab, cmd+a
+  key <combination> [--read]                after page: Enter, Tab, ArrowDown, shift+Tab, cmd+a
   wait [--selector S] [--seconds N]
   js <expression>
   screenshot --out <file.jpg>

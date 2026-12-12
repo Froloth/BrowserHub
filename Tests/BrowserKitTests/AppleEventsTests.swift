@@ -531,10 +531,13 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         _ = try e.pageData(textLimit: 100)
         #expect(try e.click(2).hasPrefix("clicked at"))
     }
-    @Test func keyBeforeAnyPageReadHasNoWindowToCompare() throws {
-        let (e, tab, _) = engine()
-        tab.frontWindow = nil
+    @Test func keyNeedsAPageReadFirst() throws {
+        let (e, _, desktop) = engine()
+        expectError(.refused, containing: "has not read a page in Google Chrome yet, so it does not know which window the input would go to and sent no input. Read the page first") { _ = try e.press("Enter") }
+        #expect(desktop.events.isEmpty)
+        _ = try e.pageData(textLimit: 100)
         #expect(try e.press("Enter") == "pressed Enter")
+        #expect(desktop.events.contains("key Enter"))
     }
 
     @Test func modifiersAreFlagsChangedEventsHeldAcrossTheKey() throws {
