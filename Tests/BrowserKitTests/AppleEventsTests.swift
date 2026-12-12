@@ -1,5 +1,6 @@
 // The apple_events engine without a browser: its scripts run on a small DOM in JavaScriptCore, the desktop is recorded.
 // AppleScript string literals are checked with the real AppleScript compiler (a local `return`, no app is addressed).
+import ApplicationServices
 import Foundation
 import JavaScriptCore
 import Testing
@@ -106,6 +107,11 @@ private final class FakeDesktop: AppleDesktop {
     }
     /// Whether the browser was behind another app, so bringing it forward changes the front app.
     var browserBehind = false
+    /// Whether the located window is the browser's main window, and what accessibility says of the window taking keys.
+    var mainWindowMatches = true
+    var focusedWindowAnswer: Bool? = true
+    func isMainWindow(_ target: ScreenTarget) -> Bool { mainWindowMatches }
+    func focusedWindowIsTarget(_ target: ScreenTarget) -> Bool? { events.append("ax window check"); return focusedWindowAnswer }
     /// Runs after each click (a browser that changes when the field is clicked).
     var afterClick: () -> Void = {}
     func bringForward(_ target: ScreenTarget, at point: CGPoint) throws -> Bool {
@@ -388,7 +394,7 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         tab.page("nodes[0].value = 'old'; void 0")
         _ = try e.pageData(textLimit: 100)
         #expect(try e.fill(0, "Ada Lovelace") == "filled")
-        #expect(desktop.events == ["locate https://example.test/form", "forward", "move 60,120", "click 60,120", "key cmd+a", "type Ada Lovelace"])
+        #expect(desktop.events == ["locate https://example.test/form", "forward", "move 60,120", "click 60,120", "ax window check", "key cmd+a", "type Ada Lovelace"])
         #expect(tab.page("nodes[0].value") as? String == "Ada Lovelace")
         #expect(tab.page("writes") as? Int == 0, "no script focus, click, attribute or event")
     }
@@ -576,7 +582,7 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         #expect(tab.scriptSeconds.prefix(2) == [5, 5], "5 seconds, asked once more")
         #expect(e.takeRetryNote()?.contains("did not answer the front window's ID in 5 seconds; BrowserHub asked once more") == true)
         desktop.events = []; tab.silentScripts = 2
-        expectError(.refused, containing: "could not read which Google Chrome window is in front, so it sent no input") { _ = try e.click(2) }
+        expectError(.refused, containing: "could not read which Google Chrome window is in front (Google Chrome did not answer the front window's ID in 5 seconds, nor when BrowserHub asked once more), so it sent no input") { _ = try e.click(2) }
         #expect(desktop.events.isEmpty, "not let through")
     }
     @Test func theTabListIsReadOnceMore() throws {
@@ -594,6 +600,7 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
     @Test func fillThatStopsAfterTheClickSaysTheClickWentOut() throws {
         let (e, tab, desktop) = engine()
         _ = try e.pageData(textLimit: 100)
+        desktop.focusedWindowAnswer = nil  // accessibility cannot tell, so the browser is asked
         desktop.afterClick = { tab.frontWindow = nil }  // live-24: the window ID read before cmd+a got no answer
         do { _ = try e.fill(0, "Ada"); Issue.record("expected a refusal") }
         catch let error as BrowserError {
@@ -603,6 +610,56 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
             #expect(errorInfo(error)["effect"] as? String == "partial" && errorInfo(error)["sent"] as? [String] == error.sent)
         }
         #expect(!desktop.events.contains { $0.hasPrefix("key") || $0.hasPrefix("type") })
+    }
+    @Test func fillChecksTheWindowAfterItsClickByAccessibility() throws {
+        let (e, tab, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        var askedAfterClick = 0
+        desktop.afterClick = { tab.scripts = [] }
+        #expect(try e.fill(0, "Ada") == "filled")
+        askedAfterClick = tab.scripts.filter { $0 == "id of front window" }.count
+        #expect(askedAfterClick == 0, "the browser is not asked while it handles the click")
+        #expect(desktop.events.contains("ax window check"))
+    }
+    @Test func anotherWindowTakingKeysAfterTheClickIsRefusedBeforeAnyKey() throws {
+        let (e, _, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        desktop.focusedWindowAnswer = false
+        do { _ = try e.fill(0, "Ada"); Issue.record("expected a refusal") }
+        catch let error as BrowserError {
+            #expect(error.message.hasPrefix("The window that takes keys is not the Google Chrome window whose page BrowserHub read, so it sent no more input."))
+            #expect(error.sent == ["moved the pointer to element 0", "clicked element 0"])
+        }
+        #expect(!desktop.events.contains { $0.hasPrefix("key") || $0.hasPrefix("type") })
+    }
+    @Test func theBrowserIsAskedWhenAccessibilityCannotTellOrTheWindowWasNotPinned() throws {
+        for (pinned, answer) in [(true, nil), (false, true)] as [(Bool, Bool?)] {
+            let (e, tab, desktop) = engine()
+            _ = try e.pageData(textLimit: 100)
+            desktop.mainWindowMatches = pinned; desktop.focusedWindowAnswer = answer
+            desktop.afterClick = { tab.scripts = [] }
+            #expect(try e.fill(0, "Ada") == "filled (window checked with Google Chrome after the click)")
+            #expect(tab.scripts.contains("id of front window"))
+            // And when the browser then does not answer, it is refused, never let through.
+            desktop.afterClick = { tab.frontWindow = nil }
+            expectError(.refused, containing: "could not read which Google Chrome window is in front") { _ = try e.fill(0, "Bob") }
+            tab.frontWindow = "711"
+        }
+    }
+    @Test func theWindowTakingKeysIsTheTargetOnlyByItsOwnElementAndNumber() {
+        let mine = AXUIElementCreateApplication(42), other = AXUIElementCreateApplication(43)
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let target = ScreenTarget(pid: 42, window: frame, windowNumber: 7, webArea: frame, axWindow: mine)
+        #expect(focusedWindowIsTarget(frontPID: 42, focused: mine, numbersWithFrame: [7], target: target) == true)
+        #expect(focusedWindowIsTarget(frontPID: 9, focused: mine, numbersWithFrame: [7], target: target) == false, "another app")
+        #expect(focusedWindowIsTarget(frontPID: 42, focused: other, numbersWithFrame: [7], target: target) == false, "another window, same frame")
+        #expect(focusedWindowIsTarget(frontPID: 42, focused: mine, numbersWithFrame: [8], target: target) == false, "another window number")
+        #expect(focusedWindowIsTarget(frontPID: 42, focused: mine, numbersWithFrame: [], target: target) == false, "moved or gone")
+        #expect(focusedWindowIsTarget(frontPID: 42, focused: mine, numbersWithFrame: [7, 8], target: target) == nil, "two windows with this frame")
+        #expect(focusedWindowIsTarget(frontPID: 42, focused: nil, numbersWithFrame: [7], target: target) == nil)
+        #expect(focusedWindowIsTarget(frontPID: nil, focused: mine, numbersWithFrame: [7], target: target) == nil)
+        let unpinned = ScreenTarget(pid: 42, window: frame, windowNumber: 7, webArea: frame)
+        #expect(focusedWindowIsTarget(frontPID: 42, focused: mine, numbersWithFrame: [7], target: unpinned) == nil)
     }
     @Test func clickThatStopsAfterThePointerMovedSaysSo() throws {
         let (e, tab, desktop) = engine()

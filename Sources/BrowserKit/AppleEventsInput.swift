@@ -34,9 +34,11 @@ struct ScreenTarget: Equatable {
     let windowNumber: CGWindowID
     let webArea: CGRect
     let viewport: CGRect
+    /// The accessibility element of the window, which tells it apart from another window with the same frame.
+    let axWindow: AXUIElement?
 
-    init(pid: pid_t, window: CGRect, windowNumber: CGWindowID, webArea: CGRect, viewport: CGRect? = nil) {
-        (self.pid, self.window, self.windowNumber, self.webArea, self.viewport) = (pid, window, windowNumber, webArea, viewport ?? webArea)
+    init(pid: pid_t, window: CGRect, windowNumber: CGWindowID, webArea: CGRect, viewport: CGRect? = nil, axWindow: AXUIElement? = nil) {
+        (self.pid, self.window, self.windowNumber, self.webArea, self.viewport, self.axWindow) = (pid, window, windowNumber, webArea, viewport ?? webArea, axWindow)
     }
 
     /// The screen point of `page`'s point. Page points are CSS pixels from the top left of the layout viewport (the
@@ -63,6 +65,23 @@ struct ScreenTarget: Equatable {
 /// outermost web area that contains the hit, if any.
 struct ScreenHit: Equatable {
     let pid: pid_t, owner: String, webArea: CGRect?
+}
+
+/// Whether the window that takes keys now is `target`'s window, from facts read by accessibility and the window server:
+/// the front app, its focused window, and the on-screen window numbers of the target's app with the target's frame.
+/// true only when the front app is the browser, the focused window is the target's own accessibility element and the
+/// one window with that frame has the target's window number; false when another app or window is in front (also one
+/// with the same frame); nil when it cannot tell, and the caller asks the browser instead.
+func focusedWindowIsTarget(frontPID: pid_t?, focused: AXUIElement?, numbersWithFrame: [CGWindowID], target: ScreenTarget) -> Bool? {
+    guard let frontPID, let window = target.axWindow else { return nil }
+    guard frontPID == target.pid else { return false }
+    guard let focused else { return nil }
+    guard CFEqual(focused, window) else { return false }
+    switch numbersWithFrame.count {
+    case 0: return false  // the window moved or left the screen
+    case 1: return numbersWithFrame[0] == target.windowNumber
+    default: return nil  // two windows of the browser with this frame: the number does not tell them apart
+    }
 }
 
 /// Refuses input at a point unless the hit there is the page of `target`: not another app's window, and not part of the
@@ -179,6 +198,11 @@ protocol AppleDesktop: AnyObject {
     /// The browser window and web area that show `page`.
     func locate(pid: pid_t, page: PageViewport) throws -> ScreenTarget
     /// Refuses when another window covers `point`; brings the browser to the front when it is not.
+    /// Whether `target`'s window is its app's main window (AppleScript's front window) by accessibility element; false
+    /// when it cannot tell.
+    func isMainWindow(_ target: ScreenTarget) -> Bool
+    /// Whether `target`'s window takes keys now (see `focusedWindowIsTarget`); nil when it cannot tell.
+    func focusedWindowIsTarget(_ target: ScreenTarget) -> Bool?
     /// Brings the browser to the front when nothing covers `point`; true when it was not the front app before.
     @discardableResult func bringForward(_ target: ScreenTarget, at point: CGPoint) throws -> Bool
     func move(to point: CGPoint) throws
@@ -255,13 +279,28 @@ final class MacDesktop: AppleDesktop {
         return pid
     }
 
-    /// The on-screen windows of `pid` with their window numbers.
-    private func windowNumber(pid: pid_t, frame: CGRect) -> CGWindowID? {
-        (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).lazy.compactMap { w -> CGWindowID? in
+    /// The window numbers of `pid`'s on-screen windows with this frame, front to back.
+    private func windowNumbers(pid: pid_t, frame: CGRect) -> [CGWindowID] {
+        (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap { w -> CGWindowID? in
             guard (w[kCGWindowOwnerPID as String] as? Int).map(pid_t.init) == pid, let number = w[kCGWindowNumber as String] as? Int,
                   (w[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }) == frame else { return nil }
             return CGWindowID(number)
-        }.first
+        }
+    }
+    private func windowNumber(pid: pid_t, frame: CGRect) -> CGWindowID? { windowNumbers(pid: pid, frame: frame).first }
+
+    func isMainWindow(_ target: ScreenTarget) -> Bool {
+        let app = AXUIElementCreateApplication(target.pid)
+        AXUIElementSetMessagingTimeout(app, 2)
+        guard let window = target.axWindow, let main = axElement(axAttribute(app, kAXMainWindowAttribute)) else { return false }
+        return CFEqual(main, window)
+    }
+
+    func focusedWindowIsTarget(_ target: ScreenTarget) -> Bool? {
+        let app = AXUIElementCreateApplication(target.pid)
+        AXUIElementSetMessagingTimeout(app, 2)
+        return BrowserKit.focusedWindowIsTarget(frontPID: frontmostPID(), focused: axElement(axAttribute(app, kAXFocusedWindowAttribute)),
+                                                numbersWithFrame: windowNumbers(pid: target.pid, frame: target.window), target: target)
     }
 
     /// When the accessibility hit test has no answer: the app of the front normal window at `point`, by its owner only
@@ -339,7 +378,7 @@ final class MacDesktop: AppleDesktop {
             guard let number = windowNumber(pid: pid, frame: frame) else {
                 throw BrowserError(.refused, "The browser window is not on screen (minimized, hidden or in another Space). Show it.")
             }
-            return ScreenTarget(pid: pid, window: frame, windowNumber: number, webArea: area, viewport: viewport)
+            return ScreenTarget(pid: pid, window: frame, windowNumber: number, webArea: area, viewport: viewport, axWindow: window)
         }
         throw BrowserError(.refused, "BrowserHub cannot find this page on screen (\(wanted.prefix(80))). Show its window; a minimized or hidden window takes no input.")
     }

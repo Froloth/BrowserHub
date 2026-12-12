@@ -218,13 +218,20 @@ public final class AppleEventsEngine: BrowserEngine {
     /// The ID of the front window when the page was read last (window contract: element actions go only to it).
     private var pageWindow: String?
 
-    /// The front window's ID (only the ID; no title, URL or content), by the read-only rule; nil when it cannot be read
-    /// (also after the second try), which refuses element actions.
-    private func frontWindowID() -> String? {
-        let id = (try? readOnly("the front window's ID") { try channel.script("id of front window", seconds: $0) })?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return id?.isEmpty == false ? id : nil
+    /// The front window's ID (only the ID; no title, URL or content), by the read-only rule, or why it could not be
+    /// read (also after the second try), which refuses element actions.
+    private func frontWindowID() -> Result<String, BrowserError> {
+        do {
+            let id = try readOnly("the front window's ID") { try channel.script("id of front window", seconds: $0) }.trimmingCharacters(in: .whitespacesAndNewlines)
+            return id.isEmpty ? .failure(BrowserError(.browser, "no ID")) : .success(id)
+        } catch let error as BrowserError { return .failure(error) }
+        catch { return .failure(BrowserError(.browser, "\(error)")) }
     }
+
+    /// The window whose ID the window contract checked last before input, found on screen, when its accessibility
+    /// element is the browser's main window (AppleScript's front window): later checks in the same action may ask
+    /// accessibility instead of the browser. nil when that could not be pinned.
+    private var pinnedTarget: ScreenTarget?
 
     /// The window contract: click, fill and key go only to the window whose page BrowserHub read last. No page read yet,
     /// a different front window, or one whose ID cannot be read, is refused before any input.
@@ -232,8 +239,17 @@ public final class AppleEventsEngine: BrowserEngine {
         guard let pageWindow else {
             throw BrowserError(.refused, "BrowserHub has not read a page in \(browser.name) yet, so it does not know which window the input would go to and sent no input. Read the page first with the page action.")
         }
-        guard !pageWindow.isEmpty, let front = frontWindowID() else {
-            throw BrowserError(.refused, "BrowserHub could not read which \(browser.name) window is in front, so it sent no input. Read the page again with the page action.")
+        guard !pageWindow.isEmpty else {
+            throw BrowserError(.refused, "BrowserHub could not read which \(browser.name) window is in front when it read the page, so it sent no input. Read the page again with the page action.")
+        }
+        let front: String
+        switch frontWindowID() {
+        case .success(let id): front = id
+        case .failure(let error):
+            // The reason stays in the text: a browser that did not answer twice is told as such.
+            let reason = error.message.replacingOccurrences(of: " A dialog may be open in the page; hand it to the user.", with: "")
+            let why = error.kind == .timeout ? " (\(reason.hasSuffix(".") ? String(reason.dropLast()) : reason))" : ""
+            throw BrowserError(.refused, "BrowserHub could not read which \(browser.name) window is in front\(why), so it sent no input. Read the page again with the page action.")
         }
         guard front == pageWindow else {
             throw BrowserError(.refused, "The front \(browser.name) window is not the one whose page BrowserHub read, so it sent no input. Read the page again with the page action.")
@@ -247,8 +263,8 @@ public final class AppleEventsEngine: BrowserEngine {
     /// shown as effect partial), so "sent no input" is never said after a click or a key.
     private func recordingInput<T>(_ action: String, _ body: () throws -> T) throws -> T {
         if sent != nil { return try body() }  // fill's own click
-        sent = []
-        defer { sent = nil }
+        sent = []; pinnedTarget = nil
+        defer { sent = nil; pinnedTarget = nil }
         do { return try body() }
         catch let error as BrowserError {
             guard let done = sent, !done.isEmpty else { throw error }
@@ -342,7 +358,7 @@ public final class AppleEventsEngine: BrowserEngine {
 
     /// Reads the page and numbers its elements here, keyed by the document.
     public func pageData(textLimit: Int) throws -> [String: Any] {
-        let window = frontWindowID()
+        let window = try? frontWindowID().get()
         guard var page = try run(applePageScript(textLimit: textLimit), readOnly: "the page read") as? [String: Any], let document = page.str("documentID") else {
             throw BrowserError(.browser, "No page read from \(browser.name).")
         }
@@ -460,6 +476,9 @@ public final class AppleEventsEngine: BrowserEngine {
         let target = try desktop.locate(pid: pid, page: page)
         let point = try target.screenPoint(page)
         try checkPageWindow()
+        // The front window has the page's ID; when the window found on screen is the browser's main window, the two are
+        // the same window and later checks in this action can ask accessibility.
+        pinnedTarget = desktop.isMainWindow(target) ? target : nil
         if try desktop.bringForward(target, at: point) { record("brought the \(browser.name) window forward") }
         try desktop.move(to: point)
         record("moved the pointer to element \(number)")
@@ -494,14 +513,31 @@ public final class AppleEventsEngine: BrowserEngine {
             throw BrowserError(.refused, "Element \(number) did not take the keyboard focus after the click, so BrowserHub typed nothing.")
         }
         let pid = try running()
-        try checkPageWindow()
+        let checkedBy = try checkWindowAfterClick()
         try desktop.key("cmd+a", pid: pid)
         record("pressed cmd+a")
         let disagreement = try checkSelectedAll(number, pid: pid).map { " (\($0))" } ?? ""
         if text.isEmpty { try desktop.key("Backspace", pid: pid); record("pressed Backspace") }
         else { try desktop.type(text, pid: pid); record("typed the text") }
-        guard let value = try onElement(number, appleValueBody, readOnly: "the value read") as? String else { return "filled" + disagreement }
-        return (value == text ? "filled" : "typed; the field now shows \"\(value.prefix(80))\"") + disagreement
+        let note = disagreement + checkedBy
+        guard let value = try onElement(number, appleValueBody, readOnly: "the value read") as? String else { return "filled" + note }
+        return (value == text ? "filled" : "typed; the field now shows \"\(value.prefix(80))\"") + note
+    }
+
+    /// The window contract again after fill's click, before any key: by accessibility when the click's window was
+    /// pinned (the browser is the front app and its focused window is that window, by element, frame and window number),
+    /// so the browser is not asked while it handles the click (live-24 and live-25: it did not answer then). When
+    /// accessibility cannot tell, the browser is asked for the front window's ID as before. Returns a note for the
+    /// result when the browser was asked; another window or app in front is refused.
+    private func checkWindowAfterClick() throws -> String {
+        if let target = pinnedTarget, let same = desktop.focusedWindowIsTarget(target) {
+            guard same else {
+                throw BrowserError(.refused, "The window that takes keys is not the \(browser.name) window whose page BrowserHub read, so it sent no input. Read the page again with the page action.")
+            }
+            return ""
+        }
+        try checkPageWindow()
+        return " (window checked with \(browser.name) after the click)"
     }
 
     /// Refuses, before typing, a field whose text cmd+a did not select: typing would add to the old text. The browser

@@ -229,8 +229,9 @@ def close_window(bundle, wid):
 
 lingering = []  # closed test windows the browser still lists, not visible
 # How often each browser left a 1+1 by osascript unanswered in 5 s, and how often a tool's read was asked once more.
-no_answers = {"Google Chrome": {"1+1 asked": 0, "1+1 unanswered": 0, "tool reads asked again": 0},
-              "Safari": {"1+1 asked": 0, "1+1 unanswered": 0, "tool reads asked again": 0}}
+# A read unanswered also when asked again ends the call with an error that says so (live-25: the front window's ID).
+no_answers = {"Google Chrome": {"1+1 asked": 0, "1+1 unanswered": 0, "tool reads asked again": 0, "tool reads unanswered twice": 0},
+              "Safari": {"1+1 asked": 0, "1+1 unanswered": 0, "tool reads asked again": 0, "tool reads unanswered twice": 0}}
 steps = []   # every tool call in order: tool, action, ms and error (never the answer text)
 stalls = []  # what the run saw when a browser did not answer in time
 AX_DIALOG = None  # compiled scripts/ax-test-window-dialog.swift, if it built
@@ -473,6 +474,9 @@ class Lines:
                       **({"sample (2 s, in flight at 8 s)": in_flight["sample"]} if in_flight else {})})
         if err and (STALLED.search(err) or "the check's limit" in err):
             stall_report(where, self)
+            stalls[-1]["error"] = err
+            if "nor when BrowserHub asked once more" in err:
+                no_answers["Safari" if "Safari did not answer" in err else "Google Chrome"]["tool reads unanswered twice"] += 1
         retried = [line for line in (r.get("text") or err or "").splitlines() if "asked once more" in line]
         if retried:
             steps[-1]["retried read"] = retried[0]
