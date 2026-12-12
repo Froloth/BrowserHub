@@ -32,10 +32,19 @@ claude mcp add browserhub -- "$PWD/.build/debug/browserctl" mcp
 
 모든 세션과 `browserctl` 실행은 필요할 때 시작되는 BrowserHub 데몬 하나를 거칩니다. 데몬이 Chrome을 소유하고, 한 엔진의 쓰기 액션은 한 번에 한 세션만 실행합니다. 나머지 세션은 기다리고(`wait`, 기본 15초), 엔진을 쥔 세션의 결과에는 기다리는 세션이 표시됩니다(`coordination.waiting`). `browserctl status`가 보유자와 대기열을 보여 줍니다.
 
+## FrolothBrowser (통합 중)
+
+`froloth-browser/`에는 [FrolothBrowser](https://github.com/Froloth/FrolothBrowser)가 git 기록과 함께 들어 있습니다. 자체 headless Chrome을 다루는 CLI, MCP 서버, 터미널 브라우저입니다. 아직 별도 SwiftPM 패키지이고, 실행 파일 `froloth-browser`와 `froloth-browserd`를 따로 만듭니다. [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)의 BH-7이 이 패키지를 단계별로 BrowserKit과 `browserctl`에 합칩니다. 그때까지 `browserctl`은 이 패키지를 부르지 않습니다. 이 패키지에는 위 규칙의 임시 예외가 남아 있습니다. `Runtime.enable`과 메인 월드 스크립트를 쓰고, SwiftNIO와 Swift Argument Parser에 의존합니다([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 참고).
+
+```sh
+cd froloth-browser
+swift build
+```
+
 ## 요구 사항
 
 - macOS 26 이상, 빌드에는 Xcode
-- 서드파티 라이브러리 없음: Swift, 표준 라이브러리, Apple 프레임워크만 사용
+- BrowserKit과 `browserctl`에는 서드파티 라이브러리가 없습니다. Swift, 표준 라이브러리, Apple 프레임워크만 사용합니다. `froloth-browser/` 패키지는 BH-7이 의존을 없앨 때까지 임시 예외입니다.
 
 ## 라이선스
 

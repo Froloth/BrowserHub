@@ -1,12 +1,33 @@
 # Third-party notices
 
-BrowserHub includes no third-party libraries. It contains design and code moved from the projects below.
+BrowserKit and `browserctl` include no third-party libraries. The `froloth-browser/` package, being merged into BrowserHub (BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md#bh-7-frolothbrowser-통합)), still depends on the libraries listed under "Temporary third-party dependencies" until BH-7 removes them. BrowserHub contains design and code moved from the projects below.
 
 ## mac-pilot
 
 - Source: the `mac-computer-use` package of [Froloth/mac-pilot](https://github.com/Froloth/mac-pilot): the `browser` MCP tool (`apple_events`, `extension` and `devtools` engines), the Chrome extension and its native messaging host.
 - Copyright (c) 2026 oozoofrog.
 - mac-pilot releases up to 2.3.0 were published under the MIT License; later mac-pilot code is licensed under the GNU General Public License v3.0. The code moved into BrowserHub is distributed under GPL-3.0.
+
+## FrolothBrowser
+
+- Source: [Froloth/FrolothBrowser](https://github.com/Froloth/FrolothBrowser) (`froloth-browser`, `froloth-browserd`, the terminal browser), imported with its Git history into `froloth-browser/` (BH-7).
+- Copyright (c) 2026 oozoofrog.
+- FrolothBrowser had no license file. The imported code is distributed under GPL-3.0 (owner decision, 2026-12-12).
+- It uses [TerminalUI](https://github.com/Froloth/TerminalUI), a Froloth-owned package by the same author, as a package dependency. TerminalUI stays a separate repository.
+
+## Temporary third-party dependencies
+
+Only `froloth-browser/Package.swift` depends on these SwiftPM packages. SwiftPM fetches them at build time; their code is not copied into this repository. BH-7 replaces them with Swift, the standard library and Apple frameworks, and then this section is removed.
+
+| Package | Version (`froloth-browser/Package.resolved`) | License |
+| --- | --- | --- |
+| [apple/swift-nio](https://github.com/apple/swift-nio) | 2.105.3 | Apache-2.0 |
+| [apple/swift-argument-parser](https://github.com/apple/swift-argument-parser) | 1.8.2 | Apache-2.0 with Runtime Library Exception |
+| [apple/swift-atomics](https://github.com/apple/swift-atomics) (through swift-nio) | 1.3.1 | Apache-2.0 with Runtime Library Exception |
+| [apple/swift-collections](https://github.com/apple/swift-collections) (through swift-nio) | 1.7.7 | Apache-2.0 with Runtime Library Exception |
+| [apple/swift-system](https://github.com/apple/swift-system) (through swift-nio) | 1.9.0 | Apache-2.0 with Runtime Library Exception |
+
+Copyright for each package belongs to Apple Inc. and the respective project authors. The Apache License 2.0 is at https://www.apache.org/licenses/LICENSE-2.0.
 
 ## mac-computer-use upstream
 

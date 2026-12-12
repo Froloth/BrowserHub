@@ -150,3 +150,83 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 - `devtools`의 `navigator.webdriver` `true`가 `--remote-debugging-port` 때문인지(디버깅 포트 없이 띄운 Chrome과의 비교)
 - Codex에서 `browserctl mcp` 사용(BH-2, Codex CLI 없음)
 - BH-3 이후 PR의 실제·성능 항목(아직 측정 전)
+
+## BH-7 FrolothBrowser 통합
+
+FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headless Chrome을 CDP 파이프로 조작)를 BrowserHub로 합친다. BH-1~BH-6의 순서와 별개로 진행하고, 이 절 밖의 기존 절은 고치지 않는다.
+
+소유자 결정(2026-12-12):
+
+- 끝 상태: `Froloth/FrolothBrowser`를 보관(archive)하고, 로컬 체크아웃과 Paseo 워크스페이스를 없앤다. 실행 파일은 `browserctl` 하나만 남는다.
+- 방식: 하위 폴더로 가져온 뒤 해체한다. `git subtree add --prefix=froloth-browser`(squash 없이)로 git 기록째 가져오고, 모듈별로 루트 패키지에 옮긴다.
+- Froloth 소유 패키지(`Froloth/TerminalUI`)에는 의존해도 된다. TerminalUI는 별도 저장소로 남는다. 그 밖의 외부 의존(SwiftNIO, Swift Argument Parser)은 해체 단계에서 없앤다.
+- 가져온 코드는 GPL-3.0이다.
+- 전용 Chrome(headless, 자체 프로필) 엔진의 지위는 `signals.html` 측정 뒤에 정한다. `browser` 도구 계약과 `froloth-browser` 호환 기간은 측정과 가져오기 뒤에 정한다.
+
+### 임시 예외와 종료 조건
+
+| 예외 | 범위 | 끝나는 조건 |
+| --- | --- | --- |
+| 외부 라이브러리: SwiftNIO(swift-atomics, swift-collections, swift-system 포함), Swift Argument Parser | `froloth-browser/Package.swift`만. 루트 패키지(BrowserKit, `browserctl`)는 의존하지 않는다 | BH-7.6에서 모두 Foundation·Darwin으로 바꾸고, `froloth-browser/Package.resolved`와 `THIRD_PARTY_NOTICES.md`의 임시 의존 절을 지운다 |
+| 핵심 원칙 위반 코드: 모든 attach의 `Runtime.enable`, 메인 월드 스크립트(`@eN` 해석, 동작 가능성 검사, `eval`, `wait --fn`), `<select>`·날짜 입력·드래그의 합성 이벤트, JS 스크롤 대체 경로 | `froloth-browser/` 안. `browserctl`은 이 코드를 부르지 않는다 | BH-7.2가 끝나야 BH-7.3에서 `browserctl`에 연결한다 |
+| 데몬 두 개(`froloth-browserd`, `browserctl daemon`)와 홈 두 개 | 해체 기간 | BH-7.3 |
+| 하위 패키지 설정: Swift 6 strict, macOS 15, Linux CI | `froloth-browser/` | 타깃을 루트 패키지로 옮길 때 루트 설정(macOS 26)을 따른다. Linux 지원은 거기서 끝난다 |
+| `froloth-browser/.github/workflows/ci.yml` | 하위 폴더에 있어 GitHub Actions가 실행하지 않는다 | 검증은 각 PR에서 로컬로 한다. 해체가 끝나면 이 파일을 지운다 |
+
+### BH-7.1 가져오기
+
+- [x] 변경: `git subtree add --prefix=froloth-browser`(squash 없이)로 FrolothBrowser `main` `3a0a144`를 가져온다. `froloth-browser/LICENSE`(GPL-3.0), README의 라이선스 절, 루트 README·README.ko·`THIRD_PARTY_NOTICES.md`의 임시 의존 기록, 이 절을 더한다. TerminalUI는 형제 경로가 없으므로 `https://github.com/Froloth/TerminalUI.git` `0.2.2`(`a9a501c`)로 해석된다(`froloth-browser/Package.resolved`에 고정). 로컬 개발에서는 `TERMINAL_UI_PATH`로 바꿀 수 있다.
+- [x] 기록: `git log --follow froloth-browser/Package.swift`가 FrolothBrowser 첫 커밋 `761909f`까지 이어진다.
+- [x] 단위: 하위 패키지에서 `swiftlint lint --strict` 위반 0개. `swift test` 699개 통과(Chrome을 띄우지 않는 스위트 553개, headless Chrome·임시 프로필 스위트 `ABChromiumTests` 76개·`ABEndToEndTests` 70개). Swift 경고 0개, 테스트 뒤 남은 Chrome 0개. 루트 패키지 `swift test`는 그대로 통과한다.
+- [x] 자동화 신호(2026-12-12, Chrome 159, `froloth-browser`의 기본 headless와 임시 홈): `Tests/Fixtures/signals.html`을 루프백 HTTP로 열었다(`froloth-browser open`은 `file://`을 받지 않는다). 감시자는 마감 300초, 주 Chrome 1개, 정리 뒤 Chrome·데몬·서버 0개였다.
+
+  | 단계 | SIGNALS | 내역 |
+  | --- | --- | --- |
+  | `open` 뒤 | 1 | `webdriver 1`, 나머지 0 |
+  | `snapshot`(읽기) 뒤 | 1 | 같음 |
+  | `click @e3` 뒤 | 1 | 이벤트 `mousemove`·`mousedown`·`focusin`·`mouseup`·`click` 모두 `isTrusted: true` |
+  | `fill @e2` 뒤 | 1 | `beforeinput`·`input` 신뢰됨 |
+  | `type @e2` 뒤 | 1 | `keydown`·`beforeinput`·`input`·`keyup` 신뢰됨, 결과 `clicked with name "Ada Lovelace Jr"` |
+  | 가린 버튼 `click @e4` | 1 | `element is obscured by another element`로 전송 전 거부 |
+  | `eval`(메인 월드) 뒤 | 1 | 같음 |
+
+  - `navigator.webdriver`: `true`. 원인은 `--remote-debugging-pipe` 또는 headless로 보이며, 두 경우를 따로 나눠 재지 않았다.
+  - UA: `navigator.userAgent`에 `HeadlessChrome/159.0.0.0`이 그대로 보인다. `navigator.userAgentData.brands`는 `Google Chrome`, `Chromium`, `Not/A)Brand`이고 Headless 표기가 없다. `signals.html`은 UA를 세지 않으므로 이 신호는 위 표의 수에 들어 있지 않다.
+  - `Runtime.enable`: 켜져 있다. 그 증거로 `console list`가 페이지 탐침의 `console.debug` 호출 141건을 받았다. 다만 `signals.html`의 탐침(`Error.stack` getter)은 반응하지 않았다(`cdpTraces 0`). BH-1 기록과 같이 이 탐침만으로는 Chrome 159에서 `Runtime.enable`을 잡지 못한다. `Runtime.enable` 부재는 BH-7.2에서 보낸 CDP 메서드 기록 테스트로 확인한다.
+  - 메인 월드 실행(`DOM.resolveNode`의 `@eN` 해석, `Runtime.callFunctionOn`)은 전역·`console`·DOM 속성 변화를 남기지 않아 이 페이지에서 0으로 나왔다. 이것은 페이지 스크립트가 함수 호출을 감시할 수 없다는 뜻이 아니다. 원칙대로 격리된 월드로 옮긴다.
+  - 측정하지 않은 것: `<select>`·날짜 입력·`draggable` 드래그의 합성 이벤트 경로(이 페이지에 그런 요소가 없다), 창을 띄운(headed) 실행, 사용자 Chrome에 붙는 `connect`.
+
+### BH-7.2 원칙 위반 수정
+
+- [ ] 변경: `froloth-browser/Sources/ABChromium/`에서 `Runtime.enable`을 없애고(`BrowserPage+Attachment.swift`, `BrowserPage+Telemetry.swift`, `console`은 `devtools`처럼 거부), `@eN`·`text=`·`role=` 해석과 동작 가능성·`fill`·값 읽기 스크립트, 페이지 요약, 대기, `eval`을 격리된 월드로 옮긴다(`TargetResolver.swift`, `SelectorResolver.swift`, `PageInspector+HitTest.swift`, `PageWaiter.swift`, `BrowserPage.swift`). `<select>`·날짜 입력은 `Input.*` 키 입력으로 바꾸거나 거부하고, 드래그는 `Input.dispatchDragEvent`로 바꾸거나 거부하고, JS 스크롤 대체 경로를 없앤다(`ActionExecutor*.swift`). `connect`에서 사용자 Chrome의 다운로드 설정을 바꾸지 않는다. 자세한 위치는 `froloth-browser/docs/BROWSERHUB-INTEGRATION-INVENTORY.md` 9절에 있다.
+- [ ] 단위: 보낸 CDP 메서드 기록 테스트(`Runtime.enable` 없음, `contextId` 없는 `Runtime.evaluate`와 메인 월드 `callFunctionOn` 없음). 바뀐 계약에 맞춰 기존 테스트를 고치고 모두 통과.
+- [ ] 자동화 신호: 위 단계별 `signals.html` 측정에 `<select>`·날짜 입력·드래그가 있는 페이지를 더해 다시 잰다. 소유자가 허용한 신호(현재 `devtools` 예외는 `navigator.webdriver` 1개) 밖의 신호가 하나라도 있으면 실패다.
+
+### BH-7.3 데몬 합치기
+
+- [ ] 변경: `ABChromium`이 BrowserKit의 `BrowserEngine`·`CDPTransport`를 따르게 하고, `browserctl daemon`이 세션·프로필·엔진별 FIFO 대기열·사람/에이전트 제어 임대를 모두 소유한다. `froloth-browserd`와 그 홈을 없애고, 기존 프로필은 처음 실행할 때 BrowserHub 홈으로 옮긴다.
+- [ ] 단위: `MCPCoordinationTests`, FrolothBrowser 데몬 테스트.
+- [ ] 실제: `scripts/mcp-sessions-check.py`, FrolothBrowser E2E 스위트를 `browserctl`로 실행. 정리 뒤 Chrome·데몬 0개.
+
+### BH-7.4 명령·MCP를 `browserctl`로
+
+- [ ] 변경: FrolothBrowser 명령을 `browserctl` 하위 명령으로 옮긴다. 호환 기간 동안 `froloth-browser`는 `browserctl`로 넘기는 얇은 실행 파일(또는 `argv[0]` 분기)로 남기고, 예전 MCP 도구 70개는 `browserctl mcp --tools froloth-v1`로 제공한다. `browser` 도구에 무엇을 더할지와 호환 기간은 소유자가 정한다.
+- [ ] 단위: `scripts/check-mcp-tools.py`의 `browser` 도구 비교가 소유자 결정과 맞다. `froloth-browser/Tests/Fixtures/schema-v1.json`이 호환 계층을 거쳐 바이트 단위로 같다.
+- [ ] 실제: E2E 스위트를 호환 계층으로 실행.
+
+### BH-7.5 TUI 타깃
+
+- [ ] 변경: 터미널 브라우저를 `browserctl tui`로 옮긴다. TerminalUI는 URL과 태그(`from: "0.2.2"` 이상)로 의존하고, 상대 경로를 커밋하지 않는다(로컬은 `TERMINAL_UI_PATH`).
+- [ ] 단위: `ABTUITests`, PTY E2E(`StandaloneTUIEndToEndTests`, `TakeoverAndTUIEndToEndTests`).
+
+### BH-7.6 외부 의존 제거
+
+- [ ] 변경: SwiftNIO(7개 타깃 13개 파일)를 `FileHandle`·`DispatchIO`·Unix 소켓(BrowserKit `Daemon.swift`와 같은 방식)·`URLSessionWebSocketTask`로, Swift Argument Parser(23개 파일)를 직접 쓴 인자 해석으로 바꾼다.
+- [ ] 단위: 루트 `Package.swift`의 외부 의존이 TerminalUI 하나다. `Package.resolved`에 TerminalUI 말고는 없다. 테스트 전체 통과.
+- [ ] 성능: `scripts/measure-cli-latency.sh`의 명령별 p50이 BH-7.1 기준보다 20% 넘게 늘면 실패.
+- [ ] 정리: `THIRD_PARTY_NOTICES.md`의 임시 의존 절, README의 예외 문장, `froloth-browser/` 하위 패키지가 사라진다.
+
+### BH-7.7 FrolothBrowser 보관 (운영자 확인)
+
+- [ ] 변경: BrowserHub 릴리스(`browserctl`, 호환용 `froloth-browser`). FrolothBrowser README를 BrowserHub 안내로 바꾸는 마지막 커밋. 소유자 확인 뒤 `gh repo archive Froloth/FrolothBrowser`. 로컬 체크아웃과 Paseo 워크스페이스를 없애고, Froloth 작업 공간 안내(저장소 밖의 `AGENTS.md`)를 고친다.
+- [ ] 검증: `gh repo view Froloth/FrolothBrowser --json isArchived`가 `true`. Froloth 저장소 어디에도 FrolothBrowser 경로 의존이 없다. `~/.local/bin`의 `froloth-browser`가 BrowserHub 빌드로 바뀌었다.

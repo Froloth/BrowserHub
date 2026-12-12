@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>01 · FrolothBrowser TUI — 3안 방향 비교</title>
+<style>
+  :root {
+    --bg: #0b0e11;
+    --panel: #11161b;
+    --line: #232c35;
+    --text: #e6edf3;
+    --muted: #8b98a5;
+    --mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, 'Pretendard Variable', sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 20px 24px 36px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    line-height: 1.45;
+  }
+  .topbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+    margin-bottom: 18px;
+  }
+  .topbar h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+  .topbar p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+  .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .seg {
+    display: inline-flex;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--panel);
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11.5px;
+    padding: 6px 10px;
+    cursor: pointer;
+  }
+  .seg button.active {
+    background: #1d2630;
+    color: var(--text);
+    font-weight: 600;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 18px;
+  }
+  .board {
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+  }
+  .board-head {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .board-head h2 { margin: 0; font-size: 13.5px; font-weight: 600; }
+  .board-head .tag {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .board-desc {
+    padding: 8px 14px;
+    font-size: 12px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--line);
+  }
+  .term-wrap {
+    padding: 14px;
+    background: #080a0d;
+    flex: 1;
+    display: flex;
+    justify-content: center;
+  }
+  .term {
+    width: 100%;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.5;
+    border: 1px solid var(--t-border);
+    background: var(--t-bg);
+    color: var(--t-fg);
+    border-radius: 3px;
+    padding: 10px 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .term.narrow { max-width: 440px; }
+  .t-row { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; overflow: hidden; }
+  .t-sep { border-top: 1px solid var(--t-border); margin: 5px 0; }
+  .t-dim { color: var(--t-dim); }
+  .t-sig { color: var(--t-accent); font-weight: 600; }
+  .t-bold { font-weight: 600; }
+  .t-ul { text-decoration: underline; text-underline-offset: 2px; }
+  .t-body {
+    display: grid;
+    grid-template-columns: 1fr 145px;
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .term.narrow .t-body { grid-template-columns: 1fr; }
+  .term.narrow .t-log { display: none; }
+  .t-main { min-width: 0; }
+  .t-log {
+    border-left: 1px solid var(--t-border);
+    padding-left: 10px;
+    font-size: 10.5px;
+  }
+  .t-fold {
+    color: var(--t-dim);
+    border-left: 2px solid var(--t-accent);
+    padding-left: 7px;
+    margin: 4px 0 6px;
+  }
+  .t-prose { white-space: normal; word-break: keep-all; margin: 4px 0; }
+  .t-slot {
+    margin: 7px 0;
+    border-top: 1px dashed var(--t-border);
+    border-bottom: 1px dashed var(--t-border);
+    padding: 5px 0;
+    color: var(--t-dim);
+  }
+  .t-slot-bar {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+    background: var(--t-elev);
+    margin-top: 3px;
+    font-size: 10.5px;
+  }
+  .t-form {
+    margin-top: 6px;
+    padding-top: 5px;
+    border-top: 1px solid var(--t-border);
+  }
+  .t-pop {
+    margin: 3px 0 4px 12px;
+    padding-left: 8px;
+    border-left: 2px solid var(--t-accent);
+    font-size: 11px;
+  }
+  .t-prompt {
+    border-top: 1px solid var(--t-border);
+    margin-top: 7px;
+    padding-top: 5px;
+    font-size: 10.5px;
+    color: var(--t-dim);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .audit {
+    margin-top: 18px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--panel);
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+    font-size: 12px;
+  }
+  .audit strong { display: block; font-size: 11.5px; margin-bottom: 2px; font-family: var(--mono); }
+  .audit span { color: var(--muted); }
+
+  /* Themes */
+  .theme-cyan {
+    --t-bg: #0E1216; --t-elev: #151C22; --t-fg: #E6EDF3; --t-dim: #7F8E9C;
+    --t-border: #26303A; --t-accent: #22C7E0;
+  }
+  .theme-cyan.light {
+    --t-bg: #F6F8F9; --t-elev: #E9EEF1; --t-fg: #13171A; --t-dim: #5A6772;
+    --t-border: #C5CED6; --t-accent: #007791;
+  }
+  .theme-amber {
+    --t-bg: #131210; --t-elev: #1D1A16; --t-fg: #ECE6DA; --t-dim: #93897B;
+    --t-border: #302B24; --t-accent: #E5A024;
+  }
+  .theme-amber.light {
+    --t-bg: #F8F6F1; --t-elev: #ECE8DE; --t-fg: #1B1916; --t-dim: #635B4F;
+    --t-border: #CFC7B8; --t-accent: #9A6000;
+  }
+  .theme-slate {
+    --t-bg: #121619; --t-elev: #1A2126; --t-fg: #E8EEF2; --t-dim: #8898A2;
+    --t-border: #263038; --t-accent: #34B89B;
+  }
+  .theme-slate.light {
+    --t-bg: #FAFBFB; --t-elev: #EDF1F3; --t-fg: #182024; --t-dim: #596770;
+    --t-border: #CCD5DA; --t-accent: #1B6E5C;
+  }
+</style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <h1>01 · FrolothBrowser TUI — 3안 방향 비교 보드</h1>
+      <p>단일 신호색 · 중첩 박스 제거 · 고정 슬롯 이미지 · 비모달 인라인 폼 규칙을 3개 후보 팔레트로 동시 비교합니다.</p>
+    </div>
+    <div class="controls">
+      <div class="seg" id="widthSeg">
+        <button class="active" data-w="wide">132×38 (로그 표시)</button>
+        <button data-w="narrow">80×24 (로그 자동숨김)</button>
+      </div>
+      <div class="seg" id="modeSeg">
+        <button class="active" data-m="dark">Dark Terminal</button>
+        <button data-m="light">Light Terminal</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid" id="cards"></div>
+
+  <div class="audit">
+    <div><strong>[제약 1] 중첩 박스 0개</strong><span>외곽 카드 중첩 대신 단일 헤어라인(─/│)과 2px 좌측 거터로만 영역을 구분합니다.</span></div>
+    <div><strong>[제약 2] 단일 신호색 원칙</strong><span>비활성 [eN] ref는 dim 처리하고 현재 포커스·활성 선택만 단일 신호색으로 켭니다.</span></div>
+    <div><strong>[제약 3] 이미지 CLS 0줄</strong><span>이미지 블록은 로딩 전부터 고정 8행 슬롯을 예약해 본문 줄 밀림을 원천 차단합니다.</span></div>
+    <div><strong>[제약 4] 비모달 인라인 폼</strong><span>select 팝오버(최대 5행)와 textarea 드로어(4행)가 위 본문 문맥을 가리지 않습니다.</span></div>
+  </div>
+
+<script>
+const specs = [
+  {
+    id: 'cyan',
+    title: '안 A · 관제 계측 콘솔 (Signal Cyan)',
+    tag: 'RECOMMENDED · D74',
+    desc: '현 froloth-browser의 .cyan 포커스 문법 계승. 고밀도 계측선과 단일 시안 신호로 빠른 스캔에 최적화.'
+  },
+  {
+    id: 'amber',
+    title: '안 B · 필드 계측기 (Signal Amber)',
+    tag: 'WARM GRAPHITE · D62',
+    desc: '웜 그라파이트 바탕 + 앰버 신호. 청색 광원 부담을 줄여 야간 장문 독서와 로그 관찰에 편안함.'
+  },
+  {
+    id: 'slate',
+    title: '안 C · 조판 리딩 데스크 (Mineral Slate)',
+    tag: 'EDITORIAL · D46',
+    desc: '본문 72열 호흡과 절제된 스프루스 신호. 기사·위키백과·RFC 정독 비중이 가장 높을 때 유리.'
+  }
+];
+
+let widthMode = 'wide';
+let toneMode = 'dark';
+
+function render() {
+  const root = document.getElementById('cards');
+  root.innerHTML = specs.map(s => `
+    <section class="board">
+      <div class="board-head">
+        <h2>${s.title}</h2>
+        <span class="tag">${s.tag}</span>
+      </div>
+      <div class="board-desc">${s.desc}</div>
+      <div class="term-wrap">
+        <div class="term theme-${s.id} ${toneMode === 'light' ? 'light' : ''} ${widthMode === 'narrow' ? 'narrow' : ''}">
+          <div class="t-row">
+            <span><span class="t-sig">●</span> <span class="t-bold">default</span> <span class="t-bold t-ul">[t1 웹 브라우저]</span> <span class="t-dim">[t2 HN]</span></span>
+            <span><span class="t-dim">headless ·</span> <span class="t-sig">HUMAN</span></span>
+          </div>
+          <div class="t-row">
+            <span class="t-dim">← → ⟳ ko.wikipedia.org/wiki/웹_브라우저</span>
+            <span><span class="t-dim">Sem</span> <span class="t-bold">[Reader]</span> <span class="t-dim">Pix</span></span>
+          </div>
+          <div class="t-sep"></div>
+          <div class="t-body">
+            <div class="t-main">
+              <div class="t-fold">▸ 탐색·목차 27줄 접힘 <span class="t-sig">FOCUS</span> · m 펼치기</div>
+              <div class="t-bold"># 웹 브라우저</div>
+              <div class="t-prose">웹 브라우저 (영어 <span class="t-dim">[e57]</span>: web browser), 인터넷 브라우저 (<span class="t-sig t-ul">영어 [e58]</span>: internet browser)는 웹 서버에서 페이지를 표시한다.</div>
+              <div class="t-slot">
+                <div class="t-row"><span>▣ 그림 1 · 렌더링 파이프라인</span><span>8행 고정 · CLS 0</span></div>
+                <div class="t-slot-bar">
+                  <span>[Kitty 640×240 / HalfBlock 폴백]</span>
+                  <span class="t-sig">I 토글</span>
+                </div>
+              </div>
+              <div class="t-form">
+                <div><span class="t-sig">▶</span> <span class="t-dim">[e12]</span> 정렬 기준 <span class="t-sig">[최신순 ▾]</span> · <span class="t-dim">[e13]</span> [x] 한국어만</div>
+                <div class="t-pop">
+                  <div class="t-sig">● 최신순</div>
+                  <div class="t-dim">○ 관련도순 · ○ 오래된순 (5행 앵커)</div>
+                </div>
+              </div>
+            </div>
+            <div class="t-log">
+              <div class="t-dim">── Action log</div>
+              <div>19:19 focus on</div>
+              <div>19:19 img slot 8r</div>
+              <div class="t-sig">19:20 open select</div>
+              <div class="t-dim" style="margin-top:8px">── Network</div>
+              <div class="t-dim">200 ko.wiki…</div>
+              <div class="t-dim">200 pipe.png</div>
+            </div>
+          </div>
+          <div class="t-prompt">${widthMode === 'narrow'
+            ? 'm focus · I img · Tab form · / find · f hint · ? help'
+            : '⏎ act · m focus · ] section · I img · Tab form · / find · f hint · : cmd · ? help'}</div>
+        </div>
+      </div>
+    </section>
+  `).join('');
+}
+
+document.getElementById('widthSeg').addEventListener('click', e => {
+  if (!e.target.dataset.w) return;
+  widthMode = e.target.dataset.w;
+  document.querySelectorAll('#widthSeg button').forEach(b => b.classList.toggle('active', b.dataset.w === widthMode));
+  render();
+});
+document.getElementById('modeSeg').addEventListener('click', e => {
+  if (!e.target.dataset.m) return;
+  toneMode = e.target.dataset.m;
+  document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('active', b.dataset.m === toneMode));
+  render();
+});
+render();
+</script>
+</body>
+</html>
