@@ -1,3 +1,4 @@
+import ABSystem
 import AutomatedChromeCLI
 import BrowserKit
 import Foundation
@@ -91,7 +92,6 @@ func toolArguments(_ words: [String], engine: String) -> [String: Any] {
 
 // Chrome starts browserctl as the native messaging host of the BrowserHub extension, with the extension's origin.
 if NativeMessaging.isHostLaunch(CommandLine.arguments) { runNativeHost() }
-let version = "0.2.0"
 let executable = Bundle.main.executablePath ?? CommandLine.arguments[0]
 var words: [String]
 let route = CommandLineRoute.resolve(Array(CommandLine.arguments.dropFirst()))
@@ -117,7 +117,8 @@ case .status:
 case .mcp:
     // Every MCP session is a client of one daemon, which owns the engines and the queue (migration plan P1).
     let client = DaemonClient(identity: SessionIdentity.detect(), executable: executable)
-    runMCPServer(version: version, call: client.call)
+    // The same version as `browserctl --version`.
+    runMCPServer(version: BuildIdentity.version, call: client.call)
     exit(0)
 case let .usage(message, status):
     fail("error: " + message, status)
