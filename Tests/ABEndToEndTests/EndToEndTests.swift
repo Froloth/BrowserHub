@@ -17,6 +17,19 @@ struct CommandLineContractTests {
         #expect(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "0.2.1")
     }
 
+    /// `browserctl mcp` reports the version that `browserctl --version` prints: both read `BuildIdentity.version`.
+    @Test func mcpServerReportsTheExecutableVersion() throws {
+        let cli = CLI()
+        defer { cli.cleanUp() }
+        let version = try cli.run("--version").stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let request = #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"# + "\n"
+        let reply = try cli.run(["mcp"], standardInput: Data(request.utf8))
+        #expect(reply.status == 0)
+        let object = try #require(try JSONSerialization.jsonObject(with: Data(reply.stdout.utf8)) as? [String: Any])
+        let serverInfo = (object["result"] as? [String: Any])?["serverInfo"] as? [String: Any]
+        #expect(!version.isEmpty && serverInfo?["version"] as? String == version, "initialize: \(reply.stdout)")
+    }
+
     @Test func unknownCommandIsAUsageError() throws {
         let result = try CLI().run("no-such-command")
         #expect(result.status == ExitCode.usage.rawValue)

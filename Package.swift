@@ -52,7 +52,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "browserctl",
-            dependencies: ["BrowserKit", "HubDaemon", "AutomatedChromeCLI"],
+            dependencies: ["BrowserKit", "HubDaemon", "AutomatedChromeCLI", "ABSystem"],
             path: "Sources/browserctl",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
