@@ -167,7 +167,7 @@ final class RecordingBackend: MCPBackend {
 
     @Test func daemonErrorsBecomeToolErrorsWithTheABErrorJSON() async throws {
         let failure = ABError(
-            .sessionNotFound, "no session named s", hint: "run `froloth-browser session list`",
+            .sessionNotFound, "no session named s", hint: "run `browserctl session list`",
             details: ["session": "s"])
         let backend = RecordingBackend(.failure(failure))
         let params: JSONValue = ["name": "session_close", "arguments": ["session": "s"]]

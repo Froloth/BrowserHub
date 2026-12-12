@@ -46,7 +46,7 @@ public struct RemoveOutcome: Sendable, Equatable, Codable {
 /// behaviour is the same on macOS and Linux. Staging happens inside the browsers directory (same filesystem,
 /// so the final move is a rename) and is removed on success and on failure.
 public struct BrowserInstaller: Sendable {
-    public static let manifestEnvironmentKey = "FROLOTH_BROWSER_CFT_MANIFEST_URL"
+    public static let manifestEnvironmentKey = "BROWSERHUB_CFT_MANIFEST_URL"
     public static let lastKnownGoodURL =
         "https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json"
     public static let knownGoodURL =
@@ -71,7 +71,7 @@ public struct BrowserInstaller: Sendable {
         guard let platform = request.platform ?? CFTPlatform.current else {
             throw ABError(
                 .invalidArguments, "Chrome for Testing has no build for this platform",
-                hint: "install a system Chromium and set FROLOTH_BROWSER_CHROME")
+                hint: "install a system Chromium and set BROWSERHUB_AUTOMATED_CHROME")
         }
         let staging = paths.browsersDirectory + "/.staging-" + UUID().uuidString.prefix(8).lowercased()
         do {

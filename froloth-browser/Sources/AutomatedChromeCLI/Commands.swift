@@ -5,21 +5,21 @@ import ABSystem
 import ArgumentParser
 
 struct GlobalOptions: ParsableArguments {
-    @Option(name: .long, help: "Session name. Defaults to $FROLOTH_BROWSER_SESSION, then \"default\".")
+    @Option(name: .long, help: "Session name. Defaults to $BROWSERHUB_SESSION, then \"default\".")
     var session: String?
 
     @Flag(name: .long, help: "Print exactly one JSON object on stdout.")
     var json = false
 
     func sessionID(environment: [String: String]) throws(ABError) -> SessionID {
-        try SessionID(session ?? environment["FROLOTH_BROWSER_SESSION"] ?? SessionID.default.rawValue)
+        try SessionID(session ?? environment["BROWSERHUB_SESSION"] ?? SessionID.default.rawValue)
     }
 }
 
 struct Root: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "froloth-browser",
-        abstract: "A terminal browser for AI agents and people.",
+        commandName: "browserctl",
+        abstract: "Automated Chrome commands: a headless Chrome per session that sites can tell is automated.",
         version: BuildIdentity.version,
         subcommands: [
             OpenCommand.self,
@@ -61,7 +61,6 @@ struct Root: AsyncParsableCommand {
             RecordCommand.self,
             ReplayCommand.self,
             SchemaCommand.self,
-            MCPCommand.self,
             DaemonCommand.self,
             InstallCommand.self
         ]
@@ -146,7 +145,7 @@ struct SessionCommand: AsyncParsableCommand {
             }
             guard closed != nil else {
                 throw ABError(
-                    .sessionNotFound, "no session named \(id)", hint: "run `froloth-browser session list`",
+                    .sessionNotFound, "no session named \(id)", hint: "run `browserctl session list`",
                     details: ["session": .string(id.rawValue)])
             }
             return try CommandOutput(SessionParams(session: id), text: "closed \(id)")
@@ -218,7 +217,7 @@ func describe(_ session: SessionInfo) -> String {
     return "\(session.id) \(session.state.rawValue) \(browser.product) pid \(browser.pid) \(mode)\(profile)\(policy)"
 }
 
-/// Says what lets sites recognize the session's browser as automated, when froloth-browser started it.
+/// Says what lets sites recognize the session's browser as automated, when browserctl started it.
 func detectableNote(_ session: SessionInfo) -> String {
     guard let signals = session.browser.detectable, !signals.isEmpty else { return "" }
     return "\nsites can tell this browser is automated: " + signals.joined(separator: ", ")

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Measures how long everyday froloth-browser commands take, from process start to exit.
+# Measures how long everyday automated Chrome commands of browserctl take, from process start to exit.
 #
 # It builds the release binary with eyebuild (purpose `latency-bench`, so nothing lands in the
 # repository), then runs each command several times against its own BROWSERHUB_HOME and a
 # small local fixture page, and prints the median (p50) and the slowest run of each.
 #
-# The browser is the one the CLI finds. Set FROLOTH_BROWSER_CHROME to measure with another one.
+# The browser is the one the CLI finds. Set BROWSERHUB_AUTOMATED_CHROME to measure with another one.
 #
 # usage: scripts/measure-cli-latency.sh [--runs N] [--keep-build]
 set -euo pipefail
@@ -36,7 +36,7 @@ for tool in eyebuild perl; do
     command -v "$tool" > /dev/null || { echo "$tool is needed and was not found" >&2; exit 69; }
 done
 
-# The BrowserHub root package builds froloth-browser and the browserctl daemon (BH-7.3).
+# The BrowserHub root package builds browserctl (BH-7.4b).
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 TMPDIR="$(eyebuild dir latency-tmp)"
 export TMPDIR
@@ -59,13 +59,13 @@ trap cleanup EXIT
 
 echo "building the release binary (eyebuild purpose: $purpose)" >&2
 eyebuild swift "$purpose" -- build -c release >&2
-cli="$(eyebuild swift "$purpose" -- build -c release --show-bin-path 2> /dev/null | tail -n 1)/froloth-browser"
+cli="$(eyebuild swift "$purpose" -- build -c release --show-bin-path 2> /dev/null | tail -n 1)/browserctl"
 [[ -x "$cli" ]] || { echo "the release binary was not built: $cli" >&2; exit 70; }
 
 # Its own home: the daemon, the sessions and the browser profile of this run touch nothing else.
 work="$(mktemp -d "$TMPDIR/ab-latency.XXXXXX")"
 export BROWSERHUB_HOME="$work/home"
-unset FROLOTH_BROWSER_SESSION
+unset BROWSERHUB_SESSION
 
 # The fixture: one page with a form, served on a free loopback port. The port is its first line.
 perl -MIO::Socket::INET -e '
@@ -116,12 +116,12 @@ measure() {
     ' -- "$@"
 }
 
-echo "froloth-browser CLI latency (release build, $(uname -sm))"
+echo "browserctl automated Chrome command latency (release build, $(uname -sm))"
 measure "--help" "$runs" "$cli" --help
 measure "daemon status (stopped)" "$runs" "$cli" daemon status
 # The first open starts the daemon and the browser. It is one run, and every later one is warm.
 measure "open (cold start)" 1 "$cli" open "$fixture" || {
-    echo "the first open failed: set FROLOTH_BROWSER_CHROME to a Chromium-family browser" >&2
+    echo "the first open failed: set BROWSERHUB_AUTOMATED_CHROME to a Chromium-family browser" >&2
     exit 69
 }
 measure "daemon status" "$runs" "$cli" daemon status

@@ -159,7 +159,7 @@ public struct DaemonClient: Sendable {
                             throw ABError(
                                 .protocolMismatch,
                                 "the running daemon is from another build and has \(hello.sessionCount) session(s)",
-                                hint: "close the sessions, then run `froloth-browser daemon stop`")
+                                hint: "close the sessions, then run `browserctl daemon stop`")
                         }
                         _ = try await connection.call(.daemonStop, as: Acknowledgement.self)
                         return .staleDaemonStopped

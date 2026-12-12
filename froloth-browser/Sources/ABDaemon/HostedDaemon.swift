@@ -7,7 +7,7 @@ internal import NIOCore
 public import NIOPosix
 
 /// The automated Chrome engine without a lock or socket of its own: sessions, profiles, the control lease
-/// between a person and the agent, and the JSON-RPC commands of `froloth-browser`. The `browserctl` daemon
+/// between a person and the agent, and the JSON-RPC commands of `browserctl`. The `browserctl` daemon
 /// owns the lock, the socket and its lifetime, and hands over each connection whose first line is
 /// JSON-RPC.
 public final class HostedDaemon: Sendable {

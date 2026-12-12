@@ -185,7 +185,7 @@ public enum InstallValidation {
     }
 }
 
-/// A validated `froloth-browser install` request. `version` and `channel` exclude each other; neither means `Stable`.
+/// A validated `browserctl install` request. `version` and `channel` exclude each other; neither means `Stable`.
 public struct InstallRequest: Sendable, Equatable {
     public var version: String?
     public var channel: String?
@@ -237,7 +237,7 @@ public struct InstalledBrowserRecord: Sendable, Equatable, Codable {
         } catch {
             throw ABError(
                 .internalError, "the managed browser record is corrupt",
-                hint: "run `froloth-browser install --remove`, then `froloth-browser install`")
+                hint: "run `browserctl install --remove`, then `browserctl install`")
         }
     }
 

@@ -111,7 +111,7 @@ import Testing
         }
     }
 
-    /// The variables of the retired froloth-browserd home are refused with what replaced them, never
+    /// The variables of the retired froloth-browser and froloth-browserd are refused with what replaced them, never
     /// ignored and never read as aliases.
     @Test func retiredVariablesNameTheirReplacement() {
         for (name, replacement) in AppPaths.retiredEnvironment {
@@ -125,6 +125,19 @@ import Testing
         }
         #expect(AppPaths.retiredHome(userHome: "/home/u", platform: .macOS)
             == "/home/u/Library/Application Support/froloth-browser")
+    }
+
+    /// The seven variables renamed with the command line in BH-7.4b point at their new names.
+    @Test func renamedVariablesPointAtTheirNewNames() {
+        let renamed = [
+            "SESSION": "SESSION", "CHROME": "AUTOMATED_CHROME", "ALLOW_DOMAINS": "ALLOW_DOMAINS",
+            "DENY_DOMAINS": "DENY_DOMAINS", "NO_EVAL": "NO_EVAL", "SEARCH_URL": "SEARCH_URL",
+            "CFT_MANIFEST_URL": "CFT_MANIFEST_URL"
+        ]
+        let hints = Dictionary(uniqueKeysWithValues: AppPaths.retiredEnvironment.map { ($0.name, $0.replacement) })
+        for (old, new) in renamed {
+            #expect(hints["FROLOTH_BROWSER_" + old] == "set BROWSERHUB_\(new) instead", "\(old)")
+        }
     }
 
     @Test func onlyTheDefaultHomeCopiesRetiredProfiles() {

@@ -1,16 +1,19 @@
+import AutomatedChromeCLI
 import BrowserKit
 import Foundation
 import HubDaemon
 
-// browserctl: runs the BrowserHub `browser` tool from the command line.
+// browserctl: the BrowserHub `browser` tool and the automated Chrome commands from the command line.
 
 let usage = """
-usage: browserctl [--engine apple_events|devtools|automated_chrome] [--browser B] <action> [arguments] [options]
-       browserctl [--engine E] [--browser B] --batch   one JSON object of tool arguments per stdin line
+usage: browserctl browser [--engine apple_events|devtools|automated_chrome] [--browser B] <action> [arguments] [options]
+       browserctl [--engine E] [--browser B] --batch   one JSON object of browser tool arguments per stdin line
+       browserctl <command> [arguments] [options]      automated Chrome commands (list below)
        browserctl mcp                            MCP server over stdio with the browser tool
        browserctl status                         sessions holding or waiting for a browser engine
+       browserctl daemon                         runs the daemon (started on demand; daemon status|stop inspect it)
 
-Engines
+browser engines
   apple_events (default)  the user's own browser: --browser chrome (default), safari, a Chromium name or a bundle ID.
                           Needs the browser's "Allow JavaScript from Apple Events" for page actions; tabs work without it.
                           click, fill and key are macOS mouse and key events, so the browser window must be uncovered.
@@ -18,7 +21,7 @@ Engines
   automated_chrome        a headless Chrome per --session (default "default"), opened on first use; sites can tell
                           it is automated (navigator.webdriver, HeadlessChrome). quit closes the session.
 
-Actions
+browser actions
   tabs | open <url> | navigate <url> | select_tab <id> | close_tab <id> | back | forward | reload
   page [--text-limit N] [--tree full]       numbered elements and page text
   click <element> [--read]                  refuses a covered, hidden or detached element before input
@@ -30,10 +33,19 @@ Actions
   network [--filter F] [--limit N] | response_body <request_id> | console [--limit N] | cookies
   quit                                      closes the Chrome that BrowserHub started (devtools, automated_chrome)
 
+The automated Chrome commands (snapshot, click @eN, har, trace, record, dialog, download, request-human, tui, …)
+drive a headless Chrome per --session that sites can tell is automated. Element numbers belong to
+`browserctl browser page`; @eN refs belong to `browserctl snapshot`. A call that mixes them is refused with a hint.
+
 Calls go through the BrowserHub daemon (started on demand, exits 60 s after its last client), which owns the Chrome
-and makes write actions of different sessions wait their turn. network covers requests since the daemon attached.
-Results go to stdout. Errors go to stderr with exit 1; usage errors exit 64.
-BROWSERHUB_HOME sets the folder of the profile and state file (default ~/Library/Application Support/BrowserHub).
+and makes write actions of different sessions wait their turn. Results go to stdout, errors to stderr.
+
+Exit codes
+  browserctl browser …, --batch, --engine …    0 ok, 1 error (the browser tool's isError), 64 usage
+  automated Chrome commands                   0 ok, 1 action failed, 2 usage, 3 timeout, 4 target not found,
+                                              5 navigation, 6 policy blocked, 7 human required, 8 session,
+                                              9 browser, 10 daemon, 130 interrupted
+BROWSERHUB_HOME sets the folder of the profiles and state (default ~/Library/Application Support/BrowserHub).
 """
 
 func fail(_ message: String, _ status: Int32) -> Never {
@@ -74,24 +86,41 @@ func toolArguments(_ words: [String], engine: String) -> [String: Any] {
     return args
 }
 
-var words = Array(CommandLine.arguments.dropFirst())
 let version = "0.2.0"
 let executable = Bundle.main.executablePath ?? CommandLine.arguments[0]
-// The daemon also hosts the automated Chrome engine of `froloth-browser` (BH-7.3).
-if words == ["daemon"] { runHubDaemon(executable: executable) }
-if words == ["status"] {
+var words: [String]
+let route = CommandLineRoute.resolve(Array(CommandLine.arguments.dropFirst()))
+switch route {
+case .browser, .mcp, .status:
+    // The automated Chrome commands and the daemon refuse these themselves.
+    if let message = retiredEnvironmentError(ProcessInfo.processInfo.environment) { fail(message, 64) }
+default: break
+}
+switch route {
+case .help:
+    let arguments = CommandLine.arguments.dropFirst()
+    print(usage + "\n" + AutomatedChromeCLI.help)
+    exit(arguments.isEmpty || arguments == ["browser"] ? 64 : 0)
+case .daemon:
+    // The daemon also hosts the automated Chrome engine (BH-7.3).
+    runHubDaemon(executable: executable)
+case .status:
     let reply = DaemonClient(identity: SessionIdentity.detect(), executable: executable).status()
     let data = reply.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.prettyPrinted, .sortedKeys]) }
     print(data.map { String(decoding: $0, as: UTF8.self) } ?? "No BrowserHub daemon runs.")
     exit(0)
-}
-if words == ["mcp"] {
+case .mcp:
     // Every MCP session is a client of one daemon, which owns the engines and the queue (migration plan P1).
     let client = DaemonClient(identity: SessionIdentity.detect(), executable: executable)
     runMCPServer(version: version, call: client.call)
     exit(0)
+case let .usage(message, status):
+    fail("error: " + message, status)
+case let .automatedChrome(arguments):
+    await AutomatedChromeCLI.run(arguments)
+case let .browser(arguments):
+    words = arguments
 }
-if words.isEmpty || words.contains("--help") || words.contains("-h") { print(usage); exit(words.isEmpty ? 64 : 0) }
 var engine = "apple_events"
 if let at = words.firstIndex(of: "--engine") {
     guard at + 1 < words.count else { fail(usage, 64) }

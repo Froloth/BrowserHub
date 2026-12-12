@@ -1,6 +1,6 @@
 # Third-party notices
 
-BrowserKit includes no third-party libraries. Since BH-7.3 the root package builds the `froloth-browser/` targets being merged into BrowserHub (BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md#bh-7-frolothbrowser-통합)), so `browserctl` and `froloth-browser` link the Apple packages listed under "Apple Swift package dependencies". BrowserHub contains design and code moved from the projects below.
+BrowserKit includes no third-party libraries. Since BH-7.3 the root package builds the `froloth-browser/` targets being merged into BrowserHub (BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md#bh-7-frolothbrowser-통합)), so `browserctl` (which carries their commands since BH-7.4b) links the Apple packages listed under "Apple Swift package dependencies". BrowserHub contains design and code moved from the projects below.
 
 ## mac-pilot
 

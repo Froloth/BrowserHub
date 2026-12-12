@@ -96,7 +96,7 @@ struct TerminalScreen {
     }
 }
 
-/// `froloth-browser tui` on a pseudo-terminal of 120 by 40 cells: what a person types and every byte that
+/// `browserctl tui` on a pseudo-terminal of 120 by 40 cells: what a person types and every byte that
 /// comes back.
 final class TUITerminal {
     /// How long one `waitFor` waits for the screen.
@@ -117,11 +117,11 @@ final class TUITerminal {
         var environment = ProcessInfo.processInfo.environment.merging(cli.extraEnvironment) { _, extra in extra }
         environment["BROWSERHUB_HOME"] = cli.home
         let retired = AppPaths.retiredEnvironment.map(\.name)
-        for name in retired + ["FROLOTH_BROWSER_SESSION", "BROWSERHUB_DAEMON_IDLE_SECONDS"] {
+        for name in retired + ["BROWSERHUB_SESSION", "BROWSERHUB_DAEMON_IDLE_SECONDS"] {
             environment[name] = nil
         }
         let terminal = FileHandle(fileDescriptor: pty.ttyFD, closeOnDealloc: false)
-        process.executableURL = CLI.productsDirectory.appendingPathComponent("froloth-browser")
+        process.executableURL = CLI.productsDirectory.appendingPathComponent("browserctl")
         process.arguments = ["tui"] + arguments
         process.environment = environment
         process.standardInput = terminal
@@ -193,7 +193,7 @@ final class TUITerminal {
     }
 }
 
-/// `froloth-browser tui <url>` as a browser of its own, against a real Chrome: started cold, read in the
+/// `browserctl tui <url>` as a browser of its own, against a real Chrome: started cold, read in the
 /// reader view, searched and followed by hint; and signed in through the pixel view drawn with half blocks.
 @Suite(.serialized)
 struct StandaloneTUIEndToEndTests {
@@ -257,7 +257,7 @@ struct StandaloneTUIEndToEndTests {
 
         let drawn = try await tui.waitFor("▀")
         #expect(drawn.contains("[Pixel]") && drawn.contains("┌─ Page (pixel) "))
-        let cells = try Self.cells(of: fields, cli: cli)
+        let cells = try await Self.cells(of: fields, cli: cli)
         try tui.click(column: cells[0].x, row: cells[0].y)
         try await tui.waitFor("human clicked viewport")
         try tui.type("i")
@@ -357,15 +357,9 @@ struct StandaloneTUIEndToEndTests {
 
     /// The cells that show `points`: the picture sits at the top left of the pixel pane, below the header,
     /// the address line and the banner, and inside the border.
-    private static func cells(of points: [ABTUI.ViewportPoint], cli: CLI) throws -> [TerminalPoint] {
-        let call: JSONValue = [
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": ["name": "page_screencast", "arguments": ["session": "default", "action": "frame"]]
-        ]
-        let ran = try cli.run(["mcp"], standardInput: Data(try JSONCoding.encode(call) + [0x0A]))
-        let reply = try JSONCoding.decode(JSONValue.self, from: Array(ran.stdout.utf8))
-        let content = try #require(reply["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue)
-        let frame = try JSONCoding.decode(ScreencastResult.self, from: Array(content.utf8))
+    private static func cells(of points: [ABTUI.ViewportPoint], cli: CLI) async throws -> [TerminalPoint] {
+        let frame = try await cli.rpc(.pageScreencast, ["session": "default", "action": "frame"])
+            .decode(ScreencastResult.self)
         let width = try #require(frame.pixelWidth)
         let height = try #require(frame.pixelHeight)
         let viewport = try #require(frame.viewportWidth.flatMap { across in frame.viewportHeight.map { (across, $0) } })

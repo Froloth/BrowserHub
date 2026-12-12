@@ -197,7 +197,7 @@ extension BrowserTabs {
             throw ABError(
                 .actionFailed,
                 "cannot close the last tab in a session",
-                hint: "run `froloth-browser session close` to close the session",
+                hint: "run `browserctl session close` to close the session",
                 details: ["tab": .string(targetTab.rawValue)]
             )
         }
@@ -354,7 +354,7 @@ extension BrowserTabs {
                 throw ABError(
                     .browserCrashed,
                     "the browser closed the debugging connection",
-                    hint: "run `froloth-browser session open` to start a new browser"
+                    hint: "run `browserctl session open` to start a new browser"
                 )
             case .remote(_, let message):
                 throw ABError(.engineError, "\(method) failed: \(message)")
@@ -370,7 +370,7 @@ extension BrowserTabs {
         ABError(
             .targetNotFound,
             "no tab \(tab) in this session",
-            hint: "run `froloth-browser tab list`",
+            hint: "run `browserctl tab list`",
             details: ["tab": .string(tab.rawValue)]
         )
     }

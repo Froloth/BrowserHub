@@ -240,16 +240,9 @@ struct TUIEndToEndTests {
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
     private static let secret = "correct-horse-battery-staple"
 
-    /// Calls one MCP tool through `froloth-browser mcp` and returns its decoded answer.
-    private static func tool(_ name: String, _ arguments: JSONValue, cli: CLI) throws -> JSONValue {
-        let call: JSONValue = [
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": ["name": .string(name), "arguments": arguments]
-        ]
-        let ran = try cli.run(["mcp"], standardInput: Data(try JSONCoding.encode(call) + [0x0A]))
-        let reply = try JSONCoding.decode(JSONValue.self, from: Array(ran.stdout.utf8))
-        let content = try #require(reply["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue)
-        return try JSONCoding.decode(JSONValue.self, from: Array(content.utf8))
+    /// Sends one daemon request and returns its result, or its error as JSON.
+    private static func tool(_ method: RPCMethod, _ arguments: JSONValue, cli: CLI) async throws -> JSONValue {
+        try await cli.rpc(method, arguments)
     }
 
     @Test(.enabled(if: CLI.isBrowserAvailable, "no Chromium-family browser is installed"))
@@ -313,24 +306,24 @@ struct TUIEndToEndTests {
             "session": "default", "owner": "pixel-1", "action": "mouseScroll", "x": 200, "y": 200, "deltaY": 600
         ]
         // The pointer belongs to the person who holds the lease.
-        #expect(try Self.tool("control_humanInput", click, cli: cli)["code"] == "policy_blocked")
+        #expect(try await Self.tool(.controlHumanInput, click, cli: cli)["code"] == "policy_blocked")
         #expect(try cli.run("takeover", "--owner", "pixel-1").status == 0)
 
         let start: JSONValue = ["session": "default", "action": "start", "maxWidth": 800, "maxHeight": 600]
-        let first = try Self.tool("page_screencast", start, cli: cli).decode(ScreencastResult.self)
+        let first = try await Self.tool(.pageScreencast, start, cli: cli).decode(ScreencastResult.self)
         let png = try #require(first.imageBase64.flatMap { Data(base64Encoded: $0) }.map { Array($0) })
         try #require(png.count > 24 && Array(png.prefix(8)) == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
         // The size in the answer is the one in the IHDR chunk of the picture: two big-endian numbers.
         let size = [png[16..<20], png[20..<24]].map { $0.reduce(0) { $0 << 8 | Int($1) } }
         #expect(size[0] == first.pixelWidth && size[1] == first.pixelHeight && size[0] <= 800 && size[1] <= 600)
         #expect(first.active && first.sequence >= 1 && (first.viewportWidth ?? 0) > 0)
-        #expect(try Self.tool("control_humanInput", click, cli: cli)["summary"] == "human clicked viewport")
-        #expect(try Self.tool("control_humanInput", wheel, cli: cli)["summary"] == "human scrolled viewport")
+        #expect(try await Self.tool(.controlHumanInput, click, cli: cli)["summary"] == "human clicked viewport")
+        #expect(try await Self.tool(.controlHumanInput, wheel, cli: cli)["summary"] == "human scrolled viewport")
         let frame: JSONValue = ["session": "default", "action": "frame"]
-        let later = try Self.tool("page_screencast", frame, cli: cli).decode(ScreencastResult.self)
+        let later = try await Self.tool(.pageScreencast, frame, cli: cli).decode(ScreencastResult.self)
         #expect(later.active && later.sequence > first.sequence && later.imageBase64 != first.imageBase64)
         let stop: JSONValue = ["session": "default", "action": "stop"]
-        let stopped = try Self.tool("page_screencast", stop, cli: cli).decode(ScreencastResult.self)
+        let stopped = try await Self.tool(.pageScreencast, stop, cli: cli).decode(ScreencastResult.self)
         #expect(!stopped.active && stopped.sequence == 0 && stopped.imageBase64 == nil)
         #expect(try cli.run("handback", "--owner", "pixel-1").status == 0)
         // The click landed on the point it named, and the wheel moved the page.

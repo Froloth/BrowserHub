@@ -12,7 +12,7 @@ extension SessionManager {
         guard !entry.browser.isExternal else {
             throw ABError(
                 .invalidArguments, "session \(id) is attached to a browser started elsewhere and cannot be relaunched",
-                hint: "restart that browser yourself, then attach to it again with `froloth-browser connect`",
+                hint: "restart that browser yourself, then attach to it again with `browserctl connect`",
                 details: ["session": .string(id.rawValue)])
         }
         let mode = headless ?? entry.info.browser.headless
@@ -98,7 +98,7 @@ extension SessionManager {
 
     private static func gone(_ id: SessionID) -> ABError {
         ABError(
-            .sessionNotFound, "session \(id) closed during the relaunch", hint: "run `froloth-browser session list`",
+            .sessionNotFound, "session \(id) closed during the relaunch", hint: "run `browserctl session list`",
             details: ["session": .string(id.rawValue)])
     }
 }

@@ -1,6 +1,7 @@
-# froloth-browser Working Rules
+# Automated Chrome Engine Working Rules
 
-`froloth-browser` is a Swift-based, full-featured CLI/terminal agentic browser. See `docs/VISION.md` for scope and architectural axes.
+This folder holds the automated Chrome commands of `browserctl` (imported from FrolothBrowser; the
+`froloth-browser` executable was removed in BH-7.4b): a Swift-based, full-featured CLI/terminal agentic browser. See `docs/VISION.md` for scope and architectural axes.
 
 ## Engineering Standards
 
@@ -14,7 +15,7 @@
 
 - Since BH-7.3 the BrowserHub root `Package.swift` is the single source of truth for these targets, their dependencies, and their Swift 6 `strict` flags. There is no nested package, no Xcode workspace, and no Linux build any more.
 - Follow the global `build-run` skill:
-  - Build and test from the repository root: `TMPDIR="$(eyebuild dir tmp)" eyebuild swift <purpose> -- test` so build artifacts stay in `eyebuild`-managed directories instead of creating `.build/` inside the repository. `froloth-browser`, `browserctl` (which hosts the daemon), and `ab-fake-browser` land in the same products directory.
+  - Build and test from the repository root: `TMPDIR="$(eyebuild dir tmp)" eyebuild swift <purpose> -- test` so build artifacts stay in `eyebuild`-managed directories instead of creating `.build/` inside the repository. `browserctl` (the commands and the daemon) and `ab-fake-browser` land in the same products directory.
   - Remove temporary `eyebuild` purpose directories with `eyebuild rm <purpose>` when finished.
 
 ## Language & Security Hygiene

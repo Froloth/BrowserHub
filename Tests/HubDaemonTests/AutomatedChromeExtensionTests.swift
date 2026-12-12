@@ -12,6 +12,15 @@ import Testing
         return try DaemonConfiguration(paths: paths, buildID: "test", environment: [:])
     }
 
+    /// The `browser` tool path names a retired variable before it starts a daemon that would refuse it silently.
+    @Test func retiredVariablesAreNamedBeforeTheDaemonStarts() throws {
+        let message = try #require(retiredEnvironmentError(["FROLOTH_BROWSER_CHROME": "/opt/chrome"]))
+        #expect(message.hasPrefix("error: FROLOTH_BROWSER_CHROME is no longer read"))
+        #expect(message.contains("hint: set BROWSERHUB_AUTOMATED_CHROME instead"))
+        #expect(retiredEnvironmentError(["BROWSERHUB_AUTOMATED_CHROME": "/opt/chrome"]) == nil)
+        #expect(retiredEnvironmentError(["FROLOTH_BROWSER_NO_EVAL": ""]) == nil)
+    }
+
     /// Only JSON-RPC goes to the engine; BrowserHub's own `hello` and `status` lines stay with BrowserKit.
     @Test func onlyJSONRPCConnectionsAreClaimed() throws {
         let engine = AutomatedChromeExtension(configuration: try Self.configuration())

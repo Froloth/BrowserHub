@@ -7,7 +7,7 @@ public struct BrowserExecutable: Sendable, Equatable {
     public enum Source: String, Sendable, Equatable {
         case explicit
         case environment
-        /// The Chrome for Testing build installed by `froloth-browser install`.
+        /// The Chrome for Testing build installed by `browserctl install`.
         case managed
         case system
     }
@@ -23,7 +23,7 @@ public struct BrowserExecutable: Sendable, Equatable {
 
 /// Finds the browser binary. The executable probe is passed in; only the managed install record is read from disk.
 public enum BrowserLocator {
-    public static let environmentKey = "FROLOTH_BROWSER_CHROME"
+    public static let environmentKey = "BROWSERHUB_AUTOMATED_CHROME"
 
     static let macOSCandidates = [
         "/Applications/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
@@ -45,10 +45,11 @@ public enum BrowserLocator {
         }
     }
 
-    /// Order: explicit path, then `FROLOTH_BROWSER_CHROME`, then the managed Chrome for Testing, then system locations.
+    /// Order: explicit path, then `BROWSERHUB_AUTOMATED_CHROME`, then the managed Chrome for Testing, then system
+    /// locations.
     /// An explicit or environment path that is not executable is an error; it does not fall through.
     /// A managed install whose record is missing, corrupt or points at a missing binary is skipped.
-    /// `home` overrides the froloth-browser home that holds the managed install; without it the home is resolved
+    /// `home` overrides the BrowserHub home that holds the managed install; without it the home is resolved
     /// from `environment` and the current user.
     public static func locate(
         explicitPath: String?,
@@ -79,7 +80,7 @@ public enum BrowserLocator {
         throw ABError(
             .browserNotFound,
             "no Chromium-family browser was found",
-            hint: "run `froloth-browser install`, install Google Chrome, or set \(environmentKey) to a "
+            hint: "run `browserctl install`, install Google Chrome, or set \(environmentKey) to a "
                 + "Chrome, Chromium or Edge executable"
         )
     }

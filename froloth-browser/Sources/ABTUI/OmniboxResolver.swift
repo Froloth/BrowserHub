@@ -18,7 +18,7 @@ public enum OmniboxResolution: Sendable, Equatable {
 public enum OmniboxResolver {
     public static let defaultSearchTemplate = "https://duckduckgo.com/?q=%s"
     /// The environment variable that sets another search template. `%s` stands for the query.
-    public static let searchTemplateVariable = "FROLOTH_BROWSER_SEARCH_URL"
+    public static let searchTemplateVariable = "BROWSERHUB_SEARCH_URL"
     public static let usage = "usage: open <url or search>"
     public static let invalidScheme = "not an http or https URL"
 

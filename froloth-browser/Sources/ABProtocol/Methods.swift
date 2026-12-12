@@ -121,7 +121,7 @@ public struct BrowserInfo: Sendable, Equatable, Codable {
     public var headless: Bool
     /// What lets a site recognize this browser as automated. A browser driven over a debugging connection
     /// always reports `navigator.webdriver`; a headless one also names `HeadlessChrome` in its user agent.
-    /// froloth-browser does not hide these signals; work that must not look automated belongs in the user's
+    /// browserctl does not hide these signals; work that must not look automated belongs in the user's
     /// own browser.
     public var detectable: [String]?
 

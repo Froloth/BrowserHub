@@ -64,7 +64,7 @@ struct DiagnosticsAndReplayEndToEndTests {
         let fixture = try Data(contentsOf: Self.schemaFixture)
         #expect(
             Data(result.stdout.utf8) == fixture,
-            "regenerate with `froloth-browser schema > Tests/Fixtures/schema-v1.json`")
+            "regenerate with `browserctl schema > Tests/Fixtures/schema-v1.json`")
         let envelope = try cli.run("schema", "--json").envelope()
         #expect(envelope.ok)
         #expect(envelope.data?["schemaVersion"] == 1)
@@ -227,7 +227,7 @@ struct DiagnosticsAndReplayEndToEndTests {
         #expect(try permissions(of: harPath) == 0o600)
         let document = try JSONCoding.decode(JSONValue.self, from: Array(harText.utf8))
         #expect(document["log"]?["version"] == "1.2")
-        #expect(document["log"]?["creator"]?["name"] == "froloth-browser")
+        #expect(document["log"]?["creator"]?["name"] == "browserctl")
 
         let shown = try #require(try cli.run("network", "har", "--show-sensitive", "--json").envelope().data)
             .decode(NetworkHarResult.self)
