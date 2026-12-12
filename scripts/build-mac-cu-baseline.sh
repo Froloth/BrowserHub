@@ -6,7 +6,9 @@
 # "Not connected to the devtools Chrome." The patch compares host, port and path instead, as BrowserKit does.
 # Differences from the installed tool: no accessibility "Window:" line, no approval prompt, devtools profile in a temporary
 # folder. BASELINE_ENGINE=apple_events runs the original apple_events engine on the browser named by each request's
-# "browser" (a running app's bundle ID); its AppleScript runs on the main thread, as in mac-cu.
+# "browser" (a running app's bundle ID); its AppleScript runs on the main thread, as in mac-cu. A request may name its
+# own "engine". For the extension engine (BH-4) the same binary is the native host of the mac-cu extension: Chrome
+# starts it with the extension's origin, and its sockets are in $BASELINE_HOME/chrome-sockets.
 # The output goes to a temporary folder and is never committed.
 # Usage: scripts/build-mac-cu-baseline.sh <mac-pilot checkout> <output folder>
 set -eu
@@ -30,7 +32,11 @@ let supportFolder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["BA
 struct Session { let app: NSRunningApplication; var name: String { app.localizedName ?? "baseline" }; let activityID = UUID() }
 let currentSession: Session? = Session(app: NSRunningApplication.current)
 var sessions: [pid_t: Session] = [:]
+/// The engine of the request being handled; the extension engine asks for Chrome's session only for its pid.
+var requestEngine = "devtools"
 func session(for name: String) throws -> Session {
+    // The baseline's own process, so an extension request never picks the user's running Chrome.
+    if requestEngine == "extension", name == "com.google.Chrome" { return Session(app: NSRunningApplication.current) }
     // runningApplications can miss an app in a process without a main run loop; fall back to the executable's pid.
     if let app = NSRunningApplication.runningApplications(withBundleIdentifier: name).first { return Session(app: app) }
     if let exe = NSWorkspace.shared.urlForApplication(withBundleIdentifier: name).flatMap({ Bundle(url: $0)?.executableURL?.lastPathComponent }),
@@ -61,12 +67,15 @@ func askDecide(questions: [String: Any], state: String, zone: String, lossy: Boo
 
 @main struct Baseline {
     static func main() {
+        // Chrome starts the baseline as the native host of the mac-cu extension (com.kakao.mac_cu), as mac-cu does.
+        if CommandLine.arguments.dropFirst().first?.hasPrefix("chrome-extension://") == true { runNativeHost() }
         let engine = ProcessInfo.processInfo.environment["BASELINE_ENGINE"] ?? "devtools"
         Thread.detachNewThread {
             while let line = readLine() {
                 var reply: [String: Any]
                 do {
-                    var args = parseJSONDict(Data(line.utf8)) ?? [:]; args["engine"] = engine
+                    var args = parseJSONDict(Data(line.utf8)) ?? [:]; if args["engine"] == nil { args["engine"] = engine }
+                    requestEngine = args["engine"] as? String ?? engine
                     let r = try browserTool(args)
                     reply = ["text": ((r["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()]
                 } catch let e as ToolError { reply = ["error": e.message] } catch { reply = ["error": "\(error)"] }

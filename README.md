@@ -10,6 +10,23 @@ Desktop browser automation for AI agents on macOS. BrowserHub reads and operates
 
 > **Status: migration in progress.** This repository is new. The browser engines are moving here from the `browser` tool of [mac-pilot](https://github.com/Froloth/mac-pilot) (`mac-cu`), the same way Xcode Simulator and Apple device automation moved to [GestureHub](https://github.com/Froloth/GestureHub). Until BrowserHub 1.0.0 is released, use the `browser` tool of mac-cu. The plan and its progress are in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md).
 
+## Use the extension engine
+
+`extension` works in your own Chrome profile, with your logins, through the BrowserHub Chrome extension (ID `mkdhchfcbldgnifojkannikdicnnakmd`) and its native messaging host `dev.browserhub.host` (`browserctl --native-host`). It can be installed next to the mac-cu extension; the two do not answer each other.
+
+```sh
+scripts/install-extension.sh        # installs a release browserctl, copies the extension, registers the host
+```
+
+Then, once, in the Chrome profile BrowserHub should use: `chrome://extensions` → Developer mode on → Load unpacked → `~/Library/Application Support/BrowserHub/chrome-extension`. The script installs `browserctl` as `~/Library/Application Support/BrowserHub/bin/browserctl`; register the MCP server with that file, as the script prints (the host serves only that executable). A file it replaces is kept as `<name>.bak-<time>`. The script changes no Chrome setting; `--uninstall` removes its files.
+
+```sh
+"$HOME/Library/Application Support/BrowserHub/bin/browserctl" browser --engine extension tabs
+"$HOME/Library/Application Support/BrowserHub/bin/browserctl" browser --engine extension page
+```
+
+When BrowserHub first works in a tab, Chrome shows a bar saying that BrowserHub is debugging the browser. Cancel on that bar stops BrowserHub in that tab for the rest of the browser session; BrowserHub does not attach there again. After 5 idle minutes it detaches. With the extension in more than one Chrome profile, each profile has its own socket; on the command line name one with `--profile <id>` (the error lists them). The MCP `browser` tool has no profile argument, so for MCP keep the extension connected in one profile. Page scripts run only in an isolated world, input goes only through CDP `Input.*`, and `Runtime.enable` is never sent. In the local check with temporary profiles (`Tests/Fixtures/signals.html`) the extension added no globals, console changes, DOM attributes, untrusted events or CDP traces; `navigator.webdriver` was `true` there because of how the check loads the extension, and the measurement in a normally started Chrome is still to be done.
+
 ## Try the apple_events engine
 
 `apple_events` works in the browser you already use, with your logins. Turn on the browser's **Allow JavaScript from Apple Events** (Chrome: View > Developer; Safari: Settings > Advanced > Show features for web developers, then Develop). Without it, only the tab actions work.

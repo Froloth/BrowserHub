@@ -14,7 +14,7 @@ public let browserEngines = ["apple_events", "extension", "devtools", "automated
 /// The `browser` tool definition for tools/list.
 public let browserToolDefinition: [String: Any] = [
     "name": "browser",
-    "description": "Browser DOM/JS: tabs → page → click/fill by number. apple_events: user's Chrome/Safari (browser), real macOS input only in the window page read. devtools: own Chrome; pages see navigator.webdriver. automated_chrome: headless Chrome per session; sites see navigator.webdriver and HeadlessChrome. No traces in the page.",
+    "description": "Browser DOM/JS: tabs → page → click/fill by number. apple_events: user's Chrome/Safari (browser), real macOS input only in the window page read. extension: signed-in Chrome. devtools: own Chrome; pages see navigator.webdriver. automated_chrome: headless per session; sites see navigator.webdriver and HeadlessChrome. No traces in the page.",
     "inputSchema": [
         "type": "object",
         "properties": [
@@ -33,7 +33,7 @@ public let browserToolDefinition: [String: Any] = [
     ] as [String: Any],
 ]
 
-public let serverInstructions = "browser: tabs → page → click/fill by element number. Engines: apple_events (user's Chrome/Safari; default), devtools (own Chrome for debugging), automated_chrome (headless per session; sites can tell it is automated). Write actions wait while another session uses the engine; if coordination.waiting names a session behind you, finish promptly. Hand CAPTCHAs and human checks to the user."
+public let serverInstructions = "browser: tabs → page → click/fill by element number. Engines: apple_events (user's Chrome/Safari; default), extension (user's Chrome via its extension), devtools (own Chrome), automated_chrome (headless; sites can tell it is automated). Writes wait while another session uses it; if coordination.waiting names a session behind you, finish promptly. Hand CAPTCHAs and human checks to the user."
 
 /// One agent session's use of the `browser` tool: coordination around write actions, and the MCP result.
 public final class BrowserSession {

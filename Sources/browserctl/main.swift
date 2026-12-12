@@ -6,17 +6,20 @@ import HubDaemon
 // browserctl: the BrowserHub `browser` tool and the automated Chrome commands from the command line.
 
 let usage = """
-usage: browserctl browser [--engine apple_events|devtools|automated_chrome] [--browser B] <action> [arguments] [options]
+usage: browserctl browser [--engine apple_events|extension|devtools|automated_chrome] [--browser B] <action> [arguments] [options]
        browserctl [--engine E] [--browser B] --batch   one JSON object of browser tool arguments per stdin line
        browserctl <command> [arguments] [options]      automated Chrome commands (list below)
        browserctl mcp                            MCP server over stdio with the browser tool
        browserctl status                         sessions holding or waiting for a browser engine
        browserctl daemon                         runs the daemon (started on demand; daemon status|stop inspect it)
+       browserctl --native-host                  the native messaging host that Chrome starts for the extension
 
 browser engines
   apple_events (default)  the user's own browser: --browser chrome (default), safari, a Chromium name or a bundle ID.
                           Needs the browser's "Allow JavaScript from Apple Events" for page actions; tabs work without it.
                           click, fill and key are macOS mouse and key events, so the browser window must be uncovered.
+  extension               the user's Chrome with the BrowserHub extension; --profile <id> picks one of several
+                          connected Chrome profiles. scripts/install-extension.sh sets it up.
   devtools                a separate Chrome with the BrowserHub profile, on an owned loopback port
   automated_chrome        a headless Chrome per --session (default "default"), opened on first use; sites can tell
                           it is automated (navigator.webdriver, HeadlessChrome). quit closes the session.
@@ -86,6 +89,8 @@ func toolArguments(_ words: [String], engine: String) -> [String: Any] {
     return args
 }
 
+// Chrome starts browserctl as the native messaging host of the BrowserHub extension, with the extension's origin.
+if NativeMessaging.isHostLaunch(CommandLine.arguments) { runNativeHost() }
 let version = "0.2.0"
 let executable = Bundle.main.executablePath ?? CommandLine.arguments[0]
 var words: [String]

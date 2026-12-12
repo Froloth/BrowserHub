@@ -6,6 +6,7 @@ BrowserKit includes no third-party libraries. Since BH-7.3 the root package buil
 
 - Source: the `mac-computer-use` package of [Froloth/mac-pilot](https://github.com/Froloth/mac-pilot): the `browser` MCP tool (`apple_events`, `extension` and `devtools` engines), the Chrome extension and its native messaging host, and the US key tables and input event posting of `Accessibility.swift` that the `apple_events` engine uses.
 - Copyright (c) 2026 oozoofrog.
+- Moved so far: `Sources/BrowserKit` (page scripts, CDP engine, devtools engine, daemon socket layout), `Sources/BrowserKit/Extension.swift` and `ExtensionHost.swift` (from `ChromeExtension`, `runNativeHost`, `validateChromeSocketPath`), `chrome-extension/background.js` and `manifest.json` (new key and name), `scripts/install-extension.sh` (from `setup.py` `install_chrome_extension`).
 - mac-pilot releases up to 2.3.0 were published under the MIT License; later mac-pilot code is licensed under the GNU General Public License v3.0. The code moved into BrowserHub is distributed under GPL-3.0.
 
 ## FrolothBrowser

@@ -24,6 +24,7 @@ public struct BrowserResult: Equatable {
 /// One owner's `browser` tool. It keeps the last page read per tab, so a repeated `page` returns only the changes.
 public final class BrowserTool {
     private let devTools: DevToolsEngines
+    private let extensions: ExtensionEngines
     private let appleEvents: AppleEventsEngines
     private let hosted: [String: HostedEngine]
     private weak var host: BrowserHost?
@@ -31,9 +32,11 @@ public final class BrowserTool {
     private var pageOrder: [String] = []
     private var lastPage: [String: String] = [:]
 
-    public init(devTools: DevToolsEngines = DevToolsEngines(), appleEvents: AppleEventsEngines = AppleEventsEngines(),
-                hosted: [String: HostedEngine] = [:], host: BrowserHost? = nil) {
+    public init(devTools: DevToolsEngines = DevToolsEngines(), extensions: ExtensionEngines = ExtensionEngines(),
+                appleEvents: AppleEventsEngines = AppleEventsEngines(), hosted: [String: HostedEngine] = [:],
+                host: BrowserHost? = nil) {
         self.devTools = devTools
+        self.extensions = extensions
         self.appleEvents = appleEvents
         self.hosted = hosted
         self.host = host
@@ -42,7 +45,8 @@ public final class BrowserTool {
     /// The engine a daemon extension added under `name`, if any.
     public func hostedEngine(_ name: String) -> HostedEngine? { hosted[name] }
 
-    func engine(_ name: String, action: String, browser: String? = nil, args: [String: Any] = [:]) throws -> BrowserEngine {
+    func engine(_ name: String, action: String, browser: String? = nil, profile: String? = nil,
+                args: [String: Any] = [:]) throws -> BrowserEngine {
         if let hostedEngine = hosted[name] {
             try host?.approve(engine: name)
             return try hostedEngine.engine(action: action, args: args)
@@ -55,7 +59,8 @@ public final class BrowserTool {
             try host?.approve(engine: name)
             return try appleEvents.engine(browser: browser)
         case "extension":
-            throw BrowserError(.unsupported, "BrowserHub does not have the \(name) engine yet. Use \"engine\": \"devtools\" (a separate Chrome that BrowserHub starts).")
+            try host?.approve(engine: name)
+            return try extensions.engine(action: action, profile: profile)
         case "automated_chrome":
             throw BrowserError(.unsupported, "The automated_chrome engine runs in the BrowserHub daemon; call it through the daemon.")
         default: throw BrowserError(.invalidRequest, "engine is \"apple_events\", \"extension\", \"devtools\" or \"automated_chrome\".")
@@ -86,7 +91,7 @@ public final class BrowserTool {
         if args["verify"] != nil {
             throw BrowserError(.unsupported, "BrowserHub has no verify: it does not send pages to a decision service. Read the page with the page action instead.")
         }
-        let engine = try self.engine(engineName, action: action, browser: args.str("browser"), args: args)
+        let engine = try self.engine(engineName, action: action, browser: args.str("browser"), profile: args.str("profile"), args: args)
         let appleEngine = engine as? AppleEventsEngine
         _ = appleEngine?.takeRetryNote()
         do { return try run(action, args, engine, engineName, appleEngine) }
