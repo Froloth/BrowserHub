@@ -85,8 +85,18 @@ def screen_windows():
     return json.loads(subprocess.run([SCREEN_WINDOWS], capture_output=True, text=True, check=True).stdout)
 
 
+def require_ascii_input():
+    """Typing needs an ASCII-capable input source (BrowserHub refuses fill otherwise, migration plan Q4). The check
+    does not change it."""
+    source = screen_windows()["input source"]
+    if not source["ascii"]:
+        raise SystemExit(f"Not started: the keyboard input source is {source['name']}. The user switches to an ASCII "
+                         "input source such as ABC first; the check does not change it.")
+
+
 def require_empty_browsers():
     windows, screen = open_windows(), screen_windows()
+    screen = {k: v for k, v in screen.items() if k != "input source"}
     if any(windows.values()) or any(screen.values()):
         raise SystemExit(f"Not started: browser windows are open (AppleScript {windows}, on screen {screen}). Close or "
                          "minimize every Chrome and Safari window first; the check then opens and closes only its own windows.")
@@ -215,18 +225,24 @@ def stall_report(where):
     report["Chrome renderers (stat %cpu), busiest first"] = sorted(
         (subprocess.run(["ps", "-o", "stat=,%cpu=", "-p", pid], capture_output=True, text=True).stdout.split() for pid in renderers),
         key=lambda r: -float(r[1]) if len(r) == 2 else 0)[:8]
-    if current and AX_DIALOG and pids:
-        x1, y1, x2, y2 = (int(v) for v in BOUNDS.strip("{}").split(","))
-        try:
-            out = subprocess.run([AX_DIALOG, pids[0] if current["bundle"] == "com.google.Chrome" else
-                                  subprocess.run(["pgrep", "-x", "Safari"], capture_output=True, text=True).stdout.split()[0],
-                                  str(x1), str(y1), str(x2 - x1), str(y2 - y1)], capture_output=True, text=True, timeout=30).stdout
-            report["dialog in the test window"] = json.loads(out)
-        except Exception as e:
-            report["dialog in the test window"] = f"not checked: {e}"
-    else:
-        report["dialog in the test window"] = "not checked"
+    report["dialog in the test window"] = test_window_dialog()
     stalls.append(report)
+
+
+def test_window_dialog():
+    """Dialogs in or over the current test window, by accessibility (roles and frames only), or why not checked."""
+    if not (current and AX_DIALOG):
+        return "not checked"
+    name = {"com.google.Chrome": "Google Chrome", "com.apple.Safari": "Safari"}[current["bundle"]]
+    pids = subprocess.run(["pgrep", "-x", name], capture_output=True, text=True).stdout.split()
+    if not pids:
+        return "not checked: not running"
+    x1, y1, x2, y2 = (int(v) for v in BOUNDS.strip("{}").split(","))
+    try:
+        return json.loads(subprocess.run([AX_DIALOG, pids[0], str(x1), str(y1), str(x2 - x1), str(y2 - y1)],
+                                         capture_output=True, text=True, timeout=30).stdout)
+    except Exception as e:
+        return f"not checked: {e}"
 
 
 class Lines:
@@ -315,6 +331,13 @@ def scenario(tool, bundle, out):
         out["click Go"] = tool.call({"action": "click", "element": go})
         out["click Covered"] = tool.call({"action": "click", "element": covered})
         time.sleep(0.6)
+        # The original's clicks can open a dialog over the test window (Safari, live-16), which blocks AppleScript for
+        # every later step. Then this scenario stops here; the dialog goes with the test window.
+        dialog = test_window_dialog()
+        if isinstance(dialog, dict) and (dialog.get("dialog windows over it") or dialog.get("dialogs inside it")):
+            out["dialog after the clicks"] = dialog
+            out["skipped"] = "the rest of this scenario: a dialog showed over the test window"
+            return out
         page = read(tool)
         out["result"] = re.search(r"^Go (.*)$", page, re.M).group(1) if re.search(r"^Go (.*)$", page, re.M) else "?"
         out["covered result"] = "covered not clicked" if "covered not clicked" in page else "covered was clicked" if "covered was clicked" in page else "?"
@@ -405,6 +428,7 @@ def main():
     ap.add_argument("--idle", type=float, default=60, help="seconds without input before starting")
     ap.add_argument("--wait", type=float, default=1800, help="longest wait for an idle desktop")
     a = ap.parse_args()
+    require_ascii_input()
     require_empty_browsers()
     waited = time.monotonic()
     while idle_seconds() < a.idle:
@@ -455,9 +479,7 @@ def main():
             base_call = base.call
             base.call = lambda args, c=base_call, b=bundle: c(dict(args, browser=b))
             r = results[key] = {}
-            scenario(bh, bundle, r.setdefault("browserhub", {}))
-            scenario(base, bundle, r.setdefault("mac-cu 6965390", {}))
-            # Timing before the Guest check: a Guest window leaves a second Chrome profile behind.
+            # Timing first: a dialog that the original's scenario may leave (Safari, live-16) cannot block it.
             wid = open_window(bundle, STATIC)
             try:
                 # The original first (live-10 saw it time out after BrowserHub's runs), with a pause between the tools.
@@ -468,6 +490,10 @@ def main():
                 r["page timing verdict"] = f"{'PASS' if ours <= theirs * 1.2 else 'FAIL'}: median {ours} ms vs {theirs} ms ({(ours / theirs - 1) * 100:+.0f}%, limit +20%)"
             finally:
                 close_window(bundle, wid)
+            scenario(bh, bundle, r.setdefault("browserhub", {}))
+            scenario(base, bundle, r.setdefault("mac-cu 6965390", {}))
+            if "dialog after the clicks" in r["mac-cu 6965390"]:
+                r["mac-cu 6965390"]["on-screen windows after closing the test window"] = screen_windows()
             r["covered by another window"] = covered_by_other(bh, bundle, other)
             if key == "chrome":
                 guest_tool = bh
@@ -499,7 +525,7 @@ def main():
             pass
         left = {"test windows": len(opened), "Chrome": count("Google Chrome"), "Safari": count("Safari")}
         try:
-            left["on-screen windows (sizes)"] = screen_windows()
+            left["on-screen windows (sizes)"] = {k: v for k, v in screen_windows().items() if k != "input source"}
         except Exception as e:
             left["on-screen windows (sizes)"] = f"not counted: {e}"
     print(json.dumps({"results": results, "after": left, "failure": failure, "error": error, "stalls": stalls, "steps": steps},
