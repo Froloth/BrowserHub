@@ -64,11 +64,16 @@ async function currentTab() {
   if (!tab) throw new Refusal('Chrome has no open tab. Use the open action.', 'missingTab');
   return (current = tab.id), tab;
 }
-async function debuggedTab() {
-  const tabId = (await currentTab()).id;
+// Every action on a tab checks this before it changes anything there: navigation, history, selecting, closing and the
+// debugger. Other tabs are not affected.
+async function refuseCanceled(tabId) {
   if ((await canceled()).has(tabId)) {
     throw new Refusal('The user stopped BrowserHub in this tab (Cancel on the debugging bar). Do not try again in this tab; tell the user.', 'refused');
   }
+  return tabId;
+}
+async function debuggedTab() {
+  const tabId = await refuseCanceled((await currentTab()).id);
   if (!attached.has(tabId)) {
     try { await chrome.debugger.attach({tabId}, '1.3'); }
     catch (e) {
@@ -112,7 +117,7 @@ function checkCommand(method, params) {
 }
 
 async function run(method, p) {
-  if (NAV[method]) return void await chrome.tabs[NAV[method]]((await currentTab()).id);
+  if (NAV[method]) return void await chrome.tabs[NAV[method]](await refuseCanceled((await currentTab()).id));
   switch (method) {
     case 'tabs': {
       const shown = (await currentTab().catch(() => null))?.id;
@@ -122,9 +127,9 @@ async function run(method, p) {
       const tab = await chrome.tabs.create({url: p.url}).catch(async () => (await chrome.windows.create({url: p.url, focused: false})).tabs[0]);
       return (current = tab.id);
     }
-    case 'navigate': return void await chrome.tabs.update((await currentTab()).id, {url: p.url});
-    case 'select': current = (await chrome.tabs.update(Number(p.tab), {active: true})).id; return null;
-    case 'close': return void await chrome.tabs.remove(Number(p.tab));
+    case 'navigate': return void await chrome.tabs.update(await refuseCanceled((await currentTab()).id), {url: p.url});
+    case 'select': current = (await chrome.tabs.update(await refuseCanceled(Number(p.tab)), {active: true})).id; return null;
+    case 'close': return void await chrome.tabs.remove(await refuseCanceled(Number(p.tab)));
     case 'cdp': {
       const params = p.params || {};
       checkCommand(p.method, params);

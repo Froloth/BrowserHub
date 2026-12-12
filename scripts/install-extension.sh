@@ -59,8 +59,8 @@ if (( uninstall )); then
 fi
 
 [[ -d $chrome_dir ]] || { print -u2 "No Chrome data folder at $chrome_dir. Open Chrome once, or pass --chrome-dir."; exit 1; }
-# The manifest is JSON written by hand: refuse paths that would need escaping.
-[[ $installed != *[\"\\]* ]] || { print -u2 "The install path must not contain quotes or backslashes."; exit 1; }
+# The manifest is JSON written by hand: refuse paths that would need escaping (quotes, backslashes, control characters).
+[[ $installed != *[[:cntrl:]\"\\]* ]] || { print -u2 "The install path must not contain quotes, backslashes or control characters."; exit 1; }
 if (( dry )); then
   print "Would install ${browserctl:-a release build of $root} as $installed"
   print "Would copy $root/chrome-extension to $extension_dir"
