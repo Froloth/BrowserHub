@@ -148,10 +148,11 @@ let appleFieldKindBody = """
     return el.tagName === 'INPUT' && !/^(submit|button|reset|image|checkbox|radio|file|range|color|hidden)$/.test(el.type) ? 'field' : 'other';
     """
 
-/// Whether the whole text of element `el` is selected (read in Chrome's isolated world only).
-let appleSelectedAllBody = """
-    if (el.isContentEditable) { const s = getSelection(); return s.toString() === el.innerText || (el.innerText === '' && s.isCollapsed); }
-    return el.selectionStart === 0 && el.selectionEnd === el.value.length;
+/// The selection of element `el` as [start, length, characters], read in Chrome's isolated world only. In editable
+/// content a selection that covers the whole text reads as [0, n, n], any other as [-1, its length, n].
+let appleSelectionBody = """
+    if (el.isContentEditable) { const s = getSelection().toString(), t = el.innerText; return s === t ? [0, t.length, t.length] : [-1, s.length, t.length]; }
+    return [el.selectionStart, el.selectionEnd - el.selectionStart, el.value.length];
     """
 
 /// Whether element `el` has the keyboard focus in a focused document.

@@ -68,6 +68,10 @@ private final class FakeDesktop: AppleDesktop {
     var inputSourceIsASCII = true
     /// Whether cmd+a selects the field's text, and whether accessibility reports the selection (else nil).
     var selectAllWorks = true, accessibilityAnswers = true
+    /// Accessibility reports a caret after the text whatever the page selected (an accessibility that lags behind).
+    var accessibilityShowsCaret = false
+    /// cmd+a takes effect only after this many selection reads (a browser that handles the key late).
+    var selectAllAfterReads = 0
     /// Runs in the page when the pointer arrives (a page that reacts to hover).
     var hover = ""
     let target = ScreenTarget(pid: 42, window: CGRect(x: 0, y: 0, width: 1000, height: 800), windowNumber: 7,
@@ -92,7 +96,7 @@ private final class FakeDesktop: AppleDesktop {
     func key(_ combination: String, pid: pid_t) throws {
         events.append("key \(combination)")
         if combination == "cmd+a" && selectAllWorks {
-            tab.page("if (focused) { focused.selected = true; focused.selectionStart = 0; focused.selectionEnd = focused.value.length; } void 0")
+            if selectAllAfterReads > 0 { pendingSelectAll = selectAllAfterReads } else { selectAll() }
         }
         if combination == "Backspace" { tab.page("if (focused) focused.value = ''; void 0") }
     }
@@ -101,8 +105,16 @@ private final class FakeDesktop: AppleDesktop {
         tab.page("focused.value = (focused.selected ? '' : focused.value) + \(jsString(text)); void 0")
     }
     func capture(_ target: ScreenTarget) throws -> String? { "jpeg" }
-    func focusedTextSelected(pid: pid_t) -> Bool? {
-        accessibilityAnswers ? tab.page("!!(focused && (focused.selected || focused.value === ''))") as? Bool : nil
+    private var pendingSelectAll = 0
+    private func selectAll() {
+        tab.page("if (focused) { focused.selected = true; focused.selectionStart = 0; focused.selectionEnd = focused.value.length; } void 0")
+    }
+    func focusedTextSelection(pid: pid_t) -> TextSelection? {
+        if pendingSelectAll > 0 { pendingSelectAll -= 1; if pendingSelectAll == 0 { selectAll() } }
+        let script = "focused ? [focused.selected ? 0 : focused.value.length, focused.selected ? focused.value.length : 0, focused.value.length].join() : ''"
+        guard accessibilityAnswers, let text = tab.page(script) as? String, !text.isEmpty else { return nil }
+        let n = text.split(separator: ",").compactMap { Int($0) }
+        return accessibilityShowsCaret ? TextSelection(location: n[2], length: 0, characters: n[2]) : TextSelection(location: n[0], length: n[1], characters: n[2])
     }
 }
 
@@ -349,6 +361,26 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         safariDesktop.accessibilityAnswers = false
         expectError(.refused, containing: "could not confirm") { _ = try safari.fill(0, "new") }
         #expect(!safariDesktop.events.contains { $0.hasPrefix("type") })
+    }
+    @Test func aSelectionThatArrivesLateIsReadAgain() throws {
+        let (e, tab, desktop) = engine(safari: true)
+        tab.page("nodes[0].value = 'old'; void 0")
+        _ = try e.pageData(textLimit: 100)
+        desktop.selectAllAfterReads = 3
+        #expect(try e.fill(0, "new") == "filled")
+        #expect(tab.page("nodes[0].value") as? String == "new")
+    }
+    @Test func chromeNamesBothSelectionAnswersWhenTheyDisagreeOrRefuses() throws {
+        let (e, tab, desktop) = engine()
+        tab.page("nodes[0].value = 'old'; void 0")
+        _ = try e.pageData(textLimit: 100)
+        desktop.accessibilityShowsCaret = true
+        #expect(try e.fill(0, "new") == "filled (cmd+a selection: accessibility 3+0/3, page 0+3/3)")
+        let (refusing, refusingTab, refusingDesktop) = engine()
+        refusingTab.page("nodes[0].value = 'old'; void 0")
+        _ = try refusing.pageData(textLimit: 100)
+        refusingDesktop.selectAllWorks = false
+        expectError(.refused, containing: "selection as start+length/characters: accessibility 3+0/3, page ") { _ = try refusing.fill(0, "new") }
     }
 
     @Test func fillRefusalsComeBeforeAnyInput() throws {

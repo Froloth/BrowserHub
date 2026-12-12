@@ -149,6 +149,8 @@ public final class AppleEventsEngine: BrowserEngine {
     public let browser: AppleBrowser
     let channel: AppleEventsChannel
     let desktop: AppleDesktop
+    /// How long fill reads the selection again after cmd+a before it refuses.
+    var selectionWait: TimeInterval = 0.5
     private var numbers = PageNumbers()
 
     init(browser: AppleBrowser, channel: AppleEventsChannel, desktop: AppleDesktop) {
@@ -355,21 +357,42 @@ public final class AppleEventsEngine: BrowserEngine {
         }
         let pid = try running()
         try desktop.key("cmd+a", pid: pid)
-        try checkSelectedAll(number, pid: pid)
+        let disagreement = try checkSelectedAll(number, pid: pid).map { " (cmd+a selection: \($0))" } ?? ""
         if text.isEmpty { try desktop.key("Backspace", pid: pid) } else { try desktop.type(text, pid: pid) }
-        guard let value = try onElement(number, appleValueBody) as? String else { return "filled" }
-        return value == text ? "filled" : "typed; the field now shows \"\(value.prefix(80))\""
+        guard let value = try onElement(number, appleValueBody) as? String else { return "filled" + disagreement }
+        return (value == text ? "filled" : "typed; the field now shows \"\(value.prefix(80))\"") + disagreement
     }
 
-    /// Refuses, before typing, a field whose text cmd+a did not select: typing would add to the old text. Accessibility
-    /// answers first, in every browser. When it cannot tell, Chrome reads the selection in its isolated world; Safari
-    /// would read it in the page's main world, so there it is refused.
-    private func checkSelectedAll(_ number: Int, pid: pid_t) throws {
-        let selected: Bool
-        if let answer = desktop.focusedTextSelected(pid: pid) { selected = answer }
-        else if !browser.safari, let answer = try onElement(number, appleSelectedAllBody) as? Bool { selected = answer }
-        else { throw BrowserError(.refused, "BrowserHub could not confirm that cmd+a selected the text of element \(number), so it typed nothing.") }
-        guard selected else { throw BrowserError(.refused, "cmd+a did not select the whole text of element \(number), so BrowserHub typed nothing (typing would add to the old text).") }
+    /// Refuses, before typing, a field whose text cmd+a did not select: typing would add to the old text. The browser
+    /// may handle cmd+a after it was posted, so the selection is read again for up to `selectionWait` seconds. Chrome
+    /// reads it both by accessibility and in its isolated world, and the isolated world decides when it answers; Safari
+    /// reads it by accessibility only (its scripts run in the page's main world). Returns both answers, for diagnosis,
+    /// when they disagree; a refusal always names them.
+    private func checkSelectedAll(_ number: Int, pid: pid_t) throws -> String? {
+        let deadline = Date().addingTimeInterval(selectionWait)
+        var ax: TextSelection?, page: TextSelection?
+        func answers() -> String {
+            "accessibility " + (ax.map(String.init(describing:)) ?? "no answer")
+                + (browser.safari ? "" : ", page " + (page.map(String.init(describing:)) ?? "no answer"))
+        }
+        while true {
+            ax = desktop.focusedTextSelection(pid: pid)
+            page = browser.safari ? nil : (try onElement(number, appleSelectionBody) as? [Any]).flatMap(pageSelection)
+            if (page ?? ax)?.whole == true {
+                return ax != nil && page != nil && ax?.whole != page?.whole ? answers() : nil
+            }
+            if Date() >= deadline { break }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        if ax == nil && page == nil {
+            throw BrowserError(.refused, "BrowserHub could not confirm that cmd+a selected the text of element \(number), so it typed nothing (\(answers())).")
+        }
+        throw BrowserError(.refused, "cmd+a did not select the whole text of element \(number), so BrowserHub typed nothing (typing would add to the old text; selection as start+length/characters: \(answers())).")
+    }
+
+    private func pageSelection(_ value: [Any]) -> TextSelection? {
+        let n = value.compactMap { ($0 as? NSNumber)?.intValue }
+        return n.count == 3 ? TextSelection(location: n[0], length: n[1], characters: n[2]) : nil
     }
 
     /// Presses a key combination in the front tab with macOS key events. The browser comes forward first when its window

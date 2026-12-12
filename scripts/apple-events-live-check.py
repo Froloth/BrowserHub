@@ -315,6 +315,7 @@ def timing(tool, runs):
         t = time.perf_counter(); text, err = tool.call({"action": "page", "tree": "full"}); times.append((time.perf_counter() - t) * 1000)
         assert text, err
         sizes.add(len(text))
+        time.sleep(0.1)  # a short pause between runs, outside the timed call
     return {"median ms": round(statistics.median(times), 2), "min": round(min(times), 2), "max": round(max(times), 2), "chars": sorted(sizes)}
 
 
@@ -378,8 +379,10 @@ def main():
             # Timing before the Guest check: a Guest window leaves a second Chrome profile behind.
             wid = open_window(bundle, STATIC)
             try:
-                r["page timing browserhub"] = timing(bh, a.runs)
+                # The original first (live-10 saw it time out after BrowserHub's runs), with a pause between the tools.
                 r["page timing mac-cu 6965390"] = timing(base, a.runs)
+                time.sleep(3)
+                r["page timing browserhub"] = timing(bh, a.runs)
             finally:
                 close_window(bundle, wid)
             r["covered by another window"] = covered_by_other(bh, bundle, other)

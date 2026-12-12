@@ -154,6 +154,13 @@ func keyEvents(_ stroke: KeyStroke) -> [KeyEvent] {
 /// cover every character. An empty field counts as selected.
 func wholeTextSelected(location: Int, length: Int, characters: Int) -> Bool { location == 0 && length == characters }
 
+/// A text field's selection as accessibility or the page reports it: `location` and `length` in `characters`.
+struct TextSelection: Equatable, CustomStringConvertible {
+    let location: Int, length: Int, characters: Int
+    var whole: Bool { wholeTextSelected(location: location, length: length, characters: characters) }
+    var description: String { "\(location)+\(length)/\(characters)" }
+}
+
 /// The desktop that the apple_events engine sends input to. Every method refuses before posting when it cannot confirm
 /// where the input goes.
 protocol AppleDesktop: AnyObject {
@@ -167,8 +174,8 @@ protocol AppleDesktop: AnyObject {
     func click(at point: CGPoint, in target: ScreenTarget) throws
     /// Refuses typing that the input source would turn into other characters.
     func checkTyping(_ text: String) throws
-    /// Whether the focused text field of `pid` has its whole text selected, by accessibility; nil when it cannot tell.
-    func focusedTextSelected(pid: pid_t) -> Bool?
+    /// The selection of the focused text field of `pid`, by accessibility; nil when it cannot tell.
+    func focusedTextSelection(pid: pid_t) -> TextSelection?
     /// Posts `combination` to the front app, which must be `pid`.
     func key(_ combination: String, pid: pid_t) throws
     func type(_ text: String, pid: pid_t) throws
@@ -349,7 +356,7 @@ final class MacDesktop: AppleDesktop {
         }
     }
 
-    func focusedTextSelected(pid: pid_t) -> Bool? {
+    func focusedTextSelection(pid: pid_t) -> TextSelection? {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 2)
         guard let field = axElement(axAttribute(app, kAXFocusedUIElementAttribute)),
@@ -357,7 +364,7 @@ final class MacDesktop: AppleDesktop {
               let characters = axAttribute(field, kAXNumberOfCharactersAttribute) as? Int else { return nil }
         var range = CFRange()
         guard AXValueGetValue(rangeValue as! AXValue, .cfRange, &range) else { return nil }
-        return wholeTextSelected(location: range.location, length: range.length, characters: characters)
+        return TextSelection(location: range.location, length: range.length, characters: characters)
     }
 
     func key(_ combination: String, pid: pid_t) throws { try send(try KeyStroke(combination), pid: pid) }
