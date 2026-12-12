@@ -32,10 +32,19 @@ claude mcp add browserhub -- "$PWD/.build/debug/browserctl" mcp
 
 All sessions and `browserctl` runs go through one BrowserHub daemon, started on demand. It owns the Chrome and lets one session at a time run a write action on an engine; the others wait (`wait`, default 15 s), and the holder's result names who waits (`coordination.waiting`). `browserctl status` shows holders and queues.
 
+## FrolothBrowser (being merged)
+
+`froloth-browser/` holds [FrolothBrowser](https://github.com/Froloth/FrolothBrowser), imported with its Git history: a CLI, MCP server and terminal browser that drives its own headless Chrome. It is still a separate SwiftPM package with its own `froloth-browser` and `froloth-browserd` executables. BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) dissolves it into BrowserKit and `browserctl` step by step. Until then, `browserctl` does not call it, and it keeps temporary exceptions to the rules above: it uses `Runtime.enable` and main-world scripts, and it depends on SwiftNIO and Swift Argument Parser (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+
+```sh
+cd froloth-browser
+swift build
+```
+
 ## Requirements
 
 - macOS 26 or later, Xcode for building
-- No third-party libraries: Swift, the standard library and Apple frameworks only
+- No third-party libraries in BrowserKit and `browserctl`: Swift, the standard library and Apple frameworks only. The `froloth-browser/` package is a temporary exception until BH-7 removes its dependencies.
 
 ## License
 

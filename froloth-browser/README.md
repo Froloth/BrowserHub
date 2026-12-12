@@ -223,3 +223,9 @@ Tests that need Chrome are skipped when no Chromium-family browser is installed.
 - [docs/adr/](docs/adr/): decision records, including [0007](docs/adr/0007-second-engine-evaluation.md)
   (second engine) and [0008](docs/adr/0008-distribution-and-binary-name.md) (distribution and binary name)
 - [AGENTS.md](AGENTS.md): engineering and build/test rules
+
+## License
+
+This package is part of [BrowserHub](../README.md) and is distributed under the GNU General Public
+License v3.0; see [LICENSE](LICENSE). Its temporary third-party dependencies (SwiftNIO and Swift Argument
+Parser, Apache-2.0) are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

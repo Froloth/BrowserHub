@@ -1,5 +1,5 @@
 {
-  "originHash" : "6a191c7b704e30f701ab50d9f2b608aa57ca3e6aed5e7ddef41b50be90259b20",
+  "originHash" : "938e5c1fbbc97ada629d36a2c4c4f6bafdac82cd532a5f29007216c0e1ce845b",
   "pins" : [
     {
       "identity" : "swift-argument-parser",
@@ -44,6 +44,15 @@
       "state" : {
         "revision" : "640e5755b5826f4437eaeedd366fd776737db62c",
         "version" : "1.9.0"
+      }
+    },
+    {
+      "identity" : "terminalui",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Froloth/TerminalUI.git",
+      "state" : {
+        "revision" : "a9a501c39f23f8759089146da2b518b4019363d6",
+        "version" : "0.2.2"
       }
     }
   ],
