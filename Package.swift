@@ -50,7 +50,13 @@ let package = Package(
             path: "Sources/BrowserKit",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-        engineTarget("BrowserHub", ["BrowserKit"]),
+        .target(
+            name: "MenuDesign",
+            path: "docs/menu-design/.design-env/generated/apple",
+            exclude: ["Assets.xcassets"],
+            swiftSettings: [.treatAllWarnings(as: .error)]
+        ),
+        engineTarget("BrowserHub", ["BrowserKit", "MenuDesign"]),
         engineTests("BrowserHubTests", ["BrowserHub", "BrowserKit"]),
         .executableTarget(
             name: "browserctl",

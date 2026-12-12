@@ -16,6 +16,9 @@ version=$(awk -F'"' '/public static let version =/ { print $2 }' "$root/Sources/
 [[ -n $version ]] || exit 1
 resources=$app/Contents/Resources
 mkdir -p "$app/Contents/MacOS" "$resources/chrome-extension"
+xcrun actool --compile "$resources" --platform macosx --target-device mac --minimum-deployment-target 26.0 \
+  "$root/docs/menu-design/.design-env/generated/apple/Assets.xcassets"
+[[ -s "$resources/Assets.car" ]] || exit 1
 install -m 755 "$1" "$app/Contents/MacOS/browserctl"
 install -m 755 "$root/scripts/install-extension.sh" "$resources/install-extension.command"
 cp "$root"/chrome-extension/{manifest.json,background.js} "$resources/chrome-extension/"

@@ -1,0 +1,148 @@
+{
+  "version": 1,
+  "lockedAt": "2026-12-12T14:37:04.950Z",
+  "project": {
+    "name": "BrowserHub 메뉴 막대",
+    "slug": "browserhub-menu",
+    "oneLiner": "메뉴 막대에서 세션 수와 대기 건수를 보고 Chrome 연결 문제를 해결한다.",
+    "audience": "macOS에서 BrowserHub를 사용하는 사람",
+    "platforms": [
+      "apple",
+      "web"
+    ],
+    "references": [
+      "macOS 제어 센터",
+      "BrowserHub 0.2.1"
+    ],
+    "constraints": [
+      "한 화면에서 요약하고 필요할 때 펼치기",
+      "실행 중인 작업은 대기 건수에서 제외",
+      "연결 문제 옆에 해결 동작 표시"
+    ]
+  },
+  "realContent": {
+    "appTitle": "BrowserHub",
+    "primaryAction": "설치 파일 보기",
+    "secondaryAction": "확장 프로그램 설정…",
+    "navItems": [
+      "Chrome 확장 프로그램",
+      "연결된 세션",
+      "쓰기 대기열",
+      "Apple 이벤트 권한"
+    ],
+    "metrics": [
+      {
+        "label": "연결된 세션",
+        "value": "1",
+        "delta": "terminal"
+      },
+      {
+        "label": "쓰기 대기열",
+        "value": "0",
+        "delta": "대기 중인 작업 없음"
+      }
+    ],
+    "workspaceTitle": "연결된 세션",
+    "workspaceItems": [
+      {
+        "title": "terminal · demo",
+        "subtitle": "BrowserHub 0.2.1",
+        "status": "연결됨",
+        "meta": "1"
+      },
+      {
+        "title": "손쉬운 사용",
+        "subtitle": "Apple 이벤트 권한",
+        "status": "허용됨",
+        "meta": "시스템 설정"
+      },
+      {
+        "title": "화면 기록",
+        "subtitle": "Apple 이벤트 권한",
+        "status": "허용됨",
+        "meta": "시스템 설정"
+      }
+    ],
+    "longStringSample": "압축해제된 확장 프로그램 로드를 누르고 터미널에 표시된 폴더를 선택하세요. 이미 설치했다면 확장 프로그램을 새로고침하세요.",
+    "emptyState": {
+      "title": "연결된 세션 · 0",
+      "body": "대기 중인 작업 없음",
+      "action": "확장 프로그램 설정…"
+    },
+    "errorState": {
+      "title": "다른 설치본에 연결됨",
+      "body": "아래 폴더에서 install-extension.command를 실행해 이 앱을 Chrome 호스트로 등록하세요.",
+      "retryLabel": "설치 파일 보기"
+    }
+  },
+  "selectedCandidate": {
+    "id": "summary",
+    "name": "A · 한눈에 보기",
+    "tagline": "세션과 대기 건수를 나란히 보고, 연결 문제 바로 아래에서 해결합니다.",
+    "rationale": "평소에는 짧고, 연결 문제가 생기면 같은 자리에서 필요한 안내만 펼칩니다.",
+    "referenceMetaphor": "macOS 제어 센터",
+    "palette": {
+      "light": {
+        "canvas": "#E9EDF2",
+        "surface": "#F5F7F9",
+        "surfaceElevated": "#FFFFFF",
+        "textPrimary": "#17191A",
+        "textSecondary": "#545B61",
+        "border": "#CFD4CE",
+        "borderStrong": "#8E968F",
+        "accent": "#0062C8",
+        "accentForeground": "#FFFFFF",
+        "danger": "#B91C1C",
+        "success": "#1F7A4C",
+        "warning": "#A16207"
+      },
+      "dark": {
+        "canvas": "#151718",
+        "surface": "#1D2022",
+        "surfaceElevated": "#262A2D",
+        "textPrimary": "#F1F3F2",
+        "textSecondary": "#9BA3A9",
+        "border": "#31363A",
+        "borderStrong": "#5A6269",
+        "accent": "#70BCFF",
+        "accentForeground": "#111213",
+        "danger": "#F87171",
+        "success": "#4ADE80",
+        "warning": "#FBBF24"
+      }
+    },
+    "typography": {
+      "displayFont": "-apple-system",
+      "bodyFont": "-apple-system",
+      "monoFont": "SF Mono",
+      "appleFontDesign": "rounded",
+      "baseSizePx": 14,
+      "scaleRatio": 1.2
+    },
+    "defaultDials": {
+      "density": 40,
+      "borderClarity": 30,
+      "roundness": 66,
+      "warmth": 43,
+      "motion": 22
+    },
+    "appleNotes": "작은 팝오버에서 제자리 펼치기",
+    "layoutProfile": {
+      "navigation": "inline-switcher",
+      "contentLayout": "bento-metrics",
+      "viewportFocus": "metrics-dashboard",
+      "surfaceTreatment": "inset-grouped"
+    }
+  },
+  "dials": {
+    "density": 40,
+    "borderClarity": 30,
+    "roundness": 66,
+    "warmth": 43,
+    "motion": 22
+  },
+  "rejectedPatterns": [
+    "불필요한 클릭"
+  ],
+  "notes": "A · 한눈에 보기. 세션 수와 대기 건수를 첫 줄에 배치하고 연결 문제의 해결 방법을 바로 표시합니다."
+}

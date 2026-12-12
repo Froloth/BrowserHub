@@ -8,29 +8,28 @@ struct MenuContent {
         korean ? translation : english
     }
 
-    func label(_ identity: SessionIdentity) -> String {
+    private func label(_ identity: SessionIdentity) -> String {
         let name = identity.label.components(separatedBy: .controlCharacters).joined(separator: " ")
-        return "\(name.prefix(48))\(name.count > 48 ? "…" : "") (\(identity.pid))"
+        return "\(name) (\(identity.pid))"
     }
 
-    func rows(sessions: [SessionIdentity], holders: [String: SessionIdentity], queues: [String: [SessionIdentity]])
-        -> [String] {
-        var result = [text("Connected Sessions", "연결된 세션") + " · \(sessions.count)"]
-        result += sessions.sorted { $0.pid < $1.pid }.map(label)
-        result.append(text("Write Queue", "쓰기 대기열"))
-        if holders.isEmpty && queues.isEmpty {
-            result.append(text("No pending actions", "대기 중인 작업 없음"))
-        }
+    func snapshot(sessions: [SessionIdentity], holders: [String: SessionIdentity], queues: [String: [SessionIdentity]])
+        -> ActivitySummary {
+        var writes: [String] = []
         for engine in Set(holders.keys).union(queues.keys).sorted() {
             let name = engine.hasPrefix("browser:") ? String(engine.dropFirst(8)) : engine
             if let holder = holders[engine] {
-                result.append("\(name) · \(text("Active", "실행 중")) · \(label(holder))")
+                writes.append("\(name) · \(text("Active", "실행 중")) · \(label(holder))")
             }
             for (index, waiter) in (queues[engine] ?? []).enumerated() {
-                result.append("\(name) · #\(index + 1) · \(label(waiter))")
+                writes.append("\(name) · #\(index + 1) · \(label(waiter))")
             }
         }
-        return result
+        return ActivitySummary(
+            sessions: sessions.sorted { $0.pid < $1.pid }.map(label),
+            waiting: queues.values.reduce(0) { $0 + $1.count },
+            writes: writes
+        )
     }
 
     func profiles(_ flags: [Bool]) -> String {
@@ -42,4 +41,10 @@ struct MenuContent {
         }
         return count == 0 ? text("Disconnected", "연결 안 됨") : linked
     }
+}
+
+struct ActivitySummary: Equatable {
+    let sessions: [String]
+    let waiting: Int
+    let writes: [String]
 }
