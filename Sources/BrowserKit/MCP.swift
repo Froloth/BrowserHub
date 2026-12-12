@@ -63,8 +63,7 @@ public final class BrowserSession {
             if let jpeg = r.jpeg { content.append(["type": "image", "data": jpeg, "mimeType": "image/jpeg"]) }
             result = ["content": content]
         } catch let error as BrowserError {
-            result = ["content": [["type": "text", "text": error.message]], "isError": true,
-                      "structuredContent": ["effect": "refused", "kind": error.kind.rawValue]]
+            result = ["content": [["type": "text", "text": error.message]], "isError": true, "structuredContent": errorInfo(error)]
         } catch {
             result = ["content": [["type": "text", "text": "\(error)"]], "isError": true, "structuredContent": ["effect": "refused"]]
         }
@@ -119,4 +118,12 @@ public func runMCPServer(version: String, call: @escaping ([String: Any]) -> [St
         guard let reply, let data = try? JSONSerialization.data(withJSONObject: reply, options: [.withoutEscapingSlashes]) else { continue }
         FileHandle.standardOutput.write(data + Data([0x0a]))
     }
+}
+
+/// The structured part of an error answer: refused, or partial (mac-cu's effect values) when the action stopped after
+/// some of its input went out, with that input.
+func errorInfo(_ error: BrowserError) -> [String: Any] {
+    var info: [String: Any] = ["effect": error.sent.isEmpty ? "refused" : "partial", "kind": error.kind.rawValue]
+    if !error.sent.isEmpty { info["sent"] = error.sent }
+    return info
 }

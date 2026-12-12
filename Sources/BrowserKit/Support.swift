@@ -23,7 +23,9 @@ public struct BrowserError: Error, Equatable, CustomStringConvertible {
     }
     public let kind: Kind
     public let message: String
-    public init(_ kind: Kind, _ message: String) { (self.kind, self.message) = (kind, message) }
+    /// Input that the action had already sent when it stopped (for example "clicked element 1"); empty when it sent none.
+    public var sent: [String] = []
+    public init(_ kind: Kind, _ message: String, sent: [String] = []) { (self.kind, self.message, self.sent) = (kind, message, sent) }
     public var description: String { message }
 }
 

@@ -21,8 +21,11 @@ private final class FakeBrowser: AppleEventsChannel {
 
     /// The front window's ID as AppleScript answers it; nil makes the read fail.
     var frontWindow: String? = "711"
-    func script(_ body: String) throws -> String {
-        scripts.append(body)
+    /// The next this many AppleScript calls get no answer (a timeout), and the seconds each one was given.
+    var silentScripts = 0, scriptSeconds: [Int] = []
+    func script(_ body: String, seconds wait: Int) throws -> String {
+        scripts.append(body); scriptSeconds.append(wait)
+        if silentScripts > 0 { silentScripts -= 1; throw BrowserError(.timeout, "Browser did not answer in \(wait) seconds.") }
         if body == "id of front window" {
             guard let frontWindow else { throw BrowserError(.browser, "Browser: can't get window 1. (-1719)") }
             return frontWindow
@@ -101,9 +104,15 @@ private final class FakeDesktop: AppleDesktop {
         events.append("locate \(page.url)")
         return target
     }
-    func bringForward(_ target: ScreenTarget, at point: CGPoint) throws {
+    /// Whether the browser was behind another app, so bringing it forward changes the front app.
+    var browserBehind = false
+    /// Runs after each click (a browser that changes when the field is clicked).
+    var afterClick: () -> Void = {}
+    func bringForward(_ target: ScreenTarget, at point: CGPoint) throws -> Bool {
         try checkUncovered(coveredBy.map { ScreenHit(pid: 9, owner: $0, webArea: nil) } ?? ScreenHit(pid: 42, owner: "Browser", webArea: target.webArea), target: target)
         events.append("forward")
+        defer { browserBehind = false }
+        return browserBehind
     }
     /// The browser leaves the next script after the pointer moves unanswered once.
     weak var silenceAfterMove: FakeBrowser?
@@ -115,9 +124,11 @@ private final class FakeDesktop: AppleDesktop {
         events.append("click \(Int(point.x)),\(Int(point.y))")
         // A click puts the caret after the text, as in a browser.
         tab.page("focused = at(\(point.x), \(point.y - 100)); if (focused && focused.value !== undefined) focused.selectionStart = focused.selectionEnd = focused.value.length; void 0")
+        afterClick()
     }
     func checkTyping(_ text: String) throws { try checkInputSource(asciiCapable: inputSourceIsASCII, name: "2-Set Korean") }
     func key(_ combination: String, pid: pid_t) throws {
+        if combination == "Nope" { throw BrowserError(.invalidRequest, "Unknown key Nope.") }
         events.append("key \(combination)")
         if combination == "cmd+a" && selectAllWorks {
             if selectAllAfterReads > 0 { pendingSelectAll = selectAllAfterReads } else { selectAll() }
@@ -227,7 +238,7 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
     }
     @Test func tabsStillWorkAndThePageIsRefusedWithTheGuidance() throws {
         final class Off: AppleEventsChannel {
-            func script(_ body: String) throws -> String { "1.1\ttrue\tGuest\tfile:///x\n" }
+            func script(_ body: String, seconds: Int) throws -> String { "1.1\ttrue\tGuest\tfile:///x\n" }
             func javascript(_ source: String, seconds: Int) throws -> String {
                 throw appleEventsError(number: 12, message: "자바스크립트 실행 기능이 꺼져 있습니다", browser: AppleBrowser(bundleID: "com.google.Chrome", name: "Google Chrome"), javascript: true)
             }
@@ -554,6 +565,75 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         #expect(try e.click(2).hasPrefix("clicked at"))
         #expect(desktop.events.filter { $0.hasPrefix("click") }.count == 1)
         #expect(e.takeRetryNote()?.contains("the hit test of element 2") == true)
+    }
+
+    @Test func theFrontWindowsIDIsReadOnceMoreAndStillRefusedWhenItStaysSilent() throws {
+        let (e, tab, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        _ = e.takeRetryNote()
+        tab.silentScripts = 1; tab.scriptSeconds = []
+        #expect(try e.click(2).hasPrefix("clicked at"))
+        #expect(tab.scriptSeconds.prefix(2) == [5, 5], "5 seconds, asked once more")
+        #expect(e.takeRetryNote()?.contains("did not answer the front window's ID in 5 seconds; BrowserHub asked once more") == true)
+        desktop.events = []; tab.silentScripts = 2
+        expectError(.refused, containing: "could not read which Google Chrome window is in front, so it sent no input") { _ = try e.click(2) }
+        #expect(desktop.events.isEmpty, "not let through")
+    }
+    @Test func theTabListIsReadOnceMore() throws {
+        let (e, tab, _) = engine()
+        tab.silentScripts = 1
+        _ = try e.tabs()
+        #expect(tab.scripts.count == 2 && tab.scripts[0] == tab.scripts[1] && tab.scriptSeconds == [5, 5])
+        #expect(e.takeRetryNote()?.contains("the tab list") == true)
+        // Opening, navigating and selecting change the browser: never sent again.
+        tab.scripts = []; tab.silentScripts = 1
+        expectError(.timeout, containing: "did not answer") { try e.nav("select_tab", "1.1") }
+        #expect(tab.scripts.count == 1)
+    }
+
+    @Test func fillThatStopsAfterTheClickSaysTheClickWentOut() throws {
+        let (e, tab, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        desktop.afterClick = { tab.frontWindow = nil }  // live-24: the window ID read before cmd+a got no answer
+        do { _ = try e.fill(0, "Ada"); Issue.record("expected a refusal") }
+        catch let error as BrowserError {
+            #expect(error.message.hasPrefix("BrowserHub could not read which Google Chrome window is in front, so it sent no more input."))
+            #expect(error.message.hasSuffix("Already sent in this fill: moved the pointer to element 0, clicked element 0; it typed nothing."))
+            #expect(error.sent == ["moved the pointer to element 0", "clicked element 0"])
+            #expect(errorInfo(error)["effect"] as? String == "partial" && errorInfo(error)["sent"] as? [String] == error.sent)
+        }
+        #expect(!desktop.events.contains { $0.hasPrefix("key") || $0.hasPrefix("type") })
+    }
+    @Test func clickThatStopsAfterThePointerMovedSaysSo() throws {
+        let (e, tab, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        desktop.browserBehind = true
+        desktop.hover = "nodes[1].top = 400; void 0"  // the element moves when the pointer arrives
+        do { _ = try e.click(1); Issue.record("expected a refusal") }
+        catch let error as BrowserError {
+            #expect(error.message.hasSuffix("Already sent in this click: brought the Google Chrome window forward, moved the pointer to element 1; it did not click."))
+            #expect(error.sent == ["brought the Google Chrome window forward", "moved the pointer to element 1"])
+        }
+        #expect(!desktop.events.contains { $0.hasPrefix("click") })
+        _ = tab
+    }
+    @Test func keyThatStopsAfterTheBrowserCameForwardSaysSo() throws {
+        let (e, _, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        desktop.browserBehind = true
+        do { _ = try e.press("Nope"); Issue.record("expected an error") }
+        catch let error as BrowserError {
+            #expect(error.message == "Unknown key Nope. Already sent in this key: brought the Google Chrome window forward; it pressed no key.")
+            #expect(errorInfo(error)["effect"] as? String == "partial")
+        }
+    }
+    @Test func aRefusalBeforeAnyInputStaysRefused() throws {
+        let (e, _, _) = engine()
+        do { _ = try e.press("Enter"); Issue.record("expected a refusal") }
+        catch let error as BrowserError {
+            #expect(error.sent.isEmpty && error.message.contains("sent no input") && !error.message.contains("Already sent"))
+            #expect(errorInfo(error)["effect"] as? String == "refused" && errorInfo(error)["sent"] == nil)
+        }
     }
 
     @Test func elementActionsGoOnlyToTheWindowWhosePageWasRead() throws {

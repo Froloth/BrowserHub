@@ -334,6 +334,14 @@ def stall_report(where, tool=None):
     stalls.append(report)
 
 
+def is_two(answer):
+    """Whether osascript's answer to 1+1 is 2 as a number: Chrome answers "2", Safari "2.0" (live-24)."""
+    try:
+        return float(answer) == 2
+    except (TypeError, ValueError):
+        return False
+
+
 def js_answers_in_test_tab():
     """Whether the test tab still runs JavaScript: 1+1 by the test window's ID, at most 5 s, asked once more when it
     does not answer (as the engine does with its reads). Safari runs it in the check's own page's main world, where 1+1
@@ -352,11 +360,11 @@ def js_answers_in_test_tab():
         except (RuntimeError, subprocess.TimeoutExpired) as e:
             answer = f"no answer: {str(e)[:120]}"
         tries.append({"ms": round((time.perf_counter() - t) * 1000), "answer": answer})
-        if answer == "2":
+        if is_two(answer):
             break
         counts["1+1 unanswered"] += 1
         tries[-1]["tab loading"] = tab_loading()
-    return {"answers": tries[-1]["answer"] == "2", "tries": tries}
+    return {"answers": is_two(tries[-1]["answer"]), "tries": tries}
 
 
 def signal_line():

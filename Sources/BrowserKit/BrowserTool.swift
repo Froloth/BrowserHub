@@ -81,7 +81,7 @@ public final class BrowserTool {
         catch let error as BrowserError {
             // A read sent again is told, also when the action failed later.
             guard let note = appleEngine?.takeRetryNote() else { throw error }
-            throw BrowserError(error.kind, error.message + "\n" + note)
+            throw BrowserError(error.kind, error.message + "\n" + note, sent: error.sent)
         }
     }
 

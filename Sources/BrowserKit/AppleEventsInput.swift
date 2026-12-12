@@ -179,7 +179,8 @@ protocol AppleDesktop: AnyObject {
     /// The browser window and web area that show `page`.
     func locate(pid: pid_t, page: PageViewport) throws -> ScreenTarget
     /// Refuses when another window covers `point`; brings the browser to the front when it is not.
-    func bringForward(_ target: ScreenTarget, at point: CGPoint) throws
+    /// Brings the browser to the front when nothing covers `point`; true when it was not the front app before.
+    @discardableResult func bringForward(_ target: ScreenTarget, at point: CGPoint) throws -> Bool
     func move(to point: CGPoint) throws
     /// Presses and releases the left button at `point` after checking again that nothing covers it.
     func click(at point: CGPoint, in target: ScreenTarget) throws
@@ -343,18 +344,19 @@ final class MacDesktop: AppleDesktop {
         throw BrowserError(.refused, "BrowserHub cannot find this page on screen (\(wanted.prefix(80))). Show its window; a minimized or hidden window takes no input.")
     }
 
-    func bringForward(_ target: ScreenTarget, at point: CGPoint) throws {
+    @discardableResult func bringForward(_ target: ScreenTarget, at point: CGPoint) throws -> Bool {
         var displays: UInt32 = 0
         guard CGGetDisplaysWithPoint(point, 0, nil, &displays) == .success, displays > 0 else {
             throw BrowserError(.refused, "The element is off every display. Move the browser window onto a display.")
         }
         try checkUncovered(hit(at: point), target: target)
-        guard frontmostPID() != target.pid else { return }
+        guard frontmostPID() != target.pid else { return false }
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(target.pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         for _ in 0..<40 where frontmostPID() != target.pid { usleep(25_000) }
         guard frontmostPID() == target.pid else { throw BrowserError(.refused, "The browser did not come to the front, so BrowserHub sent no input.") }
         usleep(100_000)
         try checkUncovered(hit(at: point), target: target)
+        return true
     }
 
     private func post(_ event: CGEvent?) throws {
