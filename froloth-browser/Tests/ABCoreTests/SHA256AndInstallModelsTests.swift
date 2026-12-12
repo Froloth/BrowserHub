@@ -108,7 +108,7 @@ import Testing
     }
 
     @Test func managedPathsLiveUnderTheHome() throws {
-        let paths = try AppPaths.resolve(environment: ["FROLOTH_BROWSER_HOME": "/h/ab"], userHome: "/u")
+        let paths = try AppPaths.resolve(environment: ["BROWSERHUB_HOME": "/h/ab"], userHome: "/u")
         #expect(paths.browsersDirectory == "/h/ab/browsers")
         #expect(paths.currentBrowserManifestPath == "/h/ab/browsers/current.json")
         #expect(AppPaths.currentBrowserManifestPath(home: "/h/ab") == paths.currentBrowserManifestPath)

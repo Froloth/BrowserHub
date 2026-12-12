@@ -12,11 +12,11 @@ Statements about Chrome are either measured (see [Measurements](#measurements)) 
 | --- | --- |
 | Engine | Chromium over CDP is the only backend. Core models contain no CDP types. A `BrowserEngine` protocol is extracted only when a second adapter is built. |
 | CDP transport | `--remote-debugging-pipe` (descriptors 3 and 4) by default. WebSocket is used only to attach to an external browser (Phase 3). |
-| Topology | Thin CLI `froloth-browser` and daemon `froloth-browserd`, JSON-RPC 2.0 over a Unix domain socket, one JSON document per line. One session owns one Chrome process and one profile directory. |
+| Topology | Thin CLI `froloth-browser` and the BrowserHub daemon `browserctl daemon` (BH-7.3 replaced `froloth-browserd`), JSON-RPC 2.0 over a Unix domain socket, one JSON document per line. One session owns one Chrome process and one profile directory. |
 | Snapshot | CDP accessibility tree, a pure normalizer, then `@eN` refs. A ref is keyed by frame document and `backendDOMNodeId`, is issued only when a snapshot is delivered, and dies on main-frame navigation. |
 | TUI | Native Swift 6 `@TUIBuilder` declarative views over a Loom-style reactive `SlotStore`, LIS list anchoring, and an off-thread `TUIRenderActor` pipeline ([ADR 0006](adr/0006-loom-inspired-async-declarative-tui.md)). Human takeover works inside the terminal first; relaunching a headed window is the fallback. |
 | Dependencies | `swift-argument-parser` and `swift-nio`. |
-| Platforms | macOS and Linux. Linux CI starts in Phase 2. |
+| Platforms | macOS 26 (BrowserHub root package, since BH-7.3). Linux support ended when the targets moved into the root package. |
 
 ## 1. Browser engine
 
@@ -63,14 +63,26 @@ In-page script state and half-filled forms are lost. For that reason human takeo
 
 ```
 froloth-browser (CLI) ─┐
-froloth-browser tui   ─┼─ Unix socket · JSON-RPC 2.0 · NDJSON ─▶ froloth-browserd ─┬─ pipe ─▶ Chrome (session A)
-froloth-browser mcp   ─┘                                                         └─ pipe ─▶ Chrome (session B)
+froloth-browser tui   ─┼─ Unix socket · JSON-RPC 2.0 · NDJSON ─▶ browserctl daemon ─┬─ pipe ─▶ Chrome (session A)
+froloth-browser mcp   ─┘                                                           └─ pipe ─▶ Chrome (session B)
+browserctl, browserctl mcp ── same socket · BrowserKit NDJSON ──▶ (same daemon)
 ```
+
+Since BH-7.3 one daemon serves both protocols. BrowserKit's accept loop peeks at the first line of each
+connection; a line with a `"jsonrpc"` key hands the socket to the `HubDaemon` extension, which adopts it into
+NIO (`ClientBootstrap.withConnectedSocket`) and serves it with the JSON-RPC router below. BrowserKit itself
+does not depend on NIO.
+
+Write turns: a mutating command takes the BrowserKit FIFO resource `browser:automated_chrome/<session>`
+before it runs and gives it back after. The holder is the connection's peer process (`LOCAL_PEERPID`) plus
+the `agent`, `agentSession` and `project` fields of `hello`. A command that cannot get its turn in 15 seconds
+fails with `busy` (exit code 8, retryable). Control-lease commands, human input, `daemon.stop` and
+`download.wait` do not queue.
 
 ### Daemon lifecycle (implemented)
 
-- Two executables. The client starts only the `froloth-browserd` that sits next to it; `PATH` is not searched.
-- One daemon per home directory. It holds `run/daemon.instance.lock` (`flock`) for its whole life.
+- The client starts only the `browserctl` that sits next to it (`browserctl daemon`); `PATH` is not searched.
+- One daemon per home directory. It holds `daemon.lock` (`flock`) in the home for its whole life.
 - Auto-start: a failed connect makes the client take `run/daemon.start.lock`, spawn the daemon in a new
   session with stdio redirected to `logs/daemon.log`, and poll the socket. Only one client starts it.
 - Read-only commands (`daemon status`, `session list`) and `daemon stop` never start a daemon.
@@ -79,13 +91,13 @@ froloth-browser mcp   ─┘                                                    
   that finds a daemon from another build stops it when it has no sessions and starts its own; otherwise
   the command fails with `protocol_mismatch` (exit code 10).
 - `daemon stop` returns only after the daemon has closed every browser and released its instance lock.
-- Shutdown: `SIGTERM`, `SIGINT`, `daemon.stop`, or five minutes with no session and no client
-  (`FROLOTH_BROWSER_DAEMON_IDLE_SECONDS`, 1 to 86400). The daemon closes every session, then removes the socket.
+- Shutdown: `SIGTERM`, `SIGINT`, `daemon.stop`, or 60 seconds with no session and no client
+  (`BROWSERHUB_DAEMON_IDLE_SECONDS`, 1 to 86400). The daemon closes every session, then removes the socket.
 - A client that starts a daemon watches it: if the daemon exits before its socket answers, the command
   fails at once with `daemon_unreachable` and points at `logs/daemon.log`.
 - A starting daemon waits up to ten seconds for the instance lock, so it can follow one that is shutting down.
 - A starting daemon runs the janitor before it listens (see Crash recovery).
-- A session is closed after 30 minutes without a command (`FROLOTH_BROWSER_SESSION_IDLE_SECONDS`, 1 to
+- A session is closed after 30 minutes without a command (`BROWSERHUB_SESSION_IDLE_SECONDS`, 1 to
   86400). `session open` and every `page.*` and `tab.*` command reset the session idle timer; `open`
   auto-starts the daemon and opens the session if needed, while other `page.*` and `tab.*` commands require
   an open session (`session_not_found`, exit code 8).
@@ -110,16 +122,22 @@ froloth-browser mcp   ─┘                                                    
 
 ### Directories and socket
 
-- Home: `FROLOTH_BROWSER_HOME`, else `~/Library/Application Support/froloth-browser` on macOS and
-  `$XDG_STATE_HOME/froloth-browser` (or `~/.local/state/froloth-browser`) on Linux.
-- Layout: `run/` (socket and locks), `logs/`, `artifacts/<id>/` (default screenshots that survive session
+- Home: `BROWSERHUB_HOME`, else `~/Library/Application Support/BrowserHub`.
+- Retired names: `FROLOTH_BROWSER_HOME`, `FROLOTH_BROWSER_SOCKET`, `FROLOTH_BROWSER_DAEMON_IDLE_SECONDS` and
+  `FROLOTH_BROWSER_SESSION_IDLE_SECONDS` are not read. If one is set, the command fails with
+  `invalid_arguments` and names its replacement.
+- Profile copy (default home only; a home chosen with `BROWSERHUB_HOME` never takes the person's profiles): on
+  its first start the daemon copies each named profile of the old home
+  (`~/Library/Application Support/froloth-browser/profiles/`) that the new home lacks. The old folder stays.
+  While an old `froloth-browserd` still holds `run/daemon.instance.lock` there, nothing is copied, and a
+  session that asks for such a profile fails with `profile_in_use` and a hint to stop the old daemon.
+- Layout: `daemon.sock` and `daemon.lock` (shared with BrowserKit), `run/` (start lock), `logs/`, `artifacts/<id>/` (default screenshots that survive session
   close), `sessions/<id>/` (`browser.json`, `browser.log`, and the profile of a session without a named
   one), `profiles/<name>/`.
 - Every directory is created with mode `0700`; the socket has mode `0600`. **Implemented.**
-- The socket path is checked against the platform limit (103 bytes on macOS, 107 on Linux) and can be
-  overridden with `FROLOTH_BROWSER_SOCKET`. **Implemented, tested.**
-- Checking the peer uid of each connection is planned. NIO exposes no option for it, so it needs the raw
-  descriptor.
+- The socket path is `<home>/daemon.sock` and is checked against the platform limit (103 bytes on macOS).
+  **Implemented, tested.**
+- BrowserKit's accept loop checks the peer uid of each connection (`getpeereid`) before any protocol.
 
 ### Crash recovery
 
@@ -553,8 +571,9 @@ the same flow.
 froloth-browser (exe) ──▶ ABClient ──▶ ABProtocol ──▶ ABCore
         ├──▶ ArgumentParser, ABSystem, ABTransport, ABChromium (install), TerminalDriver
         └──▶ ABTUI (──▶ TerminalUI), ABMCP ──▶ ABProtocol, ABCore
-froloth-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ──▶ ABTransport ──▶ NIO
-                             └──▶ ABProtocol, ABSystem, ABTransport
+browserctl (exe) ──▶ HubDaemon ──▶ BrowserKit (daemon, FIFO queue; no NIO)
+                        └──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ──▶ ABTransport ──▶ NIO
+                                └──▶ ABProtocol, ABSystem, ABTransport
 ```
 
 | Target | Kind | Content |
@@ -570,7 +589,7 @@ froloth-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP �
 | `ABFixtureServer` | Test support | Local HTTP server (`NIOHTTP1`) and fixture pages. |
 | `ab-fake-browser` | Test support | An executable that answers on the DevTools pipe like a browser (`Browser.getVersion`, `Browser.close`, an empty result for anything else). Daemon and session tests run with it where no browser can start. |
 | `ABTUI` | Pure views | Browser TUI views, `@Bindable` stores, and semantic/pixel takeover helpers built on standalone `TerminalUI`. Imports only `Foundation`, `Observation`, `Synchronization`, `ABCore`, `ABProtocol`, and `TerminalUI`. |
-| `ABMCP` | Boundary (Phase 3) | Stdio MCP server generated from `CommandCatalog`, driving `froloth-browserd` through `ABClient`. |
+| `ABMCP` | Boundary (Phase 3) | Stdio MCP server generated from `CommandCatalog`, driving the `browserctl` daemon through `ABClient`. |
 
 `ABTransport` was added during M1.0: three targets need the same NIO framing code.
 
@@ -596,7 +615,8 @@ froloth-browserd (exe) ──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP �
 
 ### Package settings
 
-Swift tools 6.2, language mode 6, macOS 15 as the Apple minimum. Every target, including tests, uses
+Since BH-7.3 the targets are built by the BrowserHub root `Package.swift` from `froloth-browser/Sources`.
+Swift tools 6.2, language mode 6, macOS 26. Every engine target and `HubDaemon`, including tests, uses
 `treatAllWarnings(as: .error)`, `ExistentialAny`, `InternalImportsByDefault` and `MemberImportVisibility`.
 
 Dependencies: `swift-nio` 2.105.3 or later (`NIOCore`, `NIOPosix`, `NIOHTTP1` for the fixture server) and

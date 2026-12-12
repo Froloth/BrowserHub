@@ -4,7 +4,8 @@
 The mac-cu definition comes from mac-pilot `main` main.swift: its schema helpers and the `browser` toolDef are cut out
 and run as a Swift script that prints the JSON, so nothing of mac-cu is built or started and no daemon is reached.
 browserctl answers initialize and tools/list without starting its daemon (only tools/call does).
-Usage: scripts/check-mcp-tools.py [--mac-pilot /path/to/mac-pilot] [--ref main]
+Usage: scripts/check-mcp-tools.py [--mac-pilot /path/to/mac-pilot] [--ref main] [--bin PATH]
+--bin takes a browserctl that is already built (for example by eyebuild) instead of a debug build inside the repository.
 --mac-pilot defaults to the sibling checkout ../mac-pilot; a worktree without that sibling must pass it.
 """
 import argparse, json, subprocess, sys, tempfile
@@ -31,12 +32,14 @@ def mac_cu_browser(repo, ref):
     return json.loads(out)
 
 
-def browserhub_tools():
-    subprocess.run(["swift", "build", "--package-path", str(ROOT), "--product", "browserctl"], check=True, capture_output=True)
+def browserhub_tools(binary=None):
+    if binary is None:
+        subprocess.run(["swift", "build", "--package-path", str(ROOT), "--product", "browserctl"], check=True, capture_output=True)
+        binary = ROOT / ".build/debug/browserctl"
     lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
              {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}]
     with tempfile.TemporaryDirectory() as home:
-        out = subprocess.run([str(ROOT / ".build/debug/browserctl"), "mcp"], input="".join(json.dumps(l) + "\n" for l in lines),
+        out = subprocess.run([str(binary), "mcp"], input="".join(json.dumps(l) + "\n" for l in lines),
                              capture_output=True, text=True, timeout=30, env={"BROWSERHUB_HOME": home, "PATH": "/usr/bin:/bin"}).stdout
         if (Path(home) / "daemon.lock").exists():
             sys.exit("FAIL: tools/list started the daemon")
@@ -48,6 +51,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mac-pilot", help="mac-pilot checkout (default: the sibling ../mac-pilot)")
     ap.add_argument("--ref", default="main")
+    ap.add_argument("--bin", type=Path)
     a = ap.parse_args()
     if a.mac_pilot is None:
         sibling = ROOT.parent / "mac-pilot"
@@ -55,7 +59,7 @@ def main():
             ap.error(f"no sibling mac-pilot checkout at {sibling}; pass --mac-pilot")
         a.mac_pilot = str(sibling)
     theirs = mac_cu_browser(a.mac_pilot, a.ref)
-    init, tools = browserhub_tools()
+    init, tools = browserhub_tools(a.bin.resolve() if a.bin else None)
     fails = []
     if [t["name"] for t in tools] != ["browser"]:
         fails.append(f"tools/list names {[t['name'] for t in tools]}")

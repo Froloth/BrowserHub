@@ -26,7 +26,7 @@ import Testing
     private static func makeHome() throws -> AppPaths {
         let home = FileManager.default.temporaryDirectory
             .appendingPathComponent("ab-janitor-\(UUID().uuidString.prefix(8))").path
-        let paths = try AppPaths.resolve(environment: ["FROLOTH_BROWSER_HOME": home], userHome: "/nonexistent")
+        let paths = try AppPaths.resolve(environment: ["BROWSERHUB_HOME": home], userHome: "/nonexistent")
         try FileManager.default.createDirectory(atPath: paths.sessionsDirectory, withIntermediateDirectories: true)
         return paths
     }
@@ -77,7 +77,7 @@ import Testing
 
     @Test func aHomeWithoutSessionsIsFine() async throws {
         let paths = try AppPaths.resolve(
-            environment: ["FROLOTH_BROWSER_HOME": "/nonexistent/froloth-browser-tests"], userHome: "/nonexistent")
+            environment: ["BROWSERHUB_HOME": "/nonexistent/froloth-browser-tests"], userHome: "/nonexistent")
         await Janitor.sweep(paths: paths) { _ in Issue.record("nothing to report") }
     }
 }
@@ -193,16 +193,16 @@ import Testing
 @Suite struct DaemonConfigurationTests {
     private static func configuration(_ environment: [String: String]) throws -> DaemonConfiguration {
         let paths = try AppPaths.resolve(
-            environment: ["FROLOTH_BROWSER_HOME": "/nonexistent/froloth-browser-tests"], userHome: "/nonexistent")
+            environment: ["BROWSERHUB_HOME": "/nonexistent/froloth-browser-tests"], userHome: "/nonexistent")
         return try DaemonConfiguration(paths: paths, buildID: "test", environment: environment)
     }
 
     @Test func idleTimesHaveDefaultsAndCanBeSet() throws {
         let defaults = try Self.configuration([:])
-        #expect(defaults.idleExitAfter == .seconds(300))
+        #expect(defaults.idleExitAfter == .seconds(60))
         #expect(defaults.sessionIdleAfter == .seconds(1800))
         let custom = try Self.configuration([
-            "FROLOTH_BROWSER_DAEMON_IDLE_SECONDS": "7", "FROLOTH_BROWSER_SESSION_IDLE_SECONDS": "86400"
+            "BROWSERHUB_DAEMON_IDLE_SECONDS": "7", "BROWSERHUB_SESSION_IDLE_SECONDS": "86400"
         ])
         #expect(custom.idleExitAfter == .seconds(7))
         #expect(custom.sessionIdleAfter == .seconds(86400))
@@ -210,7 +210,7 @@ import Testing
 
     @Test(arguments: ["0", "-1", "86401", "1.5", "soon", " 5"])
     func idleTimesOutsideTheRangeAreRejected(value: String) {
-        for key in ["FROLOTH_BROWSER_DAEMON_IDLE_SECONDS", "FROLOTH_BROWSER_SESSION_IDLE_SECONDS"] {
+        for key in ["BROWSERHUB_DAEMON_IDLE_SECONDS", "BROWSERHUB_SESSION_IDLE_SECONDS"] {
             let error = #expect(throws: ABError.self) { try Self.configuration([key: value]) }
             #expect(error?.code == .invalidArguments)
             #expect(error?.message == "\(key) must be a whole number from 1 to 86400")

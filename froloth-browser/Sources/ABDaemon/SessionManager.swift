@@ -30,6 +30,8 @@ public actor SessionManager {
     let paths: AppPaths
     let environment: [String: String]
     let group: MultiThreadedEventLoopGroup
+    /// The home froloth-browserd used before it became the browserctl daemon; see `ProfileMigration`.
+    let retiredHome: String?
     let clock = ContinuousClock()
 
     var sessions: [SessionID: Entry] = [:]
@@ -46,10 +48,13 @@ public actor SessionManager {
     /// Recording and trace state of every session; see `SessionManager+Diagnostics`.
     nonisolated let diagnostics = SessionDiagnosticsCoordinator()
 
-    public init(paths: AppPaths, environment: [String: String], group: MultiThreadedEventLoopGroup) {
+    public init(
+        paths: AppPaths, environment: [String: String], group: MultiThreadedEventLoopGroup, retiredHome: String? = nil
+    ) {
         self.paths = paths
         self.environment = environment
         self.group = group
+        self.retiredHome = retiredHome
     }
 
     public var isEmpty: Bool { sessions.isEmpty && launching.isEmpty && closing.isEmpty }

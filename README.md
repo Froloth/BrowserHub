@@ -56,17 +56,12 @@ All sessions and `browserctl` runs go through one BrowserHub daemon, started on 
 
 ## FrolothBrowser (being merged)
 
-`froloth-browser/` holds [FrolothBrowser](https://github.com/Froloth/FrolothBrowser), imported with its Git history: a CLI, MCP server and terminal browser that drives its own headless Chrome. It is still a separate SwiftPM package with its own `froloth-browser` and `froloth-browserd` executables. BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) dissolves it into BrowserKit and `browserctl` step by step. Until then, `browserctl` does not call it, and it keeps temporary exceptions to the rules above: it uses `Runtime.enable` and main-world scripts, and it depends on SwiftNIO and Swift Argument Parser (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
-
-```sh
-cd froloth-browser
-swift build
-```
+`froloth-browser/` holds [FrolothBrowser](https://github.com/Froloth/FrolothBrowser), imported with its Git history: a CLI, MCP server and terminal browser that drives its own headless Chrome. The root package builds its targets, and since BH-7.3 the `browserctl daemon` serves it too: `froloth-browser` starts and talks to the same daemon, and its write commands wait in the same FIFO queue (engine `automated_chrome`). BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) moves its commands into `browserctl` step by step. It keeps one stated exception to the rules above: sites can tell that this Chrome is automated (`navigator.webdriver`, `HeadlessChrome`). It depends on Apple's SwiftNIO and Swift Argument Parser (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
 
 ## Requirements
 
 - macOS 26 or later, Xcode for building
-- No third-party libraries in BrowserKit and `browserctl`: Swift, the standard library and Apple frameworks only. The `froloth-browser/` package is a temporary exception until BH-7 removes its dependencies.
+- No third-party libraries in BrowserKit: Swift, the standard library and Apple frameworks only. Since BH-7.3 `browserctl` also links Apple's SwiftNIO through the merged daemon; the owner allows Apple Swift packages. Third-party packages stay out.
 
 ## License
 

@@ -1,4 +1,5 @@
-/// Filesystem layout of one froloth-browser installation. Pure: every input is passed in.
+/// Filesystem layout of the BrowserHub home that the `browserctl` daemon owns. Pure: every input is
+/// passed in.
 public struct AppPaths: Sendable, Equatable {
     public enum Platform: Sendable, Equatable {
         case macOS
@@ -21,8 +22,15 @@ public struct AppPaths: Sendable, Equatable {
         }
     }
 
-    public static let homeEnvironmentKey = "FROLOTH_BROWSER_HOME"
-    public static let socketEnvironmentKey = "FROLOTH_BROWSER_SOCKET"
+    public static let homeEnvironmentKey = "BROWSERHUB_HOME"
+    /// Variables of the retired `froloth-browserd` home. Setting one is an error that names what replaced
+    /// it, so a value is never ignored without notice.
+    public static let retiredEnvironment: [(name: String, replacement: String)] = [
+        ("FROLOTH_BROWSER_HOME", "set BROWSERHUB_HOME instead"),
+        ("FROLOTH_BROWSER_SOCKET", "unset it; the socket is always daemon.sock in BROWSERHUB_HOME"),
+        ("FROLOTH_BROWSER_DAEMON_IDLE_SECONDS", "set BROWSERHUB_DAEMON_IDLE_SECONDS instead"),
+        ("FROLOTH_BROWSER_SESSION_IDLE_SECONDS", "set BROWSERHUB_SESSION_IDLE_SECONDS instead")
+    ]
 
     public var home: String
     public var socketPath: String
@@ -35,8 +43,9 @@ public struct AppPaths: Sendable, Equatable {
     /// Default output files (such as screenshots) that outlive session close.
     public var artifactsDirectory: String { home + "/artifacts" }
     public var daemonLogPath: String { logsDirectory + "/daemon.log" }
-    /// Held by the daemon for its whole life: guarantees one daemon per home.
-    public var instanceLockPath: String { runDirectory + "/daemon.instance.lock" }
+    /// Held by the daemon for its whole life: guarantees one daemon per home. The same file as BrowserKit's
+    /// daemon lock.
+    public var instanceLockPath: String { home + "/daemon.lock" }
     /// Held by a client only while it starts the daemon: serializes concurrent starters.
     public var startLockPath: String { runDirectory + "/daemon.start.lock" }
 
@@ -62,21 +71,18 @@ public struct AppPaths: Sendable, Equatable {
         userHome: String,
         platform: Platform = .current
     ) throws(ABError) -> Self {
-        let resolvedHome = try resolveHome(environment: environment, userHome: userHome, platform: platform)
-        let resolvedSocket: String
-        if let override = environment[socketEnvironmentKey], !override.isEmpty {
-            guard override.hasPrefix("/") else {
-                throw ABError(.invalidArguments, "\(socketEnvironmentKey) must be an absolute path")
-            }
-            resolvedSocket = override
-        } else {
-            resolvedSocket = resolvedHome + "/run/daemon.sock"
+        for retired in retiredEnvironment where environment[retired.name]?.isEmpty == false {
+            throw ABError(
+                .invalidArguments, "\(retired.name) is no longer read: froloth-browserd became the browserctl daemon",
+                hint: retired.replacement)
         }
+        let resolvedHome = try resolveHome(environment: environment, userHome: userHome, platform: platform)
+        let resolvedSocket = resolvedHome + "/daemon.sock"
         guard resolvedSocket.utf8.count <= platform.maxSocketPathLength else {
             throw ABError(
                 .invalidArguments,
                 "socket path is \(resolvedSocket.utf8.count) bytes; the limit is \(platform.maxSocketPathLength)",
-                hint: "set \(socketEnvironmentKey) to a shorter absolute path"
+                hint: "set \(homeEnvironmentKey) to a shorter absolute path"
             )
         }
         return Self(home: resolvedHome, socketPath: resolvedSocket)
@@ -95,12 +101,35 @@ public struct AppPaths: Sendable, Equatable {
         }
         switch platform {
         case .macOS:
-            return userHome + "/Library/Application Support/froloth-browser"
+            return userHome + "/Library/Application Support/BrowserHub"
         case .linux:
             if let state = environment["XDG_STATE_HOME"], state.hasPrefix("/") {
-                return state + "/froloth-browser"
+                return state + "/BrowserHub"
             }
-            return userHome + "/.local/state/froloth-browser"
+            return userHome + "/.local/state/BrowserHub"
         }
+    }
+
+    /// Where `froloth-browserd` kept its home before it became the browserctl daemon. Its named profiles are
+    /// copied from here once.
+    public static func retiredHome(userHome: String, platform: Platform = .current) -> String {
+        switch platform {
+        case .macOS: userHome + "/Library/Application Support/froloth-browser"
+        case .linux: userHome + "/.local/state/froloth-browser"
+        }
+    }
+
+    /// The retired home whose named profiles the daemon copies, or nil when `BROWSERHUB_HOME` chooses the home:
+    /// a home chosen that way (a test, a second setup) must never take the person's profiles and cookies.
+    public static func retiredHomeToCopy(
+        environment: [String: String], userHome: String, platform: Platform = .current
+    ) -> String? {
+        if environment[homeEnvironmentKey]?.isEmpty == false { return nil }
+        return retiredHome(userHome: userHome, platform: platform)
+    }
+
+    /// The lock the retired daemon held for its whole life in `home`.
+    public static func retiredInstanceLockPath(home: String) -> String {
+        home + "/run/daemon.instance.lock"
     }
 }

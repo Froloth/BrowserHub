@@ -72,11 +72,16 @@ import Testing
         }
     }
 
+    /// The engine's sources and tests, the BrowserHub package manifest, and the target that joins the engine to
+    /// BrowserKit's daemon. BrowserKit itself is in Swift 5 mode and not covered.
     @Test func repositoryHasNoLintSuppressionsOrUnsafeConcurrency() throws {
         let root = Self.repoRoot
-        let files = [root.appendingPathComponent("Package.swift")]
+        let browserHub = root.deletingLastPathComponent()
+        let files = [browserHub.appendingPathComponent("Package.swift")]
             + Self.swiftFiles(under: root.appendingPathComponent("Sources"))
             + Self.swiftFiles(under: root.appendingPathComponent("Tests"))
+            + Self.swiftFiles(under: browserHub.appendingPathComponent("Sources/HubDaemon"))
+            + Self.swiftFiles(under: browserHub.appendingPathComponent("Tests/HubDaemonTests"))
         #expect(files.count > 1)
         for file in files {
             let source = try String(contentsOf: file, encoding: .utf8)

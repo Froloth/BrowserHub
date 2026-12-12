@@ -34,6 +34,8 @@ public enum ErrorCode: String, Sendable, Codable, CaseIterable {
     case daemonUnreachable = "daemon_unreachable"
     case protocolMismatch = "protocol_mismatch"
     case interrupted = "interrupted"
+    /// Another agent session holds the browser session for a write action, and the wait for it ran out.
+    case busy = "busy"
 
     public var exitCode: ExitCode {
         switch self {
@@ -44,7 +46,7 @@ public enum ErrorCode: String, Sendable, Codable, CaseIterable {
         case .navigationFailed: .navigation
         case .policyBlocked: .policyBlocked
         case .humanRequired: .humanRequired
-        case .sessionNotFound, .profileInUse: .session
+        case .sessionNotFound, .profileInUse, .busy: .session
         case .browserCrashed, .browserNotFound, .engineError: .browser
         case .daemonUnreachable, .protocolMismatch: .daemon
         case .interrupted: .interrupted

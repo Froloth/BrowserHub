@@ -2,7 +2,7 @@ public import ABClient
 public import ABCore
 public import ABProtocol
 
-/// Runs tool calls against `froloth-browserd` through `DaemonClient`, one connection per call.
+/// Runs tool calls against the `browserctl` daemon through `DaemonClient`, one connection per call.
 public struct DaemonBackend: MCPBackend {
     /// Commands that do not start a daemon: without one there is nothing to show or stop.
     public static let methodsWithoutAutoStart: Set<RPCMethod> = [.daemonStatus, .daemonStop, .sessionList]

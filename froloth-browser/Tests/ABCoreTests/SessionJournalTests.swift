@@ -35,7 +35,7 @@ import Testing
 
     @Test func livesInTheSessionDirectory() throws {
         let paths = try AppPaths.resolve(
-            environment: ["FROLOTH_BROWSER_HOME": "/tmp/ab-home"], userHome: "/nonexistent")
+            environment: ["BROWSERHUB_HOME": "/tmp/ab-home"], userHome: "/nonexistent")
         let session = try SessionID("work")
         #expect(SessionJournal.path(in: paths, session: session) == paths.sessionDirectory(session) + "/state.json")
     }

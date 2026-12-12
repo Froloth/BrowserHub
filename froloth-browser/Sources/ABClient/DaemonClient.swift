@@ -2,13 +2,15 @@ public import ABCore
 public import ABProtocol
 internal import ABSystem
 internal import ABTransport
+internal import BrowserKit
 internal import Foundation
 internal import NIOCore
 public import NIOPosix
 
 public struct DaemonClientConfiguration: Sendable {
     public var paths: AppPaths
-    /// Absolute path of the `froloth-browserd` binary that belongs to this client.
+    /// Absolute path of the `browserctl` binary that belongs to this client. It runs the daemon as
+    /// `browserctl daemon`.
     public var daemonExecutable: String
     public var environment: [String: String]
     public var startTimeout: Duration
@@ -85,8 +87,13 @@ public final class DaemonConnection {
         inbound: inout NIOAsyncChannelInboundStream<[UInt8]>.AsyncIterator,
         outbound: NIOAsyncChannelOutboundWriter<[UInt8]>
     ) async throws -> HelloResult {
+        // The same identity BrowserHub's own clients send, so both stand in one write queue.
+        let identity = SessionIdentity.detect()
         let params = try JSONValue(
-            encoding: HelloParams(protocolVersion: ProtocolVersion.current, clientBuild: BuildIdentity.version))
+            encoding: HelloParams(
+                protocolVersion: ProtocolVersion.current, clientBuild: BuildIdentity.version,
+                agent: identity.agent, agentSession: identity.session,
+                project: identity.project.isEmpty ? nil : identity.project))
         let value = try await roundTrip(
             RPCRequest(id: 1, method: RPCMethod.hello.rawValue, params: params),
             inbound: &inbound, outbound: outbound)
@@ -252,7 +259,7 @@ public struct DaemonClient: Sendable {
                 pid: try ProcessSpawner.spawn(
                     SpawnRequest(
                         executable: configuration.daemonExecutable,
-                        arguments: [],
+                        arguments: ["daemon"],
                         environment: configuration.environment,
                         outputPath: configuration.paths.daemonLogPath,
                         detachment: .session

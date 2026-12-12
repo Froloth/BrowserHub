@@ -85,6 +85,19 @@ public enum FramedChannels {
             }
     }
 
+    /// Takes over a connected socket that another accept loop handed over, such as BrowserKit's daemon. NIO
+    /// owns the descriptor from then on and closes it with the channel.
+    public static func adopt(
+        group: MultiThreadedEventLoopGroup,
+        socket descriptor: CInt,
+        framing: Framing
+    ) async throws -> FrameChannel {
+        try await ClientBootstrap(group: group)
+            .withConnectedSocket(descriptor) { channel in
+                channel.eventLoop.makeCompletedFuture { try wrap(channel, framing) }
+            }
+    }
+
     /// Binds a Unix domain socket, replacing a stale socket file at the same path.
     public static func listen(
         group: MultiThreadedEventLoopGroup,

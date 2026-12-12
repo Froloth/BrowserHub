@@ -44,7 +44,7 @@ import Testing
     }
 
     @Test func downloadsLiveUnderTheSessionArtifacts() throws {
-        let paths = try AppPaths.resolve(environment: ["FROLOTH_BROWSER_HOME": "/h"], userHome: "/u")
+        let paths = try AppPaths.resolve(environment: ["BROWSERHUB_HOME": "/h"], userHome: "/u")
         #expect(paths.sessionDownloadsDirectory(try SessionID("work")) == "/h/artifacts/work/downloads")
     }
 }

@@ -38,7 +38,7 @@ import Testing
         .navigationFailed: 5,
         .policyBlocked: 6,
         .humanRequired: 7,
-        .sessionNotFound: 8, .profileInUse: 8,
+        .sessionNotFound: 8, .profileInUse: 8, .busy: 8,
         .browserCrashed: 9, .browserNotFound: 9, .engineError: 9,
         .daemonUnreachable: 10, .protocolMismatch: 10,
         .interrupted: 130
@@ -84,50 +84,64 @@ import Testing
 @Suite struct AppPathsTests {
     @Test func macOSDefault() throws {
         let paths = try AppPaths.resolve(environment: [:], userHome: "/home/u", platform: .macOS)
-        #expect(paths.home == "/home/u/Library/Application Support/froloth-browser")
-        #expect(paths.socketPath == paths.home + "/run/daemon.sock")
+        #expect(paths.home == "/home/u/Library/Application Support/BrowserHub")
+        #expect(paths.socketPath == paths.home + "/daemon.sock")
+        #expect(paths.instanceLockPath == paths.home + "/daemon.lock")
         #expect(paths.sessionDirectory(.default) == paths.home + "/sessions/default")
     }
 
     @Test func linuxUsesXDGStateHome() throws {
         let withXDG = try AppPaths.resolve(
             environment: ["XDG_STATE_HOME": "/state"], userHome: "/home/u", platform: .linux)
-        #expect(withXDG.home == "/state/froloth-browser")
+        #expect(withXDG.home == "/state/BrowserHub")
         let fallback = try AppPaths.resolve(environment: [:], userHome: "/home/u", platform: .linux)
-        #expect(fallback.home == "/home/u/.local/state/froloth-browser")
+        #expect(fallback.home == "/home/u/.local/state/BrowserHub")
     }
 
-    @Test func overrides() throws {
+    @Test func browserHubHomeOverridesTheDefault() throws {
         let paths = try AppPaths.resolve(
-            environment: ["FROLOTH_BROWSER_HOME": "/data/ab", "FROLOTH_BROWSER_SOCKET": "/run/ab.sock"],
-            userHome: "/home/u", platform: .macOS)
+            environment: ["BROWSERHUB_HOME": "/data/ab"], userHome: "/home/u", platform: .macOS)
         #expect(paths.home == "/data/ab")
-        #expect(paths.socketPath == "/run/ab.sock")
+        #expect(paths.socketPath == "/data/ab/daemon.sock")
     }
 
     @Test func relativeOverridesAreRejected() {
         #expect(throws: ABError.self) {
-            try AppPaths.resolve(environment: ["FROLOTH_BROWSER_HOME": "relative"], userHome: "/home/u")
-        }
-        #expect(throws: ABError.self) {
-            try AppPaths.resolve(environment: ["FROLOTH_BROWSER_SOCKET": "relative.sock"], userHome: "/home/u")
+            try AppPaths.resolve(environment: ["BROWSERHUB_HOME": "relative"], userHome: "/home/u")
         }
     }
 
-    @Test func socketPathLimitIsEnforcedPerPlatform() throws {
-        // "/" + 98 bytes + "/run/daemon.sock" (16 bytes) = 115 bytes: too long everywhere.
-        let longHome = "/" + String(repeating: "h", count: 98)
-        #expect(throws: ABError.self) {
-            try AppPaths.resolve(environment: ["FROLOTH_BROWSER_HOME": longHome], userHome: "/home/u", platform: .linux)
+    /// The variables of the retired froloth-browserd home are refused with what replaced them, never
+    /// ignored and never read as aliases.
+    @Test func retiredVariablesNameTheirReplacement() {
+        for (name, replacement) in AppPaths.retiredEnvironment {
+            do {
+                _ = try AppPaths.resolve(environment: [name: "/data/ab"], userHome: "/home/u")
+                Issue.record("\(name) was accepted")
+            } catch {
+                #expect(error.code == .invalidArguments && error.message.hasPrefix(name), "\(name)")
+                #expect(error.hint == replacement)
+            }
         }
-        // 105 bytes: fits Linux (107), not macOS (103).
-        let socket = "/" + String(repeating: "s", count: 104)
+        #expect(AppPaths.retiredHome(userHome: "/home/u", platform: .macOS)
+            == "/home/u/Library/Application Support/froloth-browser")
+    }
+
+    @Test func onlyTheDefaultHomeCopiesRetiredProfiles() {
+        #expect(AppPaths.retiredHomeToCopy(environment: [:], userHome: "/home/u", platform: .macOS)
+            == "/home/u/Library/Application Support/froloth-browser")
+        #expect(AppPaths.retiredHomeToCopy(environment: ["BROWSERHUB_HOME": "/data/hub"], userHome: "/home/u") == nil)
+    }
+
+    @Test func socketPathLimitIsEnforcedPerPlatform() throws {
+        // "/" + 92 bytes + "/daemon.sock" (12 bytes) = 105 bytes: fits Linux (107), not macOS (103).
+        let home = "/" + String(repeating: "h", count: 92)
         #expect(throws: ABError.self) {
-            try AppPaths.resolve(environment: ["FROLOTH_BROWSER_SOCKET": socket], userHome: "/home/u", platform: .macOS)
+            try AppPaths.resolve(environment: ["BROWSERHUB_HOME": home], userHome: "/home/u", platform: .macOS)
         }
         #expect(
-            try AppPaths.resolve(environment: ["FROLOTH_BROWSER_SOCKET": socket], userHome: "/home/u", platform: .linux)
-                .socketPath == socket)
+            try AppPaths.resolve(environment: ["BROWSERHUB_HOME": home], userHome: "/home/u", platform: .linux)
+                .socketPath == home + "/daemon.sock")
     }
 }
 

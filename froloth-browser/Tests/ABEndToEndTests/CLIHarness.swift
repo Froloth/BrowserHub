@@ -328,10 +328,10 @@ struct CLI: Sendable {
 
     private func buildEnvironment() -> [String: String] {
         var environment = ProcessInfo.processInfo.environment
-        environment["FROLOTH_BROWSER_HOME"] = home
-        environment["FROLOTH_BROWSER_SOCKET"] = nil
+        environment["BROWSERHUB_HOME"] = home
+        for retired in AppPaths.retiredEnvironment { environment[retired.name] = nil }
         environment["FROLOTH_BROWSER_SESSION"] = nil
-        environment["FROLOTH_BROWSER_DAEMON_IDLE_SECONDS"] = nil
+        environment["BROWSERHUB_DAEMON_IDLE_SECONDS"] = nil
         environment.merge(extraEnvironment) { _, extra in extra }
         return environment
     }

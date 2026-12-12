@@ -2,7 +2,7 @@
 # Measures how long everyday froloth-browser commands take, from process start to exit.
 #
 # It builds the release binary with eyebuild (purpose `latency-bench`, so nothing lands in the
-# repository), then runs each command several times against its own FROLOTH_BROWSER_HOME and a
+# repository), then runs each command several times against its own BROWSERHUB_HOME and a
 # small local fixture page, and prints the median (p50) and the slowest run of each.
 #
 # The browser is the one the CLI finds. Set FROLOTH_BROWSER_CHROME to measure with another one.
@@ -36,7 +36,8 @@ for tool in eyebuild perl; do
     command -v "$tool" > /dev/null || { echo "$tool is needed and was not found" >&2; exit 69; }
 done
 
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# The BrowserHub root package builds froloth-browser and the browserctl daemon (BH-7.3).
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 TMPDIR="$(eyebuild dir latency-tmp)"
 export TMPDIR
 
@@ -63,8 +64,8 @@ cli="$(eyebuild swift "$purpose" -- build -c release --show-bin-path 2> /dev/nul
 
 # Its own home: the daemon, the sessions and the browser profile of this run touch nothing else.
 work="$(mktemp -d "$TMPDIR/ab-latency.XXXXXX")"
-export FROLOTH_BROWSER_HOME="$work/home"
-unset FROLOTH_BROWSER_SOCKET FROLOTH_BROWSER_SESSION
+export BROWSERHUB_HOME="$work/home"
+unset FROLOTH_BROWSER_SESSION
 
 # The fixture: one page with a form, served on a free loopback port. The port is its first line.
 perl -MIO::Socket::INET -e '

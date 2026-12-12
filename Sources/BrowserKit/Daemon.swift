@@ -42,12 +42,13 @@ extension BrowserHome {
     var daemonLock: URL { folder.appendingPathComponent("daemon.lock") }
 }
 
-/// Runs the daemon until it has had no client for `idleSeconds`. Exits at once when another daemon owns `home`.
-public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double = 60) -> Never {
+/// Runs the daemon until it has had no client for `idleSeconds` and `daemonExtension` has nothing open. Exits when
+/// another daemon still owns `home` after 10 s.
+public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double = 60, daemonExtension: DaemonExtension? = nil) -> Never {
     signal(SIGPIPE, SIG_IGN)
     try? FileManager.default.createDirectory(at: home.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let lock = open(home.daemonLock.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-    guard lock >= 0, flock(lock, LOCK_EX | LOCK_NB) == 0 else { exit(0) }
+    guard lock >= 0, lockDaemon(lock, waitingUpTo: 10) else { exit(0) }
     ftruncate(lock, 0); _ = "\(getpid())\n".withCString { write(lock, $0, strlen($0)) }
     unlink(home.daemonSocket.path)
     let server = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -55,12 +56,14 @@ public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double 
           withAddress(home.daemonSocket, { bind(server, $0, $1) }) == 0, chmod(home.daemonSocket.path, 0o600) == 0, listen(server, 16) == 0
     else { exit(1) }
     let queue = QueueCoordination(), engines = DevToolsEngines(home: home), appleEvents = AppleEventsEngines(), engineLock = NSLock()
+    daemonExtension?.start(coordination: queue, exit: { unlink(home.daemonSocket.path); exit(0) })
     let state = NSLock(); var clients = 0, lastSeen = Date()
     Thread.detachNewThread {
         while true {
             sleep(1)
+            if daemonExtension?.keepsDaemonAlive == true { state.withLock { lastSeen = Date() }; continue }
             if state.withLock({ clients == 0 && Date().timeIntervalSince(lastSeen) > idleSeconds }) {
-                unlink(home.daemonSocket.path); exit(0)
+                daemonExtension?.stop(); unlink(home.daemonSocket.path); exit(0)
             }
         }
     }
@@ -71,6 +74,11 @@ public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double 
         guard getpeereid(client, &uid, &gid) == 0, uid == getuid() else { close(client); continue }
         state.withLock { clients += 1 }
         Thread.detachNewThread {
+            if let daemonExtension, let line = peekFirstLine(client), daemonExtension.claims(line) {
+                daemonExtension.serve(client)
+                state.withLock { clients -= 1; lastSeen = Date() }
+                return
+            }
             let reader = LineReader(client)
             var session: BrowserSession?
             while let msg = reader.next() {

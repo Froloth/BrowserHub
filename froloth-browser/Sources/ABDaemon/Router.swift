@@ -18,8 +18,16 @@ struct Router: Sendable {
     /// True on the copy of the router that runs a command the control lease holds back while a person
     /// has the session: the lease is read again when the command reaches the front of the queue.
     var rechecksLease = false
+    /// The write queue between agent sessions, or nil where there is none, as in in-process tests.
+    var turns: (any WriteTurns)?
 
     func respond(to frame: [UInt8], greeted: inout Bool) async -> Reply {
+        var connection = ConnectionState(greeted: greeted)
+        defer { greeted = connection.greeted }
+        return await respond(to: frame, connection: &connection)
+    }
+
+    func respond(to frame: [UInt8], connection: inout ConnectionState) async -> Reply {
         let request: RPCRequest
         do {
             request = try RPCCodec.decodeRequest(frame)
@@ -27,24 +35,38 @@ struct Router: Sendable {
             return Reply(response: RPCResponse(id: nil, error: error))
         }
         do {
-            return try await dispatch(request, greeted: &greeted)
+            return try await dispatch(request, connection: &connection)
         } catch {
             return Reply(response: RPCResponse(id: request.id, error: error))
         }
     }
 
-    private func dispatch(_ request: RPCRequest, greeted: inout Bool) async throws(ABError) -> Reply {
+    private func dispatch(_ request: RPCRequest, connection: inout ConnectionState) async throws(ABError) -> Reply {
         guard let method = RPCMethod(rawValue: request.method) else {
             throw ABError(.invalidArguments, "unknown method \(request.method)")
         }
-        guard greeted || method == .hello else {
+        guard connection.greeted || method == .hello else {
             throw ABError(.protocolMismatch, "the first request on a connection must be hello")
         }
         try CommandCatalog.validate(request.params, for: method)
         let admitted = try await admit(method, request)
+        let turn = try await takeTurn(method, request, connection: connection)
+        do {
+            let reply = try await admitted.run(method, request, connection: &connection)
+            await giveTurn(turn)
+            return reply
+        } catch {
+            await giveTurn(turn)
+            throw error
+        }
+    }
+
+    private func run(
+        _ method: RPCMethod, _ request: RPCRequest, connection: inout ConnectionState
+    ) async throws(ABError) -> Reply {
         // Read before the command runs: a click that navigates leaves nothing of its target behind.
         let capture = await captureForRecording(before: method, request: request)
-        let reply = try await admitted.route(method, request, greeted: &greeted)
+        let reply = try await route(method, request, connection: &connection)
         await publishEvents(after: method, request: request, reply: reply)
         await recordStep(after: method, request: request, reply: reply, capture: capture)
         await recordJournal(after: method, request: request)
@@ -52,10 +74,12 @@ struct Router: Sendable {
         return reply
     }
 
-    private func route(_ method: RPCMethod, _ request: RPCRequest, greeted: inout Bool) async throws(ABError) -> Reply {
+    private func route(
+        _ method: RPCMethod, _ request: RPCRequest, connection: inout ConnectionState
+    ) async throws(ABError) -> Reply {
         switch method {
         case .hello:
-            return try await hello(request, greeted: &greeted)
+            return try await hello(request, connection: &connection)
         case .daemonStatus, .daemonStop, .sessionOpen, .sessionList, .sessionClose:
             return try await routeDaemon(method, request)
         case .sessionResume, .sessionRelaunch, .sessionConnect:
@@ -83,7 +107,7 @@ struct Router: Sendable {
         }
     }
 
-    private func hello(_ request: RPCRequest, greeted: inout Bool) async throws(ABError) -> Reply {
+    private func hello(_ request: RPCRequest, connection: inout ConnectionState) async throws(ABError) -> Reply {
         let params = try decode(HelloParams.self, from: request)
         guard params.protocolVersion == ProtocolVersion.current else {
             throw ABError(
@@ -91,7 +115,8 @@ struct Router: Sendable {
                 "client speaks protocol \(params.protocolVersion), daemon speaks \(ProtocolVersion.current)",
                 hint: "run `froloth-browser daemon stop` and retry")
         }
-        greeted = true
+        connection.greeted = true
+        if let peer = connection.peer { connection.holder = Self.holder(of: params, peer: peer) }
         return try reply(
             request,
             HelloResult(
