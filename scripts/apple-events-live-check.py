@@ -177,23 +177,63 @@ def close_window(bundle, wid):
         current.clear()
 
 
+steps = []   # every tool call in order: tool, action, ms and error (never the answer text)
+stalls = []  # what the run saw when a browser did not answer in time
+AX_DIALOG = None  # compiled scripts/ax-test-window-dialog.swift, if it built
+STALLED = re.compile(r"did not answer|timed out|-1712")
+
+
+def stall_report(where):
+    """Chrome's process state and the test window, and whether a dialog shows in or over the test window (by
+    accessibility, roles and frames only). Nothing of the user's windows or tabs is read."""
+    report = {"at": where, "test window": dict(current) or None}
+    pids = subprocess.run(["pgrep", "-x", "Google Chrome"], capture_output=True, text=True).stdout.split()
+    report["Chrome main process (pid stat %cpu elapsed)"] = [
+        subprocess.run(["ps", "-o", "pid=,stat=,%cpu=,etime=", "-p", pid], capture_output=True, text=True).stdout.strip() for pid in pids]
+    helpers = subprocess.run(["pgrep", "-f", "Google Chrome Helper"], capture_output=True, text=True).stdout.split()
+    report["Chrome helper processes"] = len(helpers)
+    if current and AX_DIALOG and pids:
+        x1, y1, x2, y2 = (int(v) for v in BOUNDS.strip("{}").split(","))
+        try:
+            out = subprocess.run([AX_DIALOG, pids[0] if current["bundle"] == "com.google.Chrome" else
+                                  subprocess.run(["pgrep", "-x", "Safari"], capture_output=True, text=True).stdout.split()[0],
+                                  str(x1), str(y1), str(x2 - x1), str(y2 - y1)], capture_output=True, text=True, timeout=30).stdout
+            report["dialog in the test window"] = json.loads(out)
+        except Exception as e:
+            report["dialog in the test window"] = f"not checked: {e}"
+    else:
+        report["dialog in the test window"] = "not checked"
+    stalls.append(report)
+
+
 class Lines:
     """A tool that answers one JSON line per request line: browserctl --batch or the baseline."""
 
-    def __init__(self, command, env):
+    def __init__(self, name, command, env):
+        self.name = name
         self.p = subprocess.Popen(command, env=dict(os.environ, **env), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True)
 
     def call(self, args):
+        where = f"{self.name} {args.get('action')}"
         if current:
-            front = osa(f'tell application id "{current["bundle"]}" to id of window 1')
+            try:
+                front = osa(f'tell application id "{current["bundle"]}" to id of window 1')
+            except (RuntimeError, subprocess.TimeoutExpired) as e:
+                stall_report(f"guard before {where}: {e}")
+                raise
             if front != current["wid"]:
                 raise TakenOver(f"window 1 of {current['bundle']} is {front}, not the test window {current['wid']}")
             if args.get("action") in INPUT and front_bundle() != current["bundle"]:
                 raise TakenOver(f"{front_bundle()} is the front app")
+        t = time.perf_counter()
         self.p.stdin.write(json.dumps(args) + "\n"); self.p.stdin.flush()
         r = json.loads(self.p.stdout.readline())
-        return (r.get("text"), r.get("error"))
+        err = r.get("error")
+        steps.append({"call": where, "ms": round((time.perf_counter() - t) * 1000), **({"error": err} if err else {})})
+        if err and STALLED.search(err):
+            stall_report(where)
+        return (r.get("text"), err)
 
     def close(self):
         self.p.stdin.close(); self.p.wait(timeout=10)
@@ -225,8 +265,8 @@ def signals(page):
     return m.group(0) if m else "no signals block"
 
 
-def scenario(tool, bundle):
-    out = {}
+def scenario(tool, bundle, out):
+    """Fills `out` step by step, so a step that fails leaves the ones before it."""
     wid = open_window(bundle, SIGNALS)
     try:
         tabs, err = tool.call({"action": "tabs"})
@@ -338,6 +378,10 @@ def main():
     home = Path(tempfile.mkdtemp(prefix="bh-ae."))
     subprocess.run(["swift", "build", "-c", "release", "--package-path", str(ROOT), "--product", "browserctl"], check=True, capture_output=True)
     ctl = str(ROOT / ".build/release/browserctl")
+    global AX_DIALOG
+    built = subprocess.run(["swiftc", "-O", "-o", str(home / "ax-test-window-dialog"), str(ROOT / "scripts/ax-test-window-dialog.swift")],
+                           capture_output=True, text=True)
+    AX_DIALOG = str(home / "ax-test-window-dialog") if built.returncode == 0 else None
     budget = {"Google Chrome": count("Google Chrome"), "Safari": count("Safari")}
     if budget != {"Google Chrome": 1, "Safari": 1}:
         sys.exit(f"Expected one running Chrome and one Safari, found {budget}.")
@@ -367,15 +411,15 @@ def main():
             if a.only and a.only != key:
                 continue
             other = BROWSERS["safari" if key == "chrome" else "chrome"][0]
-            bh = Lines([ctl, "--engine", "apple_events", "--browser", bundle, "--batch"], {"BROWSERHUB_HOME": str(home)})
-            base = Lines([a.baseline], {"BASELINE_ENGINE": "apple_events", "BASELINE_HOME": str(home / "baseline")})
+            bh = Lines("browserhub", [ctl, "--engine", "apple_events", "--browser", bundle, "--batch"], {"BROWSERHUB_HOME": str(home)})
+            base = Lines("mac-cu 6965390", [a.baseline], {"BASELINE_ENGINE": "apple_events", "BASELINE_HOME": str(home / "baseline")})
             tools += [bh, base]
             # The baseline names the browser in each request; give it the bundle ID through a wrapper.
             base_call = base.call
             base.call = lambda args, c=base_call, b=bundle: c(dict(args, browser=b))
             r = results[key] = {}
-            r["browserhub"] = scenario(bh, bundle)
-            r["mac-cu 6965390"] = scenario(base, bundle)
+            scenario(bh, bundle, r.setdefault("browserhub", {}))
+            scenario(base, bundle, r.setdefault("mac-cu 6965390", {}))
             # Timing before the Guest check: a Guest window leaves a second Chrome profile behind.
             wid = open_window(bundle, STATIC)
             try:
@@ -409,7 +453,8 @@ def main():
         except Exception:
             pass
         left = {"test windows": len(opened), "Chrome": count("Google Chrome"), "Safari": count("Safari")}
-    print(json.dumps({"results": results, "after": left, "failure": failure, "error": error}, ensure_ascii=False, indent=1))
+    print(json.dumps({"results": results, "after": left, "failure": failure, "error": error, "stalls": stalls, "steps": steps},
+                     ensure_ascii=False, indent=1))
     sys.exit(1 if error or failure else 0)
 
 
