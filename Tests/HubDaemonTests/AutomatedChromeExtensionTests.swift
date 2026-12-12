@@ -45,7 +45,8 @@ import Testing
     /// browser session, and gets its turn once the first gives it back.
     @Test func aSecondSessionWaitsThenFailsWithBusy() async throws {
         let queue = QueueCoordination()
-        let turns = QueueTurns(queue)
+        // Through the protocol, as the daemon calls it.
+        let turns: any WriteTurns = QueueTurns(queue)
         let resource = AutomatedChrome.resource(session: "default")
         func holder(_ session: String) -> TurnHolder {
             TurnHolder(

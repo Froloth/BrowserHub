@@ -28,7 +28,7 @@ public protocol AutomatedChromeBackend: Sendable {
 
 extension HostedDaemon: AutomatedChromeBackend {
     public func openIfNeeded(session: SessionID) async throws(ABError) {
-        try await withActivePage(session: session, checkingLease: false) { _ async throws(ABError) in }
+        try await withActivePage(session: session, checkingLease: false) { _ in }
     }
 
     public func pageCommand(
@@ -77,25 +77,26 @@ public final class AutomatedChromeEngine: HostedEngine, Sendable {
         let transport = AutomatedChromeTransport(
             owner: self, backend: try currentBackend(), session: try Self.session(args),
             writes: Self.pageWrites.contains(action))
-        let backend = transport.backend, session = transport.session
+        let started = transport.backend, session = transport.session
         if action != "quit" {
-            try blocking { () async throws(ABError) in try await backend.openIfNeeded(session: session) }
+            try blocking { () async throws(ABError) in try await started.openIfNeeded(session: session) }
         }
         if transport.writes {
-            try blocking { () async throws(ABError) in try await backend.admitPageWrite(session: session) }
+            try blocking { () async throws(ABError) in try await started.admitPageWrite(session: session) }
         }
         return CDPEngine(transport)
     }
 
     public func finished(action: String, args: [String: Any]) throws {
         guard Self.pageWrites.contains(action) else { return }
-        let backend = try currentBackend(), session = try Self.session(args)
-        try blocking { () async throws(ABError) in try await backend.pauseAtGate(session: session) }
+        let started = try currentBackend(), session = try Self.session(args)
+        try blocking { () async throws(ABError) in try await started.pauseAtGate(session: session) }
     }
 
     public func label(_ args: [String: Any]) -> String? {
         let session = args["session"] as? String ?? SessionID.default.rawValue
-        return "automated_chrome session \"\(session)\" (sites can tell it is automated: navigator.webdriver, HeadlessChrome)"
+        return "automated_chrome session \"\(session)\" "
+            + "(sites can tell it is automated: navigator.webdriver, HeadlessChrome)"
     }
 
     public func quitText(_ args: [String: Any]) -> String {
@@ -148,16 +149,16 @@ final class AutomatedChromeTransport: CDPTransport {
 
     func cdp(_ method: String, _ params: [String: Any]) throws -> [String: Any] {
         let encoded = try JSONBridge.value(params)
-        let backend = backend, session = session, checking = writes
-        let reply = try blocking { () async throws(ABError) in
-            try await backend.pageCommand(session: session, checkingLease: checking, method: method, params: encoded)
+        let reply = try blocking { [backend, session, writes] () async throws(ABError) in
+            try await backend.pageCommand(session: session, checkingLease: writes, method: method, params: encoded)
         }
         return JSONBridge.object(reply)
     }
 
     func requests() throws -> [[String: Any]] {
-        let backend = backend, session = session
-        let records = try blocking { () async throws(ABError) in try await backend.networkRecords(session: session) }
+        let records = try blocking { [backend, session] () async throws(ABError) in
+            try await backend.networkRecords(session: session)
+        }
         return records.map { record in
             var row: [String: Any] = ["id": record.requestId, "method": record.method, "url": record.url]
             if let status = record.status { row["status"] = status }
@@ -198,10 +199,11 @@ final class AutomatedChromeTransport: CDPTransport {
     }
 
     private func command(_ method: RPCMethod, _ params: [String: JSONValue]) throws -> JSONValue {
-        var params = params
-        params["session"] = .string(session.rawValue)
-        let backend = backend, request = params
-        return try blocking { () async throws(ABError) in try await backend.command(method, request) }
+        var request = params
+        request["session"] = .string(session.rawValue)
+        return try blocking { [backend, request] () async throws(ABError) in
+            try await backend.command(method, request)
+        }
     }
 }
 

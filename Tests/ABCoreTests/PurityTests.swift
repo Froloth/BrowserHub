@@ -78,8 +78,7 @@ import Testing
     ]
 
     /// The package manifest and every folder of `Sources` and `Tests` except BrowserKit's: the engine's sources
-    /// and tests and the target that joins the engine to BrowserKit's daemon. The strict lint also skips
-    /// `HubDaemon` and `HubDaemonTests` (see `.swiftlint.yml`); this marker check does not.
+    /// and tests and the target that joins the engine to BrowserKit's daemon. The strict lint covers the same set.
     @Test func repositoryHasNoLintSuppressionsOrUnsafeConcurrency() throws {
         let root = Self.repoRoot
         let folders = try ["Sources", "Tests"].flatMap { parent in

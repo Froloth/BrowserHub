@@ -35,11 +35,12 @@ public final class QueueTurns: WriteTurns {
         try outcome.get()
     }
 
-    public func give(_ resource: String, by session: String) async {
+    // `release` and `releaseAll` never wait, so these satisfy the async requirements synchronously.
+    public func give(_ resource: String, by session: String) {
         queue.release(resource, by: session)
     }
 
-    public func giveAll(by session: String) async {
+    public func giveAll(by session: String) {
         queue.releaseAll(session)
     }
 }

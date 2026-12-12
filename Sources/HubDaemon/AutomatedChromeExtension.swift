@@ -22,10 +22,8 @@ public final class AutomatedChromeExtension: DaemonExtension, Sendable {
     }
 
     public func start(coordination: QueueCoordination, exit: @escaping @Sendable () -> Never) {
-        let configuration = configuration
-        let shutdown = shutdown
         let turns = QueueTurns(coordination)
-        let started: Result<HostedDaemon, ABError> = waitFor {
+        let started: Result<HostedDaemon, ABError> = waitFor { [configuration, shutdown] in
             do throws(ABError) {
                 return .success(try await HostedDaemon.start(
                     configuration: configuration, shutdown: shutdown, turns: turns))
@@ -43,7 +41,7 @@ public final class AutomatedChromeExtension: DaemonExtension, Sendable {
         }
         Self.log("listening pid=\(getpid()) build=\(configuration.buildID)")
         // `daemon.stop`, SIGTERM and SIGINT close the browsers before the process ends.
-        Thread.detachNewThread { [self] in
+        Thread.detachNewThread { [self, shutdown] in
             waitFor { await shutdown.requested() }
             stop()
             exit()
@@ -51,7 +49,7 @@ public final class AutomatedChromeExtension: DaemonExtension, Sendable {
         for signalNumber in [SIGTERM, SIGINT] {
             signal(signalNumber, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .global())
-            source.setEventHandler { shutdown.trigger() }
+            source.setEventHandler { [shutdown] in shutdown.trigger() }
             source.resume()
             Self.signalSources.withLock { $0.append(source) }
         }
@@ -107,10 +105,11 @@ public final class AutomatedChromeExtension: DaemonExtension, Sendable {
 /// The error line for the first retired `froloth-browser` variable set in `environment`, or nil. The `browser` tool
 /// path checks it before it starts the daemon, which refuses these variables with no terminal to say why.
 public func retiredEnvironmentError(_ environment: [String: String]) -> String? {
+    let setsRetired = AppPaths.retiredEnvironment.contains { environment[$0.name]?.isEmpty == false }
     do {
         _ = try AppPaths.resolve(environment: environment, userHome: CurrentProcess.userHomeDirectory)
         return nil
-    } catch where AppPaths.retiredEnvironment.contains(where: { environment[$0.name]?.isEmpty == false }) {
+    } catch where setsRetired {
         return "error: \(error.message)" + (error.hint.map { "\nhint: \($0)" } ?? "")
     } catch {
         return nil
@@ -126,7 +125,8 @@ public func runHubDaemon(executable: String) -> Never {
         let paths = try AppPaths.resolve(environment: environment, userHome: CurrentProcess.userHomeDirectory)
         configuration = try DaemonConfiguration(
             paths: paths, buildID: BuildIdentity.ofExecutable(atPath: executable), environment: environment,
-            retiredHome: AppPaths.retiredHomeToCopy(environment: environment, userHome: CurrentProcess.userHomeDirectory))
+            retiredHome: AppPaths.retiredHomeToCopy(
+                environment: environment, userHome: CurrentProcess.userHomeDirectory))
     } catch {
         FileHandle.standardError.write(Data("browserctl daemon: \(error.message)\n".utf8))
         exit(ExitCode.usage.rawValue)
