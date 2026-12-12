@@ -302,6 +302,12 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 - [x] lint 범위: 루트 `.swiftlint.yml`은 `Sources`·`Tests`에서 BrowserKit(`Sources/BrowserKit`, `Sources/browserctl`, `Tests/BrowserKitTests`, Swift 5 모드)과 `HubDaemon`·`HubDaemonTests`를 뺀다. 옮기기 전 lint 파일 329개와 같은 329개다. `HubDaemon`·`HubDaemonTests`는 BH-7.3 이후 루트에서 `--config froloth-browser/.swiftlint.yml Sources/HubDaemon Tests/HubDaemonTests`로 검사했다고 여겼으나, 그 명령은 설정 폴더 밖 경로라 "No lintable files found"로 아무 파일도 검사하지 않았다(`--quiet`가 이 줄을 숨겼다). 지금 규칙으로 31개 위반이 있다(`async_without_await`, `unneeded_throws_rethrows`, 줄 길이 등). 고치는 일은 이 PR 밖이다. `PurityTests`의 금지 표식 검사는 루트 `Package.swift`와 BrowserKit을 뺀 `Sources`·`Tests`의 모든 폴더(`HubDaemon` 포함)를 본다.
 - [x] 단위(2026-12-12): 전체 `swift test` 807개·148개 스위트 통과, 건너뜀 0개, Swift 경고 0개. 옮기기 전(BH-7.5 마지막 전체 실행)과 실행 묶음 9개의 수가 모두 같다(15/2, 99/16, 213/27, 70/14, 70/20, 61/14, 172/32, 80/19, 27/4). strict lint 329개 파일 위반 0개, `check-mcp-tools.py` PASS(228바이트 추가, 한도 256), 테스트 뒤 남은 headless Chrome 0개. 두 스크립트는 `bash -n`만 확인했다(릴리스는 하지 않는다).
 
+### BH-7.5c `HubDaemon` strict lint
+
+- [x] 변경: BH-7.5b에서 찾은 `HubDaemon`·`HubDaemonTests` 위반 31개를 규칙 완화나 억제 없이 고치고 `.swiftlint.yml`의 두 폴더 제외를 지웠다. 동작은 바꾸지 않았다. `QueueTurns.give`·`giveAll`은 기다리지 않으므로 동기 함수로 `WriteTurns`의 async 요구를 채운다(호출은 그대로 프로토콜로 `await`한다). 나머지는 가려진 이름 바꾸기(캡처 목록 포함), 줄 바꿈, `catch where` 조건을 미리 계산한 값으로 옮기기, 테스트용 가짜 백엔드의 쓰지 않는 `async`·`throws`·인자 이름 정리다.
+- [x] 회귀 방지: `SwiftLintTests.strictSwiftLintCoversEveryFolderButBrowserKit`는 swiftlint가 보고한 검사 파일 수가 BrowserKit 폴더를 뺀 `Sources`·`Tests`의 Swift 파일 수와 같은지 본다. 예전 제외를 되돌리면 "expected 335, 329 files"로 실패하는 것을 확인했다.
+- [x] 단위(2026-12-12): 고치기 전 `HubDaemonTests` 15개 통과를 먼저 확인하고 고친 뒤 같은 15개가 통과했다. 전체 `swift test` 808개·148개 스위트 통과(BH-7.5b의 807개에 새 lint 범위 테스트 1개, `ABEndToEndTests` 묶음 70→71), 건너뜀 0개, Swift 경고 0개. strict lint 335개 파일(BH-7.5b의 329개와 `HubDaemon` 4개·`HubDaemonTests` 2개) 위반 0개. `check-mcp-tools.py` PASS(228바이트 추가, 한도 256). `mcp-sessions-check.py` 순서·충돌·데몬 종료 시나리오 통과, 남은 Chrome·데몬 0개. `automated-chrome-live-check.py --runs 10` PASS(신호는 `navigator.webdriver`뿐). 테스트 뒤 남은 headless Chrome 0개.
+
 ### BH-7.6 외부 의존 제거 — 삭제됨(소유자 결정, 2026-12-12)
 
 Apple이 내는 Swift 패키지(SwiftNIO, Swift Argument Parser)는 외부 의존이 아니므로 없애지 않는다. 다른 문서의 참조가 깨지지 않게 번호는 다시 매기지 않는다.

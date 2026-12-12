@@ -20,6 +20,6 @@ These rules apply to the automated Chrome commands of `browserctl` that came fro
 - Avoid speculative abstractions or premature wrappers.
 - The root `Package.swift` is the single source of truth for these targets, their dependencies and their Swift 6 `strict` flags.
 - Build and test from the repository root with the global `build-run` skill: `TMPDIR="$(eyebuild dir tmp)" eyebuild swift <purpose> -- test`, so build artifacts stay in `eyebuild`-managed directories instead of `.build/` inside the repository. Remove temporary purpose directories with `eyebuild rm <purpose>` when finished.
-- Strict lint runs from the repository root: `swiftlint lint --strict --quiet`. The root [.swiftlint.yml](.swiftlint.yml) sets the linted folders; `BrowserKit`, `browserctl` and `BrowserKitTests` (Swift 5 mode) and, until their violations are fixed, `HubDaemon` and `HubDaemonTests` are excluded.
+- Strict lint runs from the repository root: `swiftlint lint --strict --quiet`. The root [.swiftlint.yml](.swiftlint.yml) sets the linted folders; only `BrowserKit`, `browserctl` and `BrowserKitTests` (Swift 5 mode) are excluded, and `SwiftLintTests` fails when the linted file count differs from the Swift files of the other folders.
 - Write repository documentation, specs, commit messages and agent handoffs or reports in English. Communicate with the user in Korean.
 - Report unverified assumptions and any failed checks verbatim; never claim a build or test passed without running it.
