@@ -23,8 +23,8 @@ Every command takes `--session <name>` (default `$FROLOTH_BROWSER_SESSION`, then
 ## Build and install
 
 Requirements: macOS 15 or later with Xcode (Swift 6.2), and the sibling `TerminalUI` package (see
-`Package.swift`). Build outputs go to `/Volumes/eyedisk/build` through `eyebuild`; do not create `.build/`
-inside the repository.
+`Package.swift`). Build outputs go to `eyebuild`-managed directories; do not create `.build/` inside the
+repository.
 
 ```bash
 # Xcode (primary): shared scheme "FrolothBrowser" builds froloth-browser, froloth-browserd, and ab-fake-browser
@@ -32,8 +32,9 @@ eyebuild xcode-check FrolothBrowser.xcworkspace
 xed FrolothBrowser.xcworkspace
 
 # Command line
-TMPDIR=/Volumes/eyedisk/tmp eyebuild swift dev -- build
-AB="$(TMPDIR=/Volumes/eyedisk/tmp eyebuild swift dev -- build --show-bin-path | tail -1)/froloth-browser"
+export TMPDIR="$(eyebuild dir tmp)"
+eyebuild swift dev -- build
+AB="$(eyebuild swift dev -- build --show-bin-path | tail -1)/froloth-browser"
 
 # Release tarball and SHA-256 manifest (see docs/adr/0008-distribution-and-binary-name.md)
 scripts/package-release.sh [--version X.Y.Z] [--output DIR] [--keep-build]
@@ -201,7 +202,7 @@ and commands are only added.
 ## Testing
 
 ```bash
-TMPDIR=/Volumes/eyedisk/tmp eyebuild swift dev -- test
+TMPDIR="$(eyebuild dir tmp)" eyebuild swift dev -- test
 swiftlint lint --strict --config .swiftlint.yml
 ```
 

@@ -37,8 +37,8 @@ for tool in eyebuild perl; do
 done
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-export TMPDIR=/Volumes/eyedisk/tmp
-mkdir -p "$TMPDIR"
+TMPDIR="$(eyebuild dir latency-tmp)"
+export TMPDIR
 
 work=""
 server=""
@@ -51,6 +51,7 @@ cleanup() {
         wait "$server" 2> /dev/null || true
     fi
     if [[ -n "$work" ]]; then rm -rf "$work"; fi
+    eyebuild rm latency-tmp > /dev/null 2>&1 || true
     if [[ "$keep_build" == false ]]; then eyebuild rm "$purpose" > /dev/null 2>&1 || true; fi
 }
 trap cleanup EXIT

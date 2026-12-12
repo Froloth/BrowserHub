@@ -29,11 +29,7 @@ let terminalUIDependency: Package.Dependency = {
     if let gitURL = Context.environment["TERMINAL_UI_GIT_URL"], !gitURL.isEmpty {
         return .package(url: gitURL, branch: "main")
     }
-    let localToolsPath = "/Volumes/eyedisk/develop/tools/TerminalUI"
-    if FileManager.default.fileExists(atPath: localToolsPath + "/Package.swift") {
-        return .package(path: localToolsPath)
-    }
-    return .package(url: "https://github.com/Froloth/TerminalUI.git", from: "0.2.1")
+    return .package(url: "https://github.com/Froloth/TerminalUI.git", from: "0.2.2")
 }()
 
 let package = Package(

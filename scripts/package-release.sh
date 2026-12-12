@@ -2,7 +2,7 @@
 # Builds release froloth-browser and froloth-browserd and packs them, with README.md and the frozen
 # schema-v1.json, into a versioned tarball plus a SHA-256 manifest.
 #
-# Build products stay under /Volumes/eyedisk/build (eyebuild); nothing is written inside the repository.
+# Build products and staging stay in eyebuild-managed directories; nothing is written inside the repository.
 #
 # Usage: scripts/package-release.sh [--version X.Y.Z] [--output DIR] [--keep-build]
 #   --version     Release version. Defaults to BuildIdentity.version in Sources/ABSystem/BuildIdentity.swift.
@@ -12,7 +12,7 @@ set -euo pipefail
 
 readonly BUILD_PURPOSE="release-pkg"
 readonly DIST_PURPOSE="release-dist"
-readonly EYEDISK="/Volumes/eyedisk"
+readonly STAGING_PURPOSE="release-staging"
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 version=""
@@ -35,8 +35,6 @@ while [[ $# -gt 0 ]]; do
 done
 
 command -v eyebuild >/dev/null || fail "eyebuild is not on PATH"
-[[ -d "$EYEDISK" ]] || fail "$EYEDISK is not mounted; refusing to build on the internal disk"
-df -h "$EYEDISK" | tail -1
 
 if [[ -z "$version" ]]; then
     version="$(sed -n 's/.*static let version = "\(.*\)".*/\1/p' "$repo_root/Sources/ABSystem/BuildIdentity.swift")"
@@ -48,12 +46,14 @@ name="froloth-browser-${version}-${platform}"
 schema="$repo_root/Tests/Fixtures/schema-v1.json"
 [[ -f "$schema" ]] || fail "missing $schema"
 
-mkdir -p "$EYEDISK/tmp"
-export TMPDIR="$EYEDISK/tmp"
+# eyebuild refuses to run when its build volume is missing, so nothing falls back to the internal disk.
+TMPDIR="$(cd "$repo_root" && eyebuild dir "$STAGING_PURPOSE")"
+export TMPDIR
 staging="$(mktemp -d "$TMPDIR/ab-release.XXXXXX")"
 
 cleanup() {
     rm -rf "$staging"
+    (cd "$repo_root" && eyebuild rm "$STAGING_PURPOSE" >/dev/null 2>&1) || true
     if [[ $keep_build -eq 0 ]]; then
         (cd "$repo_root" && eyebuild rm "$BUILD_PURPOSE" >/dev/null 2>&1) || true
     fi
