@@ -280,7 +280,7 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 
 - [x] 변경: BrowserKit에 `HostedEngine`(데몬 확장이 `browser` 도구에 더하는 엔진)을 두고, `HubDaemon`의 `AutomatedChromeEngine`이 BrowserKit `CDPEngine`을 자동 Chrome 세션의 활성 탭 위에서 돌린다(`CDPTransport` 어댑터, BH-7.3에서 미룸). 이동·탭·세션 닫기는 라우터 명령(`page.open`, `tab.*`, `session.close`)으로 보내 정책·임대·기록·관문 검사를 그대로 받는다. `click`·`fill`·`key`는 먼저 제어 임대를 확인하고, CDP 명령마다 세션 대기열에서 다시 확인하며, 끝나면 관문(CAPTCHA·사람 확인)을 검사한다. CDP 명령은 `CDPEngine`이 쓰는 9개만 허용하고, `Runtime.evaluate`는 격리 월드(`contextId`)가 있어야 한다. 대기열 자원은 `browser:automated_chrome/<session>`이고 데몬 공용 엔진 잠금 밖에서 돈다. 결과마다 사이트가 자동화를 알 수 있다는 줄을 붙인다.
 - [x] 단위: `HubDaemonTests`(가짜 데몬으로 어댑터 11개), `BrowserKitTests`(`HostedEngines` 4개, 도구 정의), `scripts/check-mcp-tools.py`(mac-cu에 엔진 1개·`session` 1개만 더함, 228바이트 증가, 상한 256).
-- [ ] 실제: `automated_chrome`으로 `browser` 도구 실행, 호출당 지연 측정, 같은 탭에서 BrowserHub 격리 월드와 FrolothBrowser 격리 월드의 공존, 정리 뒤 Chrome·데몬 0개.
+- [x] 실제(2026-12-12, `scripts/automated-chrome-live-check.py`, 임시 `BROWSERHUB_HOME`, 감시 스레드 마감 300초·메인 Chrome 1개): `automated_chrome`으로 `open`·`page`·`fill`·`click`·`js`·`quit`가 동작했고, 가려진 버튼 클릭은 입력 전에 거부됐다. 같은 탭에서 FrolothBrowser 명령(`snapshot`, `eval`)과 `browser` 도구 `js`를 번갈아 실행해 두 격리 월드가 함께 동작했다. FrolothBrowser 명령으로 탭을 바꾼 뒤에도 `js`가 새 탭의 월드를 다시 만들어 맞는 문서를 읽었다. 데몬을 거친 호출당 지연(20회, p50/최대): `page` 1.3/2.0 ms, `js` 0.5/1.8 ms, `click` 13.9/18.7 ms. 첫 `open`(데몬·Chrome·세션 시작)은 1706 ms. `signals.html` 신호는 1개(`navigator.webdriver`)로 이전 측정과 같다. `quit`와 데몬 종료 뒤 이 홈의 Chrome·데몬은 0개였다.
 
 #### BH-7.4b 명령 이동
 
