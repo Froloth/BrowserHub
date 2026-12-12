@@ -45,6 +45,8 @@ struct TelemetryIntegrationTests {
 
     @Test func consoleMessagesAndExceptionsAreRecorded() async throws {
         try await withPage("/telemetry.html", signals: nil) { page, _ in
+            // Capture is off by default; turning it on reports the messages the page logged before.
+            #expect(try await page.setConsoleCapture(true))
             _ = try await page.click(target: .css("#fetch"))
             _ = try await page.click(target: .css("#boom"))
             let entries = try await Self.consoleEntries(of: page, atLeast: 4)

@@ -23,13 +23,8 @@ extension BrowserPage {
     public func gateEvidence(timeout: Duration = .seconds(2)) async -> GateEvidence? {
         guard attached, openDialog == nil else { return nil }
         let deadline = clock.now + timeout
-        let response = try? await sendWithDeadline(deadline, what: "gate detection") { [self] in
-            try await self.send(
-                "Runtime.evaluate",
-                params: ["expression": .string(Self.gateEvidenceScript), "returnByValue": true],
-                sessionID: self.mainSessionID
-            )
-        }
+        let response = try? await evaluateInMainFrame(
+            Self.gateEvidenceScript, deadline: deadline, what: "gate detection")
         guard let value = response?["result"]?["value"], value["url"]?.stringValue != nil else { return nil }
         return Self.gateEvidence(from: value)
     }
@@ -203,9 +198,15 @@ extension BrowserPage {
         var sessionID = mainSessionID
         // A page nests frames a few levels deep at most; the bound keeps a broken page from looping.
         for _ in 0..<8 {
-            guard let active = try? await sendAllowingRemoteFailure(
-                "Runtime.evaluate", params: ["expression": "document.activeElement", "returnByValue": false],
-                sessionID: sessionID),
+            guard let frameID = rootFrameID(ofSession: sessionID),
+                let contextID = try? await isolatedContextID(frameID: frameID, sessionID: sessionID),
+                let active = try? await sendAllowingRemoteFailure(
+                    "Runtime.evaluate",
+                    params: [
+                        "expression": "document.activeElement", "returnByValue": false,
+                        "contextId": .number(Double(contextID))
+                    ],
+                    sessionID: sessionID),
                 let objectID = active["result"]?["objectId"]?.stringValue,
                 let described = try? await sendAllowingRemoteFailure(
                     "DOM.describeNode", params: ["objectId": .string(objectID)], sessionID: sessionID),

@@ -14,7 +14,8 @@ extension CommandCatalog {
             .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet,
             .cookieDelete, .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear,
             .downloadList, .downloadWait, .pageUpload, .pagePDF,
-            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .networkList, .networkClear, .consoleList, .consoleClear, .consoleCapture,
+            .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
@@ -37,7 +38,8 @@ extension CommandCatalog {
             .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
             .downloadWait, .pageUpload, .pagePDF,
-            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .networkList, .networkClear, .consoleList, .consoleClear, .consoleCapture,
+            .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
             .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
@@ -57,7 +59,8 @@ extension CommandCatalog {
             .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
             .downloadWait, .pageUpload, .pagePDF,
-            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .networkList, .networkClear, .consoleList, .consoleClear, .consoleCapture,
+            .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
@@ -79,7 +82,8 @@ extension CommandCatalog {
             .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
             .downloadWait, .pageUpload, .pagePDF,
-            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .networkList, .networkClear, .consoleList, .consoleClear, .consoleCapture,
+            .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
@@ -100,7 +104,8 @@ extension CommandCatalog {
             .tabSwitch, .tabClose, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet, .cookieDelete,
             .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList,
             .downloadWait, .pageUpload, .pagePDF,
-            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .networkList, .networkClear, .consoleList, .consoleClear, .consoleCapture,
+            .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
@@ -121,7 +126,8 @@ extension CommandCatalog {
             .pageForward, .pageReload, .dialogStatus, .dialogAccept, .dialogDismiss, .cookieList, .cookieSet,
             .cookieDelete, .cookieClear, .storageList, .storageGet, .storageSet, .storageDelete, .storageClear,
             .downloadList, .downloadWait, .pageUpload, .pagePDF,
-            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .networkList, .networkClear, .consoleList, .consoleClear, .consoleCapture,
+            .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
@@ -148,7 +154,10 @@ extension CommandCatalog {
     private static let daemonStopDescriptor = CommandDescriptor(
         method: .daemonStop, summary: "Close every session and stop the daemon.", isMutating: true, parameters: [])
     private static let sessionOpenDescriptor = CommandDescriptor(
-        method: .sessionOpen, summary: "Start the session's browser, or reuse it.", isMutating: true,
+        method: .sessionOpen,
+        summary: "Start the session's browser, or reuse it. It is a dedicated Chrome that sites can recognize as "
+            + "automated (navigator.webdriver is true; headless reports HeadlessChrome in its user agent).",
+        isMutating: true,
         parameters: [
             sessionParameter,
             CommandParameter(
@@ -267,12 +276,19 @@ extension CommandCatalog {
             includeSnapshotParameter,
             timeoutParameter
         ])
+    private static let worldParameter = CommandParameter(
+        "world", .string, isRequired: false,
+        summary: "Where the script runs: isolated (default, invisible to the page) or main (shares the page's "
+            + "globals; pages can detect it).")
     private static let pageEvalDescriptor = CommandDescriptor(
-        method: .pageEval, summary: "Evaluate a JavaScript expression in the page.", isMutating: true,
+        method: .pageEval,
+        summary: "Evaluate a JavaScript expression in the page's isolated world: it sees the DOM, not page variables.",
+        isMutating: true,
         parameters: [
             sessionParameter,
             tabParameter,
             CommandParameter("expression", .string, summary: "JavaScript expression to evaluate."),
+            worldParameter,
             timeoutParameter
         ])
 
@@ -315,7 +331,8 @@ extension CommandCatalog {
             CommandParameter("load", .boolean, isRequired: false, summary: "Wait for document load completion."),
             CommandParameter(
                 "fn", .string, isRequired: false,
-                summary: "JavaScript predicate expression returning truthy when done."),
+                summary: "JavaScript predicate expression returning truthy when done; runs in the isolated world."),
+            worldParameter,
             timeoutParameter
         ])
     private static let pageScreenshotDescriptor = CommandDescriptor(

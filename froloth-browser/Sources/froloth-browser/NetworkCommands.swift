@@ -73,7 +73,7 @@ struct ConsoleCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "console",
         abstract: "Inspect the console messages and uncaught exceptions of a tab.",
-        subcommands: [List.self, Clear.self]
+        subcommands: [List.self, Clear.self, Capture.self]
     )
 
     struct List: ABCommand {
@@ -108,7 +108,11 @@ struct ConsoleCommand: AsyncParsableCommand {
                 }
                 return line
             }
-            let text = lines.isEmpty ? "no console messages" : lines.joined(separator: "\n")
+            var text = lines.isEmpty ? "no console messages" : lines.joined(separator: "\n")
+            if result.capturing == false {
+                text += "\npage console capture is off; `console capture on` records page messages "
+                    + "(pages can detect it)"
+            }
             return try CommandOutput(result, text: text)
         }
     }
@@ -124,6 +128,41 @@ struct ConsoleCommand: AsyncParsableCommand {
         func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
             try await CLIValidation.clear(
                 .consoleClear, tab: tab, options: options, context: context, noun: "console messages")
+        }
+    }
+}
+
+extension ConsoleCommand {
+    struct Capture: ABCommand {
+        static let configuration = CommandConfiguration(
+            abstract: CommandCatalog.descriptor(for: .consoleCapture).summary)
+        static let commandName = "console capture"
+        @OptionGroup var options: GlobalOptions
+
+        @Argument(help: "on or off.")
+        var state: String
+
+        @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+        var tab: String?
+
+        func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
+            let enabled: Bool
+            switch state.lowercased() {
+            case "on": enabled = true
+            case "off": enabled = false
+            default: throw ABError(.invalidArguments, "console capture takes on or off")
+            }
+            let session = try options.sessionID(environment: context.environment)
+            let params = ConsoleCaptureParams(session: session, tab: try CLIValidation.tabID(tab), enabled: enabled)
+            let result = try await CLIValidation.withExistingSession(
+                session, in: context
+            ) { connection throws(ABError) in
+                try await connection.call(.consoleCapture, params: params, as: ConsoleCaptureResult.self)
+            }
+            var text = "console capture \(result.capturing ? "on" : "off") for \(result.tab)"
+            if !result.changed { text += " (unchanged)" }
+            if result.capturing { text += "; pages can detect it (Runtime.enable)" }
+            return try CommandOutput(result, text: text)
         }
     }
 }

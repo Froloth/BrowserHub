@@ -140,7 +140,7 @@ extension TUISessionController {
 // MARK: - Intents
 
 extension TUISessionController {
-    func perform(_ intent: BrowserTUIIntent) async {
+    func perform(_ intent: BrowserTUIIntent, typedIntoPage: Bool) async {
         switch intent {
         case .refresh:
             await reload()
@@ -168,7 +168,7 @@ extension TUISessionController {
         default:
             // Page actions and the tab actions `newTab` and `closeTab` go through `control.humanInput`:
             // the daemon holds `tab.new` and `tab.close` back while a person has the lease.
-            await act(intent)
+            await act(intent, typedIntoPage: typedIntoPage)
         }
     }
 
@@ -223,18 +223,16 @@ extension TUISessionController {
     }
 
     /// One action of the person on the page. The summary the daemon answers with is already redacted.
-    /// A key sent from pixel insert mode reads nothing back: the event it causes does.
-    private func act(_ intent: BrowserTUIIntent) async {
+    /// A key sent from pixel insert mode reads nothing back and leaves the status line alone: the
+    /// event it causes shows on the page.
+    private func act(_ intent: BrowserTUIIntent, typedIntoPage: Bool) async {
         guard let params = intent.humanInput(session: session, owner: owner) else { return }
         store.commit { $0.isBusy = true }
         do {
             let result = try await call { connection throws(ABError) in
                 try await connection.call(.controlHumanInput, params: params, as: HumanInputResult.self)
             }
-            store.commit { state in
-                state.isBusy = false
-                state.status = TUIText.sanitized(result.summary)
-            }
+            store.commit { $0.finishHumanInput(summary: result.summary, typedIntoPage: typedIntoPage) }
         } catch {
             fail(error)
             return

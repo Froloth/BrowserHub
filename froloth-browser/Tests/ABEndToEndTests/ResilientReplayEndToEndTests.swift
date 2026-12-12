@@ -146,7 +146,7 @@ struct ResilientReplayEndToEndTests {
         #expect(try replayed.envelope().data?["resolvedRefs"] == 2)
         // The bare ref and the ref whose selector is gone clicked a button that was not there when the
         // steps were recorded, and so did the first of the many buttons.
-        let summary = try cli.run("eval", "summary()", "--session", "replay2").stdout
+        let summary = try cli.run("eval", "--main-world", "summary()", "--session", "replay2").stdout
         #expect(summary == "visit=3&add=1&promo=3&hover=0&item=&color=r&drop=none&y=0\n")
     }
 

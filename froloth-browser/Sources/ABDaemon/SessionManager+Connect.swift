@@ -56,8 +56,9 @@ extension SessionManager {
         } catch {
             throw ABError(.internalError, "cannot create the session directory: \(error)")
         }
+        // The browser belongs to the user: its download settings stay as they are, so downloads are not
+        // tracked in a connected session.
         let browser = try await ExternalBrowserAttacher.connect(endpoint: endpoint, group: group)
-        try await enableDownloads(of: browser, session: id)
         let info = Self.info(id, profile: nil, policy: policy, browser: browser)
         sessions[id] = Entry(
             info: info, browser: browser, queue: SessionCommandQueue(), lastUsed: clock.now, policy: policy)

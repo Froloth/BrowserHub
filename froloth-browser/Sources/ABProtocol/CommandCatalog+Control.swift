@@ -14,7 +14,8 @@ extension CommandCatalog {
             .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept,
             .dialogDismiss, .cookieList, .cookieSet, .cookieDelete, .cookieClear, .storageList, .storageGet,
             .storageSet, .storageDelete, .storageClear, .downloadList, .downloadWait, .pageUpload, .pagePDF,
-            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .networkList, .networkClear, .consoleList, .consoleClear, .consoleCapture,
+            .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .sessionResume, .sessionRelaunch, .sessionConnect, .pageScreencast, .networkHar, .traceStart, .traceStop,
             .recordStart, .recordStop, .recordStatus, .pageHover, .pageSelect, .pageDrag, .pageScroll:

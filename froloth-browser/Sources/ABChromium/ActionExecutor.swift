@@ -139,7 +139,7 @@ enum ActionExecutor {
     ) async throws(ABError) {
         let element = try state.element(for: "mouseClick")
         if state.isSelectOptionClick {
-            try await selectOptionElement(element, on: page)
+            try await chooseOptions(.option, in: element, on: page)
             return
         }
         guard let point = state.clickPoint else {
@@ -205,36 +205,15 @@ enum ActionExecutor {
 // MARK: - Input dispatch
 
 extension ActionExecutor {
-    private static let selectOptionScript = """
-        function() {
-          const select = this.closest('select');
-          if (!select) return false;
-          this.selected = true;
-          select.dispatchEvent(new Event('input', { bubbles: true }));
-          select.dispatchEvent(new Event('change', { bubbles: true }));
-          return true;
-        }
-        """
-
+    /// Reads what kind of field the target is. It changes nothing: a select is chosen with the keyboard or
+    /// the mouse, and a field without a trusted way to set it is refused.
     private static let fillPreparationScript = """
-        function(val) {
+        function() {
           const tag = (this.tagName || '').toUpperCase();
-          if (tag === 'SELECT') {
-            const options = Array.from(this.options || []);
-            const match = options.find(o => o.value === val || (o.textContent || '').trim() === val);
-            if (!match) return { kind: 'select-missing' };
-            match.selected = true;
-            this.dispatchEvent(new Event('input', { bubbles: true }));
-            this.dispatchEvent(new Event('change', { bubbles: true }));
-            return { kind: 'done' };
-          }
+          if (tag === 'SELECT') return { kind: 'select' };
           const type = (this.type || '').toLowerCase();
-          if (tag === 'INPUT' && ['date', 'color', 'range', 'time', 'month', 'week'].includes(type)) {
-            const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
-            desc.set.call(this, val);
-            this.dispatchEvent(new Event('input', { bubbles: true }));
-            this.dispatchEvent(new Event('change', { bubbles: true }));
-            return { kind: 'done' };
+          if (tag === 'INPUT' && ['date', 'datetime-local', 'color', 'range', 'time', 'month', 'week'].includes(type)) {
+            return { kind: 'unsupported', type: type };
           }
           return {
             kind: 'text',
@@ -293,34 +272,23 @@ extension ActionExecutor {
         }
     }
 
-    private static func selectOptionElement(
-        _ element: BrowserPage.ResolvedElement,
-        on page: isolated BrowserPage
-    ) async throws(ABError) {
-        let ok = try await PageInspector.callElementFunction(
-            element.objectID, selectOptionScript, sessionID: element.sessionID, on: page)
-        guard ok.boolValue == true else {
-            throw ABError(.actionFailed, "option element has no parent select")
-        }
-    }
-
     private static func clearAndFill(
         _ element: BrowserPage.ResolvedElement,
         value: String,
         on page: isolated BrowserPage
     ) async throws(ABError) {
         let prep = try await PageInspector.callElementFunction(
-            element.objectID,
-            fillPreparationScript,
-            arguments: [.string(value)],
-            sessionID: element.sessionID,
-            on: page
-        )
+            element.objectID, fillPreparationScript, sessionID: element.sessionID, on: page)
         switch prep["kind"]?.stringValue {
-        case "done":
+        case "select":
+            try await chooseOptions(.values([value]), in: element, on: page)
             return
-        case "select-missing":
-            throw ABError(.actionFailed, "no option matches the fill value", hint: "fill with an option value or label")
+        case "unsupported":
+            let type = prep["type"]?.stringValue ?? "this"
+            throw ABError(
+                .actionFailed,
+                "fill does not set \(type) inputs: the browser has no trusted input that sets their value at once",
+                hint: "click the field and enter it with `type` and `press` (arrow keys move a range)")
         default:
             break
         }

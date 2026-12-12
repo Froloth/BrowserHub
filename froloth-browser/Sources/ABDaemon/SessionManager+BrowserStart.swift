@@ -76,7 +76,9 @@ extension SessionManager {
                 protocolVersion: browser.version.protocolVersion,
                 // A browser started elsewhere has no process of ours: 0 stands for "not known".
                 pid: browser.process?.pid ?? 0,
-                headless: browser.headless
+                headless: browser.headless,
+                // A connected browser shows what its own launch flags show; only ours is known.
+                detectable: browser.isExternal ? nil : BrowserInfo.automationSignals(headless: browser.headless)
             ),
             policy: policy.config.isPermissive ? nil : policy.config
         )

@@ -13,7 +13,7 @@ Phases 1–4 are complete, covering headless/headed Chromium driving over CDP, a
 | Pages | `open`, `back`, `forward`, `reload`, `snapshot`, `click`, `fill`, `type`, `press`, `hover`, `select`, `drag`, `scroll`, `wait`, `eval`, `get`, `screenshot`, `pdf`, `upload` |
 | Tabs and dialogs | `tab list/new/switch/close`, `dialog status/accept/dismiss` |
 | State | `cookie …`, `storage …`, `download list`, `session open/list/close/resume/relaunch`, `connect` |
-| Telemetry | `network list/clear/har`, `console list/clear`, `route add/list/remove/clear`, `emulate viewport/ua/reset`, `events`, `trace start/stop` |
+| Telemetry | `network list/clear/har`, `console list/clear/capture`, `route add/list/remove/clear`, `emulate viewport/ua/reset`, `events`, `trace start/stop` |
 | Recording | `record start/stop/status`, `replay` |
 | People | `request-human`, `takeover`, `handback`, `wait --for human-done`, `tui [url]` |
 | Integration | `mcp`, `schema`, `daemon status/stop`, `install` |
@@ -58,6 +58,8 @@ directory; your everyday profile is never used.
 ```
 
 `connect` accepts loopback endpoints only. Closing that session disconnects and leaves the browser running.
+froloth-browser does not change a connected browser's download settings, so `download list` and
+`wait --download` work only in sessions it starts.
 On macOS, Chrome needs a logged-in desktop session even when headless.
 
 ## Quickstart
@@ -71,8 +73,8 @@ On macOS, Chrome needs a logged-in desktop session even when headless.
 "$AB" get url
 "$AB" snapshot --mode text --max-tokens 400      # Markdown text, cut to a budget
 "$AB" hover @e3                                  # move the pointer over an element
-"$AB" select 'role=combobox[name="Country"]' us  # options by value or label
-"$AB" drag @e5 @e6                               # pointer drag, plus HTML5 drag events when draggable
+"$AB" select 'role=combobox[name="Country"]' us  # options by value or label, chosen with keys or clicks
+"$AB" drag @e5 @e6                               # pointer drag; the browser's own drag-and-drop when draggable
 "$AB" scroll --dy 600                            # wheel at the viewport middle; or over a target, or --x/--y
 "$AB" tab new https://example.test/docs && "$AB" tab list
 "$AB" session close
@@ -85,6 +87,24 @@ With `--json`, stdout carries exactly one envelope:
 `{"v":1,"ok":true,"command":"…","data":{…}}` or `{"v":1,"ok":false,"command":"…","error":{"code":…}}`.
 Exit codes: 0 success, 1 action failed, 2 usage, 3 timeout, 4 target not found, 5 navigation,
 6 policy blocked, 7 human required, 8 session, 9 browser, 10 daemon, 130 interrupted.
+
+## What sites can detect
+
+The browser that `session open` starts is a work engine for agent-only tasks and the terminal browser.
+Sites can tell it is automated: `navigator.webdriver` is `true`, and headless Chrome reports
+`HeadlessChrome` in its user agent. `session open` prints these signals (`browser.detectable` in
+`--json`), and nothing tries to hide them. Use your own browser for work that must not look automated.
+
+Within that, froloth-browser adds no further traces by default:
+
+- Input is trusted (`Input.*`): clicks, keys, `select` (keyboard type-ahead or list-box clicks), and
+  drag-and-drop (the browser's own drag). `fill` refuses date, time, color, and range inputs; enter them
+  with `type` and `press`.
+- Scripts run in an isolated world that sees the DOM but not page variables. `eval --main-world` and
+  `wait --fn … --main-world` run beside the page's scripts, which pages can detect; `eval` reports the
+  `world` it used.
+- `Runtime.enable` is not sent. `console list` shows page messages only after `console capture on`
+  (per tab; pages can detect it; a relaunch turns it off again).
 
 ## Security and human takeover
 

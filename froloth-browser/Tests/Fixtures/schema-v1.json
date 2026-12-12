@@ -75,7 +75,7 @@
           "summary": "False shows a browser window. A new session runs headless."
         }
       ],
-      "summary": "Start the session's browser, or reuse it."
+      "summary": "Start the session's browser, or reuse it. It is a dedicated Chrome that sites can recognize as automated (navigator.webdriver is true; headless reports HeadlessChrome in its user agent)."
     },
     {
       "mcpTool": "session_list",
@@ -539,7 +539,13 @@
           "kind": "string",
           "name": "fn",
           "required": false,
-          "summary": "JavaScript predicate expression returning truthy when done."
+          "summary": "JavaScript predicate expression returning truthy when done; runs in the isolated world."
+        },
+        {
+          "kind": "string",
+          "name": "world",
+          "required": false,
+          "summary": "Where the script runs: isolated (default, invisible to the page) or main (shares the page's globals; pages can detect it)."
         },
         {
           "kind": "integer",
@@ -574,13 +580,19 @@
           "summary": "JavaScript expression to evaluate."
         },
         {
+          "kind": "string",
+          "name": "world",
+          "required": false,
+          "summary": "Where the script runs: isolated (default, invisible to the page) or main (shares the page's globals; pages can detect it)."
+        },
+        {
           "kind": "integer",
           "name": "timeoutMs",
           "required": false,
           "summary": "Timeout in milliseconds."
         }
       ],
-      "summary": "Evaluate a JavaScript expression in the page."
+      "summary": "Evaluate a JavaScript expression in the page's isolated world: it sees the DOM, not page variables."
     },
     {
       "mcpTool": "page_screenshot",
@@ -1446,7 +1458,7 @@
           "summary": "Keep only the newest entries, from 1 to 500."
         }
       ],
-      "summary": "List the console messages and uncaught exceptions of a tab."
+      "summary": "List the console messages and uncaught exceptions of a tab. Page messages are recorded only while `console.capture` is on; browser log entries always are."
     },
     {
       "mcpTool": "console_clear",
@@ -2346,6 +2358,32 @@
         }
       ],
       "summary": "Turn the mouse wheel over an element, a viewport point, or the page."
+    },
+    {
+      "mcpTool": "console_capture",
+      "method": "console.capture",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "boolean",
+          "name": "enabled",
+          "required": true,
+          "summary": "True turns capture on, false turns it off."
+        }
+      ],
+      "summary": "Turn page console and exception capture of a tab on or off. On enables the CDP Runtime domain, which pages can detect; it is off by default."
     }
   ],
   "envelope": {
@@ -2519,7 +2557,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Start the session's browser, or reuse it.",
+      "description": "Start the session's browser, or reuse it. It is a dedicated Chrome that sites can recognize as automated (navigator.webdriver is true; headless reports HeadlessChrome in its user agent).",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -2996,7 +3034,7 @@
         "additionalProperties": false,
         "properties": {
           "fn": {
-            "description": "JavaScript predicate expression returning truthy when done.",
+            "description": "JavaScript predicate expression returning truthy when done; runs in the isolated world.",
             "type": "string"
           },
           "load": {
@@ -3030,6 +3068,10 @@
           "url": {
             "description": "URL substring to wait for.",
             "type": "string"
+          },
+          "world": {
+            "description": "Where the script runs: isolated (default, invisible to the page) or main (shares the page's globals; pages can detect it).",
+            "type": "string"
           }
         },
         "required": [
@@ -3045,7 +3087,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Evaluate a JavaScript expression in the page.",
+      "description": "Evaluate a JavaScript expression in the page's isolated world: it sees the DOM, not page variables.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -3064,6 +3106,10 @@
           "timeoutMs": {
             "description": "Timeout in milliseconds.",
             "type": "integer"
+          },
+          "world": {
+            "description": "Where the script runs: isolated (default, invisible to the page) or main (shares the page's globals; pages can detect it).",
+            "type": "string"
           }
         },
         "required": [
@@ -3992,7 +4038,7 @@
         "openWorldHint": true,
         "readOnlyHint": true
       },
-      "description": "List the console messages and uncaught exceptions of a tab.",
+      "description": "List the console messages and uncaught exceptions of a tab. Page messages are recorded only while `console.capture` is on; browser log entries always are.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -4953,6 +4999,37 @@
       },
       "name": "page_scroll",
       "title": "page.scroll"
+    },
+    {
+      "annotations": {
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "description": "Turn page console and exception capture of a tab on or off. On enables the CDP Runtime domain, which pages can detect; it is off by default.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "description": "True turns capture on, false turns it off.",
+            "type": "boolean"
+          },
+          "session": {
+            "description": "Session name.",
+            "type": "string"
+          },
+          "tab": {
+            "description": "Target tab identifier, such as t1. Defaults to the active tab.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "name": "console_capture",
+      "title": "console.capture"
     }
   ],
   "protocolVersion": 1,

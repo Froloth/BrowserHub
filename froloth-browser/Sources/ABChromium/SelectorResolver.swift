@@ -41,9 +41,8 @@ enum SelectorResolver {
         guard let key = try await matches(target, on: page).first?.key,
             page.frameDocuments[key.document.frameID] == key.document,
             let sessionID = page.frameSessions[key.document.frameID],
-            let resolved = try await page.sendAllowingRemoteFailure(
-                "DOM.resolveNode", params: ["backendNodeId": .number(Double(key.backendNodeID))], sessionID: sessionID),
-            let nodeObjectID = resolved["object"]?["objectId"]?.stringValue,
+            let nodeObjectID = try await page.isolatedObjectID(
+                backendNodeID: key.backendNodeID, frameID: key.document.frameID, sessionID: sessionID),
             let element = try await page.sendAllowingRemoteFailure(
                 "Runtime.callFunctionOn",
                 params: ["objectId": .string(nodeObjectID), "functionDeclaration": .string(elementScript)],

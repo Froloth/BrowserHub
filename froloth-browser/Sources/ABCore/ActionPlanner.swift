@@ -110,6 +110,14 @@ public enum TargetWaitState: String, Sendable, Codable, CaseIterable {
     case detached
 }
 
+/// Where a page script runs. Scripts run in the isolated world by default: they see the DOM but not the page's
+/// own JavaScript, and leave nothing the page can observe. The main world is an explicit opt-in that pages can
+/// detect, because the script shares globals and prototypes with them.
+public enum ScriptWorld: String, Sendable, Equatable, Codable, CaseIterable {
+    case isolated
+    case main
+}
+
 public struct WaitSpec: Sendable, Equatable, Codable {
     public var target: ActionTarget?
     public var state: TargetWaitState
@@ -117,6 +125,8 @@ public struct WaitSpec: Sendable, Equatable, Codable {
     public var urlSubstring: String?
     public var loadComplete: Bool
     public var predicateJS: String?
+    /// Where `predicateJS` runs. Nil means the isolated world.
+    public var predicateWorld: ScriptWorld?
 
     public init(
         target: ActionTarget? = nil,
@@ -124,7 +134,8 @@ public struct WaitSpec: Sendable, Equatable, Codable {
         text: String? = nil,
         urlSubstring: String? = nil,
         loadComplete: Bool = false,
-        predicateJS: String? = nil
+        predicateJS: String? = nil,
+        predicateWorld: ScriptWorld? = nil
     ) {
         self.target = target
         self.state = state
@@ -132,6 +143,7 @@ public struct WaitSpec: Sendable, Equatable, Codable {
         self.urlSubstring = urlSubstring
         self.loadComplete = loadComplete
         self.predicateJS = predicateJS
+        self.predicateWorld = predicateWorld
     }
 
     @discardableResult

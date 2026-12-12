@@ -108,7 +108,7 @@ let package = Package(
             swiftSettings: strict),
         .testTarget(
             name: "ABDaemonTests",
-            dependencies: ["ABCore", "ABCDP", "ABProtocol", "ABDaemon", "ABSystem", nioCore, nioPosix],
+            dependencies: ["ABCore", "ABCDP", "ABProtocol", "ABDaemon", "ABSystem", "ABTransport", nioCore, nioPosix],
             swiftSettings: strict),
         .testTarget(
             name: "ABMCPTests",

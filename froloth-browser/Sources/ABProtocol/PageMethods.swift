@@ -193,6 +193,8 @@ public struct PageWaitParams: Sendable, Equatable, Codable {
     public var url: String?
     public var load: Bool?
     public var fn: String?
+    /// Where `fn` runs. Nil means the isolated world.
+    public var world: ScriptWorld?
     public var timeoutMs: Int?
 
     public init(
@@ -204,6 +206,7 @@ public struct PageWaitParams: Sendable, Equatable, Codable {
         url: String? = nil,
         load: Bool? = nil,
         fn: String? = nil,
+        world: ScriptWorld? = nil,
         timeoutMs: Int? = nil
     ) {
         self.session = session
@@ -214,17 +217,22 @@ public struct PageWaitParams: Sendable, Equatable, Codable {
         self.url = url
         self.load = load
         self.fn = fn
+        self.world = world
         self.timeoutMs = timeoutMs
     }
 
     public func waitSpec() throws(ABError) -> WaitSpec {
-        try WaitSpec(
+        if world != nil, fn == nil {
+            throw ABError(.invalidArguments, "world applies only to a --fn predicate")
+        }
+        return try WaitSpec(
             target: target,
             state: state ?? .visible,
             text: text,
             urlSubstring: url,
             loadComplete: load ?? false,
-            predicateJS: fn
+            predicateJS: fn,
+            predicateWorld: world
         ).validated()
     }
 }
@@ -247,12 +255,17 @@ public struct PageEvalParams: Sendable, Equatable, Codable {
     public var session: SessionID
     public var tab: TabID?
     public var expression: String
+    /// Where the expression runs. Nil means the isolated world.
+    public var world: ScriptWorld?
     public var timeoutMs: Int?
 
-    public init(session: SessionID, tab: TabID? = nil, expression: String, timeoutMs: Int? = nil) {
+    public init(
+        session: SessionID, tab: TabID? = nil, expression: String, world: ScriptWorld? = nil, timeoutMs: Int? = nil
+    ) {
         self.session = session
         self.tab = tab
         self.expression = expression
+        self.world = world
         self.timeoutMs = timeoutMs
     }
 }

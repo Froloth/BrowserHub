@@ -133,12 +133,21 @@ extension BrowserPage {
         case "Page.javascriptDialogOpening", "Page.javascriptDialogClosed":
             handleDialogEvent(event)
             emitDialogSignal(event)
-        case "Page.screencastFrame":
-            handleScreencastFrame(event)
+        case "Page.screencastFrame", "Input.dragIntercepted":
+            handleInputEvent(event)
         default:
             handleTelemetryEvent(event)
         }
         wakeEventWaiters()
+    }
+
+    /// A pixel frame of the screencast, or the data of a drag the browser handed over instead of starting.
+    private func handleInputEvent(_ event: CDPEvent) {
+        if event.method == "Input.dragIntercepted" {
+            interceptedDrag = event.params["data"]
+        } else {
+            handleScreencastFrame(event)
+        }
     }
 
     private func handleLoadingEvent(_ event: CDPEvent) {

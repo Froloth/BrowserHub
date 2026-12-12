@@ -57,11 +57,44 @@ public struct ConsoleListResult: Sendable, Equatable, Codable {
     public var tab: TabID
     public var entries: [ConsoleEntry]
     public var dropped: Int
+    /// Whether page console messages and exceptions are being recorded (`console.capture`). When false,
+    /// `entries` holds browser log entries only.
+    public var capturing: Bool?
 
-    public init(tab: TabID, entries: [ConsoleEntry], dropped: Int) {
+    public init(tab: TabID, entries: [ConsoleEntry], dropped: Int, capturing: Bool? = nil) {
         self.tab = tab
         self.entries = entries
         self.dropped = dropped
+        self.capturing = capturing
+    }
+}
+
+public struct ConsoleCaptureParams: Sendable, Equatable, Codable {
+    public var session: SessionID
+    public var tab: TabID?
+    public var enabled: Bool
+
+    public init(session: SessionID, tab: TabID? = nil, enabled: Bool) {
+        self.session = session
+        self.tab = tab
+        self.enabled = enabled
+    }
+}
+
+/// The result of `console.capture`.
+public struct ConsoleCaptureResult: Sendable, Equatable, Codable {
+    public var tab: TabID
+    public var capturing: Bool
+    /// False when capture was already in the requested state.
+    public var changed: Bool
+    /// What a page can notice while capture is on.
+    public var detectable: [String]
+
+    public init(tab: TabID, capturing: Bool, changed: Bool, detectable: [String]) {
+        self.tab = tab
+        self.capturing = capturing
+        self.changed = changed
+        self.detectable = detectable
     }
 }
 

@@ -68,12 +68,18 @@ public struct PageEvalResult: Sendable, Equatable, Codable {
     public var value: JSONValue
     /// A JavaScript dialog that opened during the script and now blocks the page.
     public var dialog: PendingDialog?
+    /// Where the expression ran. `main` is visible to the page.
+    public var world: ScriptWorld?
 
-    public init(tab: String, url: String, generation: Int, value: JSONValue, dialog: PendingDialog? = nil) {
+    public init(
+        tab: String, url: String, generation: Int, value: JSONValue, dialog: PendingDialog? = nil,
+        world: ScriptWorld? = nil
+    ) {
         self.tab = tab
         self.url = url
         self.generation = generation
         self.value = value
         self.dialog = dialog
+        self.world = world
     }
 }

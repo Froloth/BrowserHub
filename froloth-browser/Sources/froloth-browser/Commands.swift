@@ -113,7 +113,9 @@ struct SessionCommand: AsyncParsableCommand {
                 try await connection.call(.sessionOpen, params: params, as: SessionOpenResult.self)
             }
             return try CommandOutput(
-                result, text: "\(result.created ? "started" : "reused") \(describe(result.session))")
+                result,
+                text: "\(result.created ? "started" : "reused") \(describe(result.session))"
+                    + detectableNote(result.session))
         }
     }
 
@@ -214,4 +216,10 @@ func describe(_ session: SessionInfo) -> String {
         policy += config.allowEval ? "" : " no-eval"
     }
     return "\(session.id) \(session.state.rawValue) \(browser.product) pid \(browser.pid) \(mode)\(profile)\(policy)"
+}
+
+/// Says what lets sites recognize the session's browser as automated, when froloth-browser started it.
+func detectableNote(_ session: SessionInfo) -> String {
+    guard let signals = session.browser.detectable, !signals.isEmpty else { return "" }
+    return "\nsites can tell this browser is automated: " + signals.joined(separator: ", ")
 }

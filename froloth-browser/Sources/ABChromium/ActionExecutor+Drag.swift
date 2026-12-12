@@ -1,13 +1,12 @@
 internal import ABCore
 
-/// Dragging: a pointer drag for canvases, sliders and pointer-event libraries, and HTML5 drag-and-drop
-/// events for `draggable` elements.
+/// Dragging: a pointer drag for canvases, sliders and pointer-event libraries, and the browser's own
+/// HTML5 drag-and-drop for `draggable` elements.
 ///
-/// The HTML5 events are sent by a script, with one `DataTransfer` for the whole drag: `dragstart` and
-/// `drag` on the source, `dragenter` and `dragover` on the destination, `drop` when `dragover` was
-/// accepted (`dragleave` otherwise), and `dragend` on the source. While the pointer moves, a listener
-/// cancels any `dragstart` the browser sends itself, so the page sees each event once and the browser
-/// starts no drag session of its own.
+/// Every event the page sees is one the browser sends. For a draggable source the drag is intercepted
+/// (`Input.setInterceptDrags`): the browser fires `dragstart` and `drag` itself and hands the drag data to
+/// CDP instead of the operating system, and `Input.dispatchDragEvent` delivers `dragenter`, `dragover` and
+/// `drop` to the destination. No script creates or dispatches an event.
 extension ActionExecutor {
     /// A press at `from`, a move, and a release at `to`, in the viewport of one CDP session.
     struct DragGesture {
@@ -26,82 +25,15 @@ extension ActionExecutor {
     /// Moves between the press and the release, the last one on the destination.
     private static let dragMoveSteps = 4
 
-    private static let draggableAncestor = """
-        const draggableOf = (start) => {
-          let node = start;
+    /// Whether the element or an ancestor starts an HTML5 drag. It reads the DOM and changes nothing.
+    private static let isDraggableScript = """
+        function() {
+          let node = this;
           while (node && node.nodeType === 1) {
-            if (node.draggable === true || node.getAttribute('draggable') === 'true') return node;
+            if (node.draggable === true || node.getAttribute('draggable') === 'true') return true;
             node = node.parentElement;
           }
-          return null;
-        };
-        const release = () => {
-          const state = globalThis.__abDrag;
-          if (!state) return;
-          removeEventListener('dragstart', state.block, true);
-          clearTimeout(state.timer);
-          globalThis.__abDrag = null;
-        };
-        """
-
-    /// Returns false for a source that is not draggable. Otherwise cancels the browser's own `dragstart`
-    /// until the drag is done, and for 15 seconds at most.
-    private static let armScript = """
-        function() {
-          \(draggableAncestor)
-          if (!draggableOf(this)) return false;
-          release();
-          const block = (event) => {
-            if (!event.isTrusted) return;
-            event.preventDefault();
-            event.stopImmediatePropagation();
-          };
-          addEventListener('dragstart', block, true);
-          globalThis.__abDrag = { block: block, timer: setTimeout(release, 15000) };
-          return true;
-        }
-        """
-
-    private static let disarmScript = """
-        function() {
-          \(draggableAncestor)
-          release();
-          return true;
-        }
-        """
-
-    private static let synthesizeScript = """
-        function(destination) {
-          \(draggableAncestor)
-          release();
-          const source = draggableOf(this);
-          if (!source || !source.isConnected) return { started: false, dropped: false };
-          const center = (element) => {
-            const box = element.getBoundingClientRect();
-            return { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 };
-          };
-          const data = new DataTransfer();
-          const fire = (element, type, cancelable, point) => element.dispatchEvent(new DragEvent(type, {
-            bubbles: true, cancelable: cancelable, composed: true, view: window, dataTransfer: data,
-            clientX: point.clientX, clientY: point.clientY
-          }));
-          const from = center(source);
-          if (!fire(source, 'dragstart', true, from)) return { started: false, dropped: false };
-          fire(source, 'drag', true, from);
-          let dropped = false;
-          let end = from;
-          if (destination && destination.isConnected) {
-            end = center(destination);
-            fire(destination, 'dragenter', true, end);
-            if (!fire(destination, 'dragover', true, end)) {
-              fire(destination, 'drop', true, end);
-              dropped = true;
-            } else {
-              fire(destination, 'dragleave', false, end);
-            }
-          }
-          fire(source, 'dragend', false, end);
-          return { started: true, dropped: dropped };
+          return false;
         }
         """
 
@@ -193,35 +125,55 @@ extension ActionExecutor {
 
     // MARK: - Gesture
 
-    /// Runs the pointer drag and, when `handles` name a draggable source, the HTML5 events after it.
+    /// Runs the pointer drag. When `handles` name a draggable source, the browser's drag is intercepted and
+    /// dropped on the destination with trusted drag events.
     static func drag(
         _ gesture: DragGesture,
         handles: DragHandles?,
         deadline: ContinuousClock.Instant,
         on page: isolated BrowserPage
     ) async throws(ABError) {
-        var armed: DragHandles?
+        var intercept = false
         if let handles {
             let isDraggable = try await PageInspector.callElementFunction(
-                handles.source, armScript, sessionID: handles.sessionID, on: page)
-            armed = isDraggable.boolValue == true ? handles : nil
+                handles.source, isDraggableScript, sessionID: handles.sessionID, on: page)
+            intercept = isDraggable.boolValue == true
         }
+        guard intercept else {
+            try await pressAndMove(gesture, deadline: deadline, on: page)
+            try await sendButton("mouseReleased", at: gesture.to, gesture: gesture, deadline: deadline, on: page)
+            return
+        }
+        let sessionID = gesture.sessionID
+        _ = try await page.send("Input.setInterceptDrags", params: ["enabled": true], sessionID: sessionID)
+        page.interceptedDrag = nil
         do throws(ABError) {
-            try await dispatchPointerDrag(gesture, deadline: deadline, on: page)
-        } catch {
-            if let armed {
-                _ = try? await PageInspector.callElementFunction(
-                    armed.source, disarmScript, sessionID: armed.sessionID, on: page)
+            try await pressAndMove(gesture, deadline: deadline, on: page)
+            let waitLimit = min(deadline, page.clock.now + .milliseconds(500))
+            while page.interceptedDrag == nil, page.clock.now < waitLimit {
+                await page.waitNextEvent(until: waitLimit)
             }
+            if let data = page.interceptedDrag {
+                for type in ["dragEnter", "dragOver", "drop"] {
+                    let params: JSONValue = [
+                        "type": .string(type), "x": .number(gesture.to.x), "y": .number(gesture.to.y), "data": data
+                    ]
+                    _ = try await page.sendWithDeadline(deadline, what: "drag input") {
+                        try await page.send("Input.dispatchDragEvent", params: params, sessionID: sessionID)
+                    }
+                }
+            }
+            try await sendButton("mouseReleased", at: gesture.to, gesture: gesture, deadline: deadline, on: page)
+        } catch {
+            page.interceptedDrag = nil
+            _ = try? await page.send("Input.setInterceptDrags", params: ["enabled": false], sessionID: sessionID)
             throw error
         }
-        guard let armed else { return }
-        _ = try await PageInspector.callElementFunction(
-            armed.source, synthesizeScript, arguments: [.string(armed.destination)], objectIDArguments: true,
-            sessionID: armed.sessionID, on: page)
+        page.interceptedDrag = nil
+        _ = try? await page.send("Input.setInterceptDrags", params: ["enabled": false], sessionID: sessionID)
     }
 
-    private static func dispatchPointerDrag(
+    private static func pressAndMove(
         _ gesture: DragGesture,
         deadline: ContinuousClock.Instant,
         on page: isolated BrowserPage
@@ -241,7 +193,6 @@ extension ActionExecutor {
                 try await page.send("Input.dispatchMouseEvent", params: params, sessionID: sessionID)
             }
         }
-        try await sendButton("mouseReleased", at: gesture.to, gesture: gesture, deadline: deadline, on: page)
     }
 
     private static func sendButton(

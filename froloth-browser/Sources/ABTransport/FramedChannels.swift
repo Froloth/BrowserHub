@@ -92,6 +92,11 @@ public enum FramedChannels {
         framing: Framing
     ) async throws -> NIOAsyncChannel<FrameChannel, Never> {
         try await ServerBootstrap(group: group)
+            .serverChannelInitializer { channel in
+                channel.eventLoop.makeCompletedFuture {
+                    try channel.pipeline.syncOperations.addHandler(DroppedAcceptHandler())
+                }
+            }
             .bind(unixDomainSocketPath: path, cleanupExistingSocketFile: true) { channel in
                 channel.eventLoop.makeCompletedFuture { try wrap(channel, framing) }
             }
@@ -100,5 +105,20 @@ public enum FramedChannels {
     private static func wrap(_ channel: any Channel, _ framing: Framing) throws -> FrameChannel {
         try channel.pipeline.syncOperations.addHandler(DelimitedFrameHandler(framing))
         return try FrameChannel(wrappingChannelSynchronously: channel)
+    }
+}
+
+/// Keeps a listener open when one incoming connection fails while it is accepted. On Darwin, `fcntl`
+/// on a socket that was just accepted sometimes fails with `EINVAL`, for example when the client has
+/// already closed it (apple/swift-nio#1030). NIO then closes that one socket and keeps listening, but
+/// still passes the error on. Passed on, it would end the stream of accepted connections, and with
+/// it the daemon.
+final class DroppedAcceptHandler: ChannelInboundHandler {
+    typealias InboundIn = any Channel
+    typealias InboundOut = any Channel
+
+    func errorCaught(context: ChannelHandlerContext, error: any Error) {
+        guard !(error is NIOFcntlFailedError) else { return }
+        context.fireErrorCaught(error)
     }
 }

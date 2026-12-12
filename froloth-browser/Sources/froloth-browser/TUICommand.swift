@@ -117,7 +117,9 @@ final class TUISessionController: Sendable {
     private enum Work: Sendable {
         case load
         case refresh
-        case intent(BrowserTUIIntent)
+        /// `typedIntoPage`: the key was typed from pixel insert mode, read when it was sent, since the
+        /// person may have left insert mode by the time the daemon answers.
+        case intent(BrowserTUIIntent, typedIntoPage: Bool)
     }
 
     let store: ObservableStore<BrowserTUIState>
@@ -158,7 +160,8 @@ final class TUISessionController: Sendable {
         BrowserTUIDriver(
             dispatch: { [self] intent in
                 requestCount.withLock { $0 &+= 1 }
-                _ = queue.yield(.intent(intent))
+                let typedIntoPage = store.state.isTypingIntoPage
+                _ = queue.yield(.intent(intent, typedIntoPage: typedIntoPage))
             },
             watch: { [self] in await watch() })
     }
@@ -204,8 +207,8 @@ final class TUISessionController: Sendable {
                     defer { waiting = [] }
                     return waiting
                 })
-            case .intent(let intent):
-                await perform(intent)
+            case let .intent(intent, typedIntoPage):
+                await perform(intent, typedIntoPage: typedIntoPage)
             }
         }
     }

@@ -81,6 +81,11 @@ struct WaitCommand: ABCommand {
     @Option(name: .long, help: "JavaScript predicate expression.")
     var fn: String?
 
+    @Flag(
+        name: .long,
+        help: "Run in the page's main world, which pages can detect; the default world sees only the DOM.")
+    var mainWorld = false
+
     @Flag(name: .long, help: "Wait for the next download to finish instead of a page condition.")
     var download = false
 
@@ -112,7 +117,8 @@ struct WaitCommand: ABCommand {
         let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
         let params = PageWaitParams(
             session: session, tab: parsedTab, target: parsedTarget, state: parsedState,
-            text: text, url: url, load: load ? true : nil, fn: fn, timeoutMs: validatedTimeout)
+            text: text, url: url, load: load ? true : nil, fn: fn, world: mainWorld ? .main : nil,
+            timeoutMs: validatedTimeout)
         _ = try params.waitSpec()
         let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
             try await connection.call(.pageWait, params: params, as: PageWaitResult.self)
@@ -152,6 +158,11 @@ struct EvalCommand: ABCommand {
     @Argument(help: "JavaScript expression to evaluate.")
     var expression: String
 
+    @Flag(
+        name: .long,
+        help: "Run in the page's main world, which pages can detect; the default world sees only the DOM.")
+    var mainWorld = false
+
     @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
     var tab: String?
 
@@ -166,7 +177,8 @@ struct EvalCommand: ABCommand {
             try await connection.call(
                 .pageEval,
                 params: PageEvalParams(
-                    session: session, tab: parsedTab, expression: expression, timeoutMs: validatedTimeout),
+                    session: session, tab: parsedTab, expression: expression, world: mainWorld ? .main : nil,
+                    timeoutMs: validatedTimeout),
                 as: PageEvalResult.self
             )
         }

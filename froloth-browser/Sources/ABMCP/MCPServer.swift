@@ -130,7 +130,10 @@ public struct MCPServer: Sendable {
             "serverInfo": ["name": .string(info.name), "version": .string(info.version)],
             "instructions": """
                 Each tool runs one froloth-browser command. Name a session in every call: session_open starts \
-                its browser, page_snapshot lists element refs (@eN) that page_click and page_fill accept.
+                its browser, page_snapshot lists element refs (@eN) that page_click and page_fill accept. \
+                Sites can tell the browser session_open starts is automated (navigator.webdriver; headless \
+                Chrome names itself in its user agent); nothing hides that. Scripts run in an isolated world \
+                unless world is main, and console capture is off until console_capture turns it on.
                 """
         ]
     }

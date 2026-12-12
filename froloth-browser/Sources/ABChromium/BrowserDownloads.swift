@@ -47,6 +47,11 @@ public actor BrowserDownloads {
         }
     }
 
+    /// Whether downloads are tracked: false for a browser froloth-browser connected to and did not start.
+    var isEnabled: Bool {
+        directory != nil
+    }
+
     public func stop() {
         eventTask?.cancel()
         eventTask = nil

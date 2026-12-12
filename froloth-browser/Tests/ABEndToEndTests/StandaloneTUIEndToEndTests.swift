@@ -99,12 +99,20 @@ struct TerminalScreen {
 /// `froloth-browser tui` on a pseudo-terminal of 120 by 40 cells: what a person types and every byte that
 /// comes back.
 final class TUITerminal {
+    /// How long one `waitFor` waits for the screen.
+    static let waitLimit = Duration.seconds(45)
+
     let process = Process()
     private let pty: PtyPair
+    private let cli: CLI
+    private let started = ContinuousClock.now
     private(set) var output: [UInt8] = []
     private var screen = TerminalScreen()
+    /// Values that a failure report replaces with `[secret]`: what the test types into password fields.
+    var secrets: [String] = []
 
     init(cli: CLI, arguments: [String] = []) throws {
+        self.cli = cli
         pty = try PtyPair(cols: 120, rows: 40)
         var environment = ProcessInfo.processInfo.environment.merging(cli.extraEnvironment) { _, extra in extra }
         environment["FROLOTH_BROWSER_HOME"] = cli.home
@@ -129,28 +137,58 @@ final class TUITerminal {
     }
 
     /// Reads until the screen shows `text`, or with nil until the process ended. Returns the screen.
+    ///
+    /// A wait that runs out writes a report (the wait, the time it took, whether the TUI still runs, the
+    /// screen, and the end of the daemon log) to stderr and to a file, and throws with the report.
     @discardableResult
     func waitFor(_ text: String?) async throws -> String {
-        let deadline = ContinuousClock.now + .seconds(45)
+        let began = ContinuousClock.now
+        let deadline = began + Self.waitLimit
+        defer {
+            let took = ContinuousClock.now - began
+            if took > .seconds(10) {
+                CLI.note("TUI wait for \(Self.label(text)) took \(took)")
+            }
+        }
         while true {
             let read = try pty.readPrimaryNonBlocking()
-            if read.isEmpty {
-                let current = screen.text
-                if text.map(current.contains) ?? !process.isRunning { return current }
-                guard ContinuousClock.now < deadline else {
-                    throw ABError(.timeout, "the TUI never showed \(text ?? "its end"):\n\(current)")
-                }
-                try? await Task.sleep(for: .milliseconds(10))
-                continue
+            if !read.isEmpty {
+                output += read
+                screen.feed(read)
             }
-            output += read
-            screen.feed(read)
             let current = screen.text
             if text.map(current.contains) ?? !process.isRunning { return current }
             guard ContinuousClock.now < deadline else {
-                throw ABError(.timeout, "the TUI never showed \(text ?? "its end"):\n\(current)")
+                throw ABError(.timeout, report(waitingFor: text, since: began))
+            }
+            if read.isEmpty {
+                try? await Task.sleep(for: .milliseconds(10))
             }
         }
+    }
+
+    private static func label(_ text: String?) -> String {
+        text.map { "\"\($0)\"" } ?? "its end"
+    }
+
+    private func report(waitingFor text: String?, since began: ContinuousClock.Instant) -> String {
+        let now = ContinuousClock.now
+        let state = process.isRunning ? "running" : "exited with \(process.terminationStatus)"
+        var lines = [
+            "the TUI never showed \(Self.label(text)) within \(Self.waitLimit) "
+                + "(waited \(now - began), \(now - started) since the TUI started; the TUI is \(state); "
+                + "\(output.count) bytes received)",
+            "--- screen",
+            screen.text,
+            "--- daemon log (last 40 lines)",
+            cli.daemonLogTail(lines: 40)
+        ].joined(separator: "\n")
+        for secret in secrets where !secret.isEmpty {
+            lines = lines.replacingOccurrences(of: secret, with: "[secret]")
+        }
+        let path = CLI.writeDiagnostics(lines, named: "tui-wait")
+        CLI.note("TUI wait failed: \(lines.prefix { $0 != "\n" }) (report: \(path ?? "not written"))")
+        return lines
     }
 }
 
@@ -214,6 +252,7 @@ struct StandaloneTUIEndToEndTests {
         let tui = try TUITerminal(
             cli: cli, arguments: [server.url("/login"), "--mode", "pixel", "--graphics", "half-block"])
         defer { if tui.process.isRunning { tui.process.terminate() } }
+        tui.secrets = [Self.secret]
 
         let drawn = try await tui.waitFor("▀")
         #expect(drawn.contains("[Pixel]") && drawn.contains("┌─ Page (pixel) "))
@@ -237,9 +276,12 @@ struct StandaloneTUIEndToEndTests {
         try tui.type("q")
         try await tui.waitFor(nil)
         #expect(tui.process.terminationStatus == 0)
-        #expect(try cli.run("get", "text", "css=#welcome").stdout == "Welcome, agent@example.test\n")
+        let welcome = try cli.run("get", "text", "css=#welcome")
+        #expect(
+            welcome.stdout == "Welcome, agent@example.test\n",
+            "stderr: \(welcome.stderr)\ndaemon log:\n\(cli.daemonLogTail(lines: 40))")
         let events = try cli.run("events").stdout
-        #expect(events.contains("human typed 1 chars into the page [redacted]"))
+        #expect(events.contains("human typed 1 chars into the page [redacted]"), "events: \(events.suffix(2000))")
         let written = try #require(String(bytes: tui.output, encoding: .utf8))
         for surface in [written, events, signedIn] {
             #expect(!surface.contains("correct-horse") && !surface.contains("battery-staple"))
