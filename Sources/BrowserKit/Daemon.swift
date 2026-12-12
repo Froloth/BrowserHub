@@ -84,7 +84,7 @@ public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double 
             while let msg = reader.next() {
                 if let hello = msg["hello"], let data = try? JSONSerialization.data(withJSONObject: hello),
                    let who = try? JSONDecoder().decode(SessionIdentity.self, from: data) {
-                    session = BrowserSession(identity: who, tool: BrowserTool(devTools: engines, appleEvents: appleEvents), coordination: queue, engineLock: engineLock)
+                    session = BrowserSession(identity: who, tool: BrowserTool(devTools: engines, appleEvents: appleEvents, hosted: daemonExtension?.hostedEngines ?? [:]), coordination: queue, engineLock: engineLock)
                     _ = writeLine(client, ["ok": true])
                 } else if msg["status"] != nil {
                     let snap = queue.snapshot()

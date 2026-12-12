@@ -46,7 +46,17 @@ swift build
 
 Page scripts run only in an isolated world and input goes only through CDP `Input.*`, so nothing is left in the page. `console` and `verify` are not available, `js` runs in the isolated world (DOM only, not page variables), and `fill` does not choose options of select menus. `browserctl --help` lists the actions.
 
-As an MCP server (one `browser` tool, the same arguments as the mac-cu `browser` tool):
+## Try the automated_chrome engine
+
+`automated_chrome` is a headless Chrome per session that the BrowserHub daemon starts on first use (`--session`, default `default`). Sites can tell it is automated (`navigator.webdriver` is `true`, and the user agent says `HeadlessChrome`); every result says so. Use `apple_events` for anything that must not look automated. It shares the daemon's sessions, control lease and write queue with the commands in `froloth-browser/`, and works like `devtools`: page scripts only in an isolated world, input only through CDP `Input.*`.
+
+```sh
+.build/debug/browserctl --engine automated_chrome --session work open https://example.org
+.build/debug/browserctl --engine automated_chrome --session work page
+.build/debug/browserctl --engine automated_chrome --session work quit
+```
+
+As an MCP server (one `browser` tool: the mac-cu `browser` tool's arguments, plus the `automated_chrome` engine and its `session`):
 
 ```sh
 claude mcp add browserhub -- "$PWD/.build/debug/browserctl" mcp

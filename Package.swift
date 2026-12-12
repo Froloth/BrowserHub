@@ -62,7 +62,7 @@ let package = Package(
         // `browser` tool never import it.
         .target(
             name: "HubDaemon",
-            dependencies: ["BrowserKit", "ABCore", "ABDaemon", "ABSystem"],
+            dependencies: ["BrowserKit", "ABCore", "ABProtocol", "ABChromium", "ABDaemon", "ABSystem"],
             path: "Sources/HubDaemon",
             swiftSettings: strict
         ),
@@ -74,7 +74,7 @@ let package = Package(
         ),
         .testTarget(
             name: "HubDaemonTests",
-            dependencies: ["BrowserKit", "HubDaemon", "ABCore", "ABDaemon"],
+            dependencies: ["BrowserKit", "HubDaemon", "ABCore", "ABProtocol", "ABChromium", "ABDaemon"],
             path: "Tests/HubDaemonTests",
             swiftSettings: strict
         ),

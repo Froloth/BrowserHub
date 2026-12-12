@@ -16,6 +16,11 @@ public protocol DaemonExtension: AnyObject {
     var keepsDaemonAlive: Bool { get }
     /// Called once, before the daemon exits for being idle.
     func stop()
+    /// Engines the extension adds to the `browser` tool, by engine name.
+    var hostedEngines: [String: HostedEngine] { get }
+}
+public extension DaemonExtension {
+    var hostedEngines: [String: HostedEngine] { [:] }
 }
 
 /// The first line a client sent, read without taking it off the socket, or nil when the client closed first.

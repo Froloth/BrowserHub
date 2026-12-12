@@ -274,8 +274,18 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 
 ### BH-7.4 명령·MCP를 `browserctl`로
 
-- [ ] 변경: FrolothBrowser 명령을 `browserctl` 하위 명령으로 옮기고, `froloth-browser` 실행 파일을 없앤다. 호환 기간은 없다(소유자 결정): 이름 분기, `--tools froloth-v1`, 환경 변수 별칭을 만들지 않는다. `browser` 도구에는 동작 20개를 그대로 두고 엔진 값 `automated_chrome`과 선택 인자 `session`만 더한다. `ABChromium`이 BrowserKit의 `BrowserEngine`·`CDPTransport`를 따르게 하는 어댑터(BH-7.3에서 미룸)도 여기서 한다.
-- [ ] 단위: `scripts/check-mcp-tools.py`의 `browser` 도구 비교가 소유자 결정과 맞다.
+소유자 결정(BH-7.4 설계 뒤): `browser` 동작 20개는 `browserctl browser <동작>` 아래로 옮기고, FrolothBrowser 명령 69개는 지금 이름 그대로 `browserctl` 최상위에 둔다(`browserctl click 3`처럼 섞어 쓰면 맞는 명령을 알려 주는 오류). 종료 코드는 두 체계를 그대로 둔다(`browser` 아래는 MCP 도구와 같은 결과, 최상위 명령은 2~10). `--batch`, `status`, `daemon`(인자 없으면 실행, `status`·`stop` 하위 명령)은 최상위에 남고, FrolothBrowser 쪽 `mcp`는 없앤다. 세션이 없으면 임시 headless 세션을 자동으로 연다. MCP는 `browser` 도구 하나로 줄이고 HAR·trace·녹화·대화상자·다운로드·사람 인계·프로필 지정은 CLI에서만 한다. TUI는 `browserctl tui`로 둔다. Chrome 경로 변수는 `BROWSERHUB_AUTOMATED_CHROME`이다.
+
+#### BH-7.4a 엔진
+
+- [x] 변경: BrowserKit에 `HostedEngine`(데몬 확장이 `browser` 도구에 더하는 엔진)을 두고, `HubDaemon`의 `AutomatedChromeEngine`이 BrowserKit `CDPEngine`을 자동 Chrome 세션의 활성 탭 위에서 돌린다(`CDPTransport` 어댑터, BH-7.3에서 미룸). 이동·탭·세션 닫기는 라우터 명령(`page.open`, `tab.*`, `session.close`)으로 보내 정책·임대·기록·관문 검사를 그대로 받는다. `click`·`fill`·`key`는 먼저 제어 임대를 확인하고, CDP 명령마다 세션 대기열에서 다시 확인하며, 끝나면 관문(CAPTCHA·사람 확인)을 검사한다. CDP 명령은 `CDPEngine`이 쓰는 9개만 허용하고, `Runtime.evaluate`는 격리 월드(`contextId`)가 있어야 한다. 대기열 자원은 `browser:automated_chrome/<session>`이고 데몬 공용 엔진 잠금 밖에서 돈다. 결과마다 사이트가 자동화를 알 수 있다는 줄을 붙인다.
+- [x] 단위: `HubDaemonTests`(가짜 데몬으로 어댑터 11개), `BrowserKitTests`(`HostedEngines` 4개, 도구 정의), `scripts/check-mcp-tools.py`(mac-cu에 엔진 1개·`session` 1개만 더함, 228바이트 증가, 상한 256).
+- [ ] 실제: `automated_chrome`으로 `browser` 도구 실행, 호출당 지연 측정, 같은 탭에서 BrowserHub 격리 월드와 FrolothBrowser 격리 월드의 공존, 정리 뒤 Chrome·데몬 0개.
+
+#### BH-7.4b 명령 이동
+
+- [ ] 변경: FrolothBrowser 명령을 `browserctl` 최상위로, `browser` 동작을 `browserctl browser` 아래로 옮기고, `froloth-browser` 실행 파일을 없앤다. 호환 기간은 없다: 이름 분기, `--tools froloth-v1`, 환경 변수 별칭을 만들지 않는다. 남은 `FROLOTH_BROWSER_*` 변수는 `BROWSERHUB_*`로 바꾸고 예전 이름은 바꿀 이름을 알려 주는 오류로 끝낸다. README·`--help`에 종료 코드 두 체계를 표로 적는다.
+- [ ] 단위: `SchemaFreezeTests`, 예전 변수 오류, 섞어 쓴 명령의 안내 오류, 스크립트 3개(`apple-events-live-check`, `compare-mac-cu`, `agent-registration-check`)의 인자 해석.
 - [ ] 실제: E2E 스위트를 `browserctl`로 실행.
 
 ### BH-7.5 TUI 타깃

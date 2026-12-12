@@ -5,7 +5,7 @@ import HubDaemon
 // browserctl: runs the BrowserHub `browser` tool from the command line.
 
 let usage = """
-usage: browserctl [--engine apple_events|devtools] [--browser B] <action> [arguments] [options]
+usage: browserctl [--engine apple_events|devtools|automated_chrome] [--browser B] <action> [arguments] [options]
        browserctl [--engine E] [--browser B] --batch   one JSON object of tool arguments per stdin line
        browserctl mcp                            MCP server over stdio with the browser tool
        browserctl status                         sessions holding or waiting for a browser engine
@@ -15,6 +15,8 @@ Engines
                           Needs the browser's "Allow JavaScript from Apple Events" for page actions; tabs work without it.
                           click, fill and key are macOS mouse and key events, so the browser window must be uncovered.
   devtools                a separate Chrome with the BrowserHub profile, on an owned loopback port
+  automated_chrome        a headless Chrome per --session (default "default"), opened on first use; sites can tell
+                          it is automated (navigator.webdriver, HeadlessChrome). quit closes the session.
 
 Actions
   tabs | open <url> | navigate <url> | select_tab <id> | close_tab <id> | back | forward | reload
@@ -26,7 +28,7 @@ Actions
   js <expression>
   screenshot --out <file.jpg>
   network [--filter F] [--limit N] | response_body <request_id> | console [--limit N] | cookies
-  quit                                      closes the Chrome that BrowserHub started (devtools only)
+  quit                                      closes the Chrome that BrowserHub started (devtools, automated_chrome)
 
 Calls go through the BrowserHub daemon (started on demand, exits 60 s after its last client), which owns the Chrome
 and makes write actions of different sessions wait their turn. network covers requests since the daemon attached.

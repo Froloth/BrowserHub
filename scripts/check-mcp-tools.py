@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Compares the `browser` tool of `browserctl mcp` tools/list with mac-cu 3.0.0's, and checks its size.
 
+BrowserHub adds exactly what the owner decided for BH-7.4: the `automated_chrome` engine and its optional `session`
+argument, within ADDED_BYTES more bytes. Everything else must match.
+
 The mac-cu definition comes from mac-pilot `main` main.swift: its schema helpers and the `browser` toolDef are cut out
 and run as a Swift script that prints the JSON, so nothing of mac-cu is built or started and no daemon is reached.
 browserctl answers initialize and tools/list without starting its daemon (only tools/call does).
@@ -13,6 +16,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = "mac-computer-use/skills/mac-computer-use/scripts/mac-cu-src/main.swift"
+ADDED_ENGINES = ["automated_chrome"]
+ADDED_PROPERTIES = {"session": "string"}
+# The engine value, the session property and one description sentence saying sites can detect the automated Chrome.
+ADDED_BYTES = 256
 
 
 def mac_cu_browser(repo, ref):
@@ -65,11 +72,15 @@ def main():
         fails.append(f"tools/list names {[t['name'] for t in tools]}")
     ours = tools[0]
     tp, op = theirs["inputSchema"]["properties"], ours["inputSchema"]["properties"]
-    for key in ("action", "engine"):
-        if tp[key]["enum"] != op[key]["enum"]:
-            fails.append(f"{key} enum differs: {op[key]['enum']} vs {tp[key]['enum']}")
-    if set(tp) != set(op):
+    if tp["action"]["enum"] != op["action"]["enum"]:
+        fails.append(f"action enum differs: {op['action']['enum']} vs {tp['action']['enum']}")
+    if tp["engine"]["enum"] + ADDED_ENGINES != op["engine"]["enum"]:
+        fails.append(f"engine enum is {op['engine']['enum']}, expected mac-cu's plus {ADDED_ENGINES}")
+    if set(tp) | set(ADDED_PROPERTIES) != set(op):
         fails.append(f"properties differ: only BrowserHub {sorted(set(op) - set(tp))}, only mac-cu {sorted(set(tp) - set(op))}")
+    for key, kind in ADDED_PROPERTIES.items():
+        if op.get(key, {}).get("type") != kind:
+            fails.append(f"{key} type {op.get(key, {}).get('type')} vs {kind}")
     for key in set(tp) & set(op):
         if tp[key].get("type") != op[key].get("type"):
             fails.append(f"{key} type {op[key].get('type')} vs {tp[key].get('type')}")
@@ -81,11 +92,12 @@ def main():
     print(f"mac-cu {a.ref} browser: {len(tp['action']['enum'])} actions, engines {tp['engine']['enum']}, {size(theirs)} bytes")
     print(f"BrowserHub browser:   {len(op['action']['enum'])} actions, engines {op['engine']['enum']}, {size(ours)} bytes")
     print(f"BrowserHub initialize instructions: {len(init.get('instructions', ''))} chars")
-    if size(ours) > size(theirs):
-        fails.append(f"tools/list browser definition is larger ({size(ours)} > {size(theirs)} bytes)")
+    if size(ours) > size(theirs) + ADDED_BYTES:
+        fails.append(f"tools/list browser definition grew by {size(ours) - size(theirs)} bytes (limit {ADDED_BYTES})")
     if fails:
         sys.exit("FAIL: " + "; ".join(fails))
-    print("PASS same actions, engines, properties, types and required; no verify; not larger")
+    print(f"PASS mac-cu's actions, engines, properties, types and required plus {ADDED_ENGINES} and {sorted(ADDED_PROPERTIES)}; "
+          f"no verify; {size(ours) - size(theirs)} bytes added (limit {ADDED_BYTES})")
 
 
 if __name__ == "__main__":

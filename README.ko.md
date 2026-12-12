@@ -46,7 +46,17 @@ swift build
 
 페이지 스크립트는 격리된 월드에서만 실행하고 입력은 CDP `Input.*`으로만 보내므로 페이지에 흔적을 남기지 않습니다. `console`과 `verify`는 쓸 수 없고, `js`는 격리된 월드에서 실행되며(DOM만 보이고 페이지 변수는 보이지 않음), `fill`은 선택 메뉴의 항목을 고르지 않습니다. 액션 목록은 `browserctl --help`에 있습니다.
 
-MCP 서버로 쓰기(도구는 `browser` 하나, 인자는 mac-cu `browser` 도구와 같음):
+## automated_chrome 엔진 써 보기
+
+`automated_chrome`은 세션마다 하나씩 BrowserHub 데몬이 처음 쓸 때 띄우는 headless Chrome입니다(`--session`, 기본 `default`). 사이트는 이것이 자동화된 Chrome임을 알 수 있습니다(`navigator.webdriver`가 `true`이고 사용자 에이전트에 `HeadlessChrome`이 있음). 결과마다 이 사실을 적습니다. 자동화로 보이면 안 되는 작업은 `apple_events`로 합니다. `froloth-browser/`의 명령과 데몬의 세션, 제어 임대, 쓰기 대기열을 함께 쓰고, `devtools`처럼 페이지 스크립트는 격리된 월드에서만, 입력은 CDP `Input.*`으로만 보냅니다.
+
+```sh
+.build/debug/browserctl --engine automated_chrome --session work open https://example.org
+.build/debug/browserctl --engine automated_chrome --session work page
+.build/debug/browserctl --engine automated_chrome --session work quit
+```
+
+MCP 서버로 쓰기(도구는 `browser` 하나, 인자는 mac-cu `browser` 도구와 같고 `automated_chrome` 엔진과 그 `session`이 더해짐):
 
 ```sh
 claude mcp add browserhub -- "$PWD/.build/debug/browserctl" mcp

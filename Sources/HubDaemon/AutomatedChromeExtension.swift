@@ -15,6 +15,7 @@ public final class AutomatedChromeExtension: DaemonExtension, Sendable {
     private let shutdown = ShutdownRequest()
     private let hosted = Mutex<HostedDaemon?>(nil)
     private let stopped = Mutex(false)
+    private let automatedChrome = AutomatedChromeEngine()
 
     public init(configuration: DaemonConfiguration) {
         self.configuration = configuration
@@ -35,6 +36,7 @@ public final class AutomatedChromeExtension: DaemonExtension, Sendable {
         switch started {
         case .success(let daemon):
             hosted.withLock { $0 = daemon }
+            automatedChrome.attach(daemon)
         case .failure(let error):
             Self.log("startup failed: \(error.message)")
             Darwin.exit(1)
@@ -54,6 +56,9 @@ public final class AutomatedChromeExtension: DaemonExtension, Sendable {
             Self.signalSources.withLock { $0.append(source) }
         }
     }
+
+    /// The `browser` tool's `automated_chrome` engine, on the same sessions as the JSON-RPC connections.
+    public var hostedEngines: [String: any HostedEngine] { [AutomatedChrome.engine: automatedChrome] }
 
     /// A connection is the engine's when its first line is a JSON-RPC request. BrowserHub's own clients
     /// start with `{"hello": …}` or `{"status": …}` and never send `jsonrpc`.
