@@ -1,8 +1,11 @@
 # BrowserHub Integration Inventory
 
-Status: input for the owner's integration decision, 2026-12-12. Direction set by the owner: BrowserHub is
-the main project and FrolothBrowser's capabilities move into it. No Chrome-parity work starts until the
-integration approach is chosen.
+Status: input for the owner's integration decision, 2026-12-12. Final state set by the owner: the
+FrolothBrowser workspace disappears and everything is merged into BrowserHub. FrolothBrowser's code, tests,
+documentation, Git history and release artifacts (the `froloth-browser` and `froloth-browserd` binary
+names, schema v1, the MCP tool names) move to BrowserHub; then `Froloth/FrolothBrowser` is archived and
+its local checkout and Paseo workspace are removed. New features, including Chrome-parity work, are built
+in BrowserHub after the merge.
 
 Baselines: FrolothBrowser `main` at `07c9e24`, BrowserHub `main` at `c68b6de` (after
 BH-2). BrowserHub was read, not changed. Paths without a prefix are relative to `Sources/` in this
@@ -161,32 +164,168 @@ non-text fields instead of synthesizing events (`BH:CDPEngine.swift:173-185`).
    differ from a person's browser.
 6. Tool contract: 70 tools against one `browser` tool with 20 actions.
 7. Language mode and platforms: Swift 6 strict, macOS 15 and Linux against Swift 5 mode and macOS 26.
+   Per-target language modes can coexist in one package; Linux support ends at the merge because
+   BrowserHub is Mac-only.
+8. License: FrolothBrowser has no license file; BrowserHub is GPL-3.0. Imported code becomes GPL-3.0.
 
 ## 9. Integration options
 
-| Option | What moves | Cost | Gains | Risks |
-| --- | --- | --- | --- | --- |
-| **A. Adapter engine** | BrowserHub adds a `froloth` engine that is a JSON-RPC client of `froloth-browserd`; FrolothBrowser stays a separate package and daemon | M (adapter about 1–2k lines, mapping 20 actions plus new ones) | fastest; FrolothBrowser keeps its tests, TUI and Linux | two daemons and two queues; NIO and the core-rule conflicts (section 8) stay in the shipped product unless fixed in FrolothBrowser first; users install two tools |
-| **B. Layered port into BrowserKit (recommended)** | Pure layers (`ABCore` AX snapshot, normalizer, refs, target grammar, lease; `ABProtocol` catalog) become BrowserKit targets. Actions and telemetry are rewritten on BrowserKit's `CDPTransport` so `devtools` and the later `extension` engine (`chrome.debugger` is CDP) share them. Conflicts 1–3 are fixed during the port; NIO and ArgumentParser are replaced with Foundation and Darwin. The TUI becomes a BrowserHub front end (`browserctl tui`) | L (pure layers about 8.5k lines mostly reusable; about 12.6k boundary lines in `ABCDP`, `ABChromium`, `ABDaemon`, `ABClient`, `ABTransport` rewritten or dropped; CLI 4k re-parsed by hand) | one daemon, one queue, one contract; every engine gets the snapshot and actions; `signals.html` gates each step | longest path; schema v1 and the 70-tool contract are retired or remapped; Linux support ends |
-| **C. Lift and shift** | The whole FrolothBrowser package moves into the BrowserHub repository as extra targets, unchanged | M to move, L to reconcile | keeps every feature and test immediately | breaks BrowserHub's zero-dependency rule unless the owner changes it; two daemons inside one repository; conflicts 1–3 remain |
+Every option ends in the same state: one BrowserHub repository and package, FrolothBrowser's history
+inside it, `Froloth/FrolothBrowser` archived, and the local checkout and Paseo workspace removed. The
+options differ in where the core-rule and dependency fixes happen and how long two daemons coexist.
 
-Rough order for option B, each step a BH-n style PR with `signals.html` and the existing tests:
-1. Snapshot: AX-tree snapshot, normalizer and refs over `CDPTransport`, isolated world only.
-2. Trusted actions: type, hover, scroll, upload, keyboard-only select, trusted drag; refuse what cannot be
-   done with trusted input.
-3. Session model: named sessions and profiles, headless/headed, journal, janitor, `connect`.
-4. Telemetry without `Runtime.enable` (`Log.enable`, `Network.*`; console refused or via the `extension`
-   engine), downloads, dialogs, PDF, storage.
-5. Control lease and human takeover merged with the FIFO queue.
-6. `browserctl tui` on TerminalUI, after the dependency question is settled.
+### Common parts
+
+**History import.** `git filter-repo` is not installed on this Mac (install it with Homebrew or pip
+before the import). On a fresh clone of FrolothBrowser:
+
+- Rename the root files that collide with BrowserHub (`README.md`, `AGENTS.md`, `Package.swift`,
+  `.gitignore`) and the FrolothBrowser-only root documents (`CLAUDE.md`, `DESIGN.md`, `PRODUCT.md`) into
+  `docs/froloth-browser/` with `--path-rename`; move `docs/` to `docs/froloth-browser/` as well.
+- `Sources/`, `Tests/` and `scripts/` keep their paths: no target, test or script name collides
+  (FrolothBrowser targets are `AB*`, `froloth-browser*`, `ab-fake-browser`; BrowserHub's are `BrowserKit`,
+  `browserctl`). `Tests/Fixtures/` has no file name in common (FrolothBrowser: `schema-v1.json`,
+  `login*.snap`, `login-raw-snapshot.json`; BrowserHub: `page.html`, `queue.html`, `signals.html`), so test
+  code that finds fixtures through `#filePath` keeps working.
+- Drop `.design-env/`, `.agents/` and `FrolothBrowser.xcworkspace/`, or move them under
+  `docs/froloth-browser/` if the owner wants them kept.
+- Prefix the tags with `--tag-rename '':'froloth-browser-'` (`v0.1.0` becomes `froloth-browser-v0.1.0`).
+- Merge into BrowserHub with `git merge --allow-unrelated-histories` in one PR that also writes the
+  combined `Package.swift`, `.gitignore`, CI workflow and SwiftLint configuration.
+
+Verification: the imported commit count is 59 plus the commits made before the import, `git log
+--follow` on a moved file reaches its first FrolothBrowser commit, the renamed tags exist, and the full
+test suite of both projects runs in BrowserHub's CI. `git subtree add` is the fallback when
+`filter-repo` cannot be used; it keeps the history, but `git log --follow` and blame work less well
+across its merge.
+
+**Names and compatibility.** The end state is one executable, `browserctl`:
+
+- `froloth-browserd` is absorbed by `browserctl daemon`.
+- `froloth-browser` remains for one deprecation release as a second product name (a symlink or a small
+  executable that dispatches on `argv[0]`) mapping the old commands to `browserctl` subcommands.
+- The MCP `browser` tool keeps the mac-cu contract and gains the FrolothBrowser actions that pass the core
+  rule. The 70 frozen tool names stay available for the deprecation release behind
+  `browserctl mcp --tools froloth-v1`.
+- `schema-v1.json` stays as a frozen compatibility fixture. Its test checks the compatibility layer,
+  and `browserctl` gets its own schema.
+- `FROLOTH_BROWSER_*` environment variables are read as aliases. Named profiles under the old home move to
+  BrowserHub's home on first run, with the old directory left in place until the user removes it.
+
+**TerminalUI.** BrowserHub forbids third-party libraries. The options are:
+
+- The owner declares Froloth-owned packages first party. `browserctl tui` then depends on
+  `Froloth/TerminalUI` by URL and tag (`from: "0.2.2"`), and local development uses an environment
+  override, never a committed relative path.
+- TerminalUI moves into BrowserHub as well.
+
+The first option keeps TerminalUI usable by other projects and is recommended.
+
+**Core-rule fixes in FrolothBrowser code** (paths under `Sources/ABChromium/`):
+
+| Fix | Where | Replacement |
+| --- | --- | --- |
+| Stop `Runtime.enable` | `BrowserPage+Attachment.swift:68,150`; console and exceptions in `BrowserPage+Telemetry.swift:64,183,192` | No `Runtime.enable`; `console list` refused on owned Chrome as in BrowserHub `devtools`; keep `Log.enable` and `Network.*` |
+| Resolve refs in the isolated world | `TargetResolver.swift:97`, `SelectorResolver.swift:45-48` | `DOM.resolveNode` with the isolated world's `executionContextId`, so actionability, fill, value, html and attribute scripts run there |
+| Move other main-world reads | `PageInspector+HitTest.swift:59-139`, `BrowserPage+Attachment.swift:128,230-264`, `PageWaiter.swift:64,137`, `BrowserPage+ImageRects.swift:29`, `BrowserPage+Control.swift:28,51,207` | Isolated-world evaluation (the DOM, `location` and `document.title` are visible there) |
+| `eval` and `wait --fn` | `BrowserPage.swift:265`, `PageWaiter.swift:137` | Isolated world only, the same contract as BrowserHub `js` |
+| Synthetic events for `<select>` and date-like inputs | `ActionExecutor.swift:141,208-238`, `ActionExecutor+Advanced.swift:13-39` | Keyboard input through `Input.*` (focus, type or arrow keys, Enter), or refusal where that cannot work |
+| Synthetic `DragEvent` | `ActionExecutor+Drag.swift:73-106` | `Input.setInterceptDrags` and `Input.dispatchDragEvent`, or refusal |
+| JS scroll fallback | `PageInspector+HitTest.swift:107-139` | `Input.dispatchMouseEvent` wheel, or failure |
+| Download behaviour on `connect` | `BrowserDownloads.swift:42` via `SessionManager+Connect.swift:60` | Leave an attached browser's settings alone |
+| Detectable opt-in features | `Fetch.enable`, `Emulation.*` (`BrowserPage+InterceptionAndEmulation.swift:57,107,123`) | Owned Chrome only, documented as detectable, never on user-browser engines |
+| Launch flags | `ChromiumLauncher.swift:41-64` (`--lang=en-US`, `--password-store=basic`, `--use-mock-keychain`) | Measure with `signals.html` first, then keep only what the owner accepts |
+
+Verification for every fix: `signals.html` on the owned Chrome scores at most 1 (`navigator.webdriver`,
+the `devtools` exception), and a unit test records the CDP methods sent (no `Runtime.enable`, no
+main-world `Runtime.evaluate` or `callFunctionOn`).
+
+### Option A — clean in place, then merge one package (recommended)
+
+The core-rule fixes and the removal of `swift-nio` and `swift-argument-parser` are done in the
+FrolothBrowser repository first, as the last work there. The history of those fixes moves along. The
+import then lands in BrowserHub's root package without any exception to its rules.
+
+| Step | Where | Size | Verification |
+| --- | --- | --- | --- |
+| A1. Core-rule fixes (table above) | FrolothBrowser | M–L | 699 tests updated and green; `signals.html` ≤ 1 against the owned Chrome; CDP method log test |
+| A2. Replace NIO (13 files in `ABTransport`, `ABCDP`, `ABChromium`, `ABDaemon`, `ABClient`, `ABFixtureServer`, CLI) with Foundation and Darwin (pipes through `FileHandle` or `DispatchIO`, the Unix socket server as in BrowserHub's `Daemon.swift`, `URLSessionWebSocketTask` for `connect`); replace ArgumentParser (23 files) with a hand-written parser | FrolothBrowser | L | `Package.resolved` gone, no `dependencies:` except TerminalUI; tests green; `scripts/measure-cli-latency.sh` p50 within 20% of today |
+| A3. History import and one `Package.swift` (FrolothBrowser targets keep Swift 6 settings per target; platform macOS 26; Linux CI dropped) | BrowserHub | M | Common history checks; BrowserHub 30 tests and FrolothBrowser 699 tests in one CI; `froloth-browser`, `froloth-browserd`, `browserctl` all built |
+| A4. One daemon: `ABChromium` conforms to BrowserKit's `BrowserEngine`/`CDPTransport`; `browserctl daemon` owns sessions, profiles, the FIFO queue and the control lease; `froloth-browserd` removed | BrowserHub | L | BH-2 coordination tests and `scripts/mcp-sessions-check.py`; FrolothBrowser daemon and E2E tests through `browserctl` |
+| A5. One surface: `browserctl` subcommands, `froloth-browser` shim, extended `browser` tool, `--tools froloth-v1`, schema v1 test against the shim, home migration | BrowserHub | M | `scripts/check-mcp-tools.py` unchanged for `browser`; `schema-v1.json` byte for byte through the shim; E2E suites run through the shim |
+| A6. `browserctl tui` on TerminalUI | BrowserHub | M | `ABTUITests` and PTY E2E tests |
+| A7. Release and archive (below) | both | S | Archive checks (below) |
+
+### Option B — nested package, then dissolve
+
+The history is imported as is into a subdirectory (`git filter-repo --to-subdirectory-filter
+FrolothBrowser`, then an unrelated-histories merge). There `FrolothBrowser/` stays a separate SwiftPM
+package with its own dependencies and CI job. BrowserKit gets an adapter engine that is a JSON-RPC client
+of `froloth-browserd`, so `browserctl` can use FrolothBrowser features at once. The nested package is then
+dissolved module by module into the root package (`git mv`, which keeps blame) after each module passes
+the core rule and drops NIO. The adapter is deleted with the nested package.
+
+| Step | Size | Verification |
+| --- | --- | --- |
+| B1. Import into `FrolothBrowser/` (owner exception: the nested package keeps NIO and ArgumentParser until B4) | S–M | History checks; nested package CI with 699 tests; BrowserKit unchanged |
+| B2. Adapter engine in BrowserKit (about 1–2k lines, discarded later) | M | Adapter tests; `signals.html` through the adapter |
+| B3. Core-rule fixes inside the nested package | M–L | As in A1 |
+| B4. Dependency removal inside the nested package | L | As in A2 |
+| B5. Dissolve into the root package, merge daemons and surfaces, `browserctl tui` | L | As in A4–A6; nested directory and adapter gone |
+| B6. Release and archive | S | Archive checks |
+
+Compared with A: FrolothBrowser is reachable from `browserctl` sooner, but BrowserHub temporarily holds
+third-party code and two daemons, and the adapter is throw-away work.
+
+### Option C — rewrite-port into BrowserKit
+
+The history is imported into a directory that is not built (`git filter-repo --to-subdirectory-filter
+Legacy/FrolothBrowser`). BrowserKit is then extended layer by layer:
+
+- Pure files that survive unchanged are moved with `git mv`: `ABCore` snapshot normalizer, refs, target
+  grammar and control lease, plus `ABProtocol` catalog parts and `ABTUI`.
+- Boundary code is rewritten on BrowserKit's `CDPTransport`: CDP, launching, actions, telemetry and the
+  daemon.
+
+Each layer's tests are ported with it. `Legacy/` is deleted at the end; its history stays in the log.
+
+| Step | Size | Verification |
+| --- | --- | --- |
+| C1. Import into `Legacy/FrolothBrowser/` (not in `Package.swift`) | S | History checks |
+| C2. Snapshot layer (AX tree, normalizer, refs) over `CDPTransport`, isolated world only | L | Ported `ABCoreTests` snapshot tests; `signals.html` |
+| C3. Trusted actions and waits | L | Ported action tests; `signals.html` |
+| C4. Sessions, profiles, journal, janitor, `connect`, downloads, dialogs, storage, PDF | L | Ported daemon and Chromium tests |
+| C5. Surface, shim, schema v1 compatibility, `browserctl tui` | M–L | As in A5–A6 |
+| C6. Delete `Legacy/`, release and archive | S | Archive checks |
+
+Compared with A: the result is the cleanest and BrowserHub never contains rule-breaking code, but it is
+the longest path. Untested gaps can open between layers, and the `devtools` and later `extension` engines
+benefit only as each layer lands.
+
+### Release and archive (last step of every option)
+
+1. Release BrowserHub with `browserctl` and the `froloth-browser` shim. Release notes list the renamed
+   commands, the `--tools froloth-v1` window and the home migration.
+2. A final FrolothBrowser commit replaces the README with a pointer to BrowserHub. The FrolothBrowser
+   GitHub releases stay as they are.
+3. Archive: `gh repo archive Froloth/FrolothBrowser`.
+4. Remove the Paseo workspace and the local checkout.
+5. Update the workspace guide (`../AGENTS.md`) and the coordinating session's handoff.
+
+Archive checks:
+
+- `gh repo view Froloth/FrolothBrowser --json isArchived` is `true`.
+- No Paseo workspace points at the old path.
+- A search of the other Froloth repositories finds no `FrolothBrowser` path dependency.
+- The installed `froloth-browser` in `~/.local/bin` is replaced by the BrowserHub build.
 
 ## 10. Decisions needed from the owner
 
-1. Option A, B or C.
-2. Whether `TerminalUI` (Froloth-owned) may be a BrowserHub dependency, or the TUI ships as a separate
-   front end.
-3. Whether the headless own-profile engine stays a first-class engine in BrowserHub or remains
-   debugging-only, and what that means for FrolothBrowser's headless default.
-4. Whether the `browser` tool contract grows (new actions and arguments) or a second tool is added for
-   features such as routes, emulation, tracing and takeover.
-5. What happens to schema v1, the `froloth-browser` name and Linux support.
+1. Option A, B or C (A recommended: BrowserHub never needs an exception to its rules, and the 699
+   existing tests guard every step).
+2. Whether Froloth-owned packages count as first party, so that `browserctl tui` may depend on TerminalUI.
+3. Whether the headless own-profile engine becomes a first-class BrowserHub engine or stays
+   debugging-only like `devtools`, and therefore what `browserctl` does by default.
+4. Whether the `browser` tool contract grows with new actions, and how long `--tools froloth-v1` and the
+   `froloth-browser` shim live.
+5. Relicensing FrolothBrowser code under GPL-3.0, and whether `.design-env/` and the design drafts move.
