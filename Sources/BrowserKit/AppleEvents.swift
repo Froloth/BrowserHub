@@ -337,8 +337,8 @@ public final class AppleEventsEngine: BrowserEngine {
         return String(format: "clicked at (%.0f, %.0f)", page.x.rounded(.towardZero), page.y.rounded(.towardZero))
     }
 
-    /// Replaces the text of a text field as a person does: a real click on it, cmd+a, then the text typed as key events
-    /// (Delete for empty text). Select menus and line breaks in one-line fields are refused before any input.
+    /// Replaces the text of a text field as a person does: a real click on it, cmd+a (confirmed to select the whole
+    /// text), then the text typed as key events (Backspace for empty text). Select menus and line breaks in one-line fields are refused before any input.
     public func fill(_ number: Int, _ text: String) throws -> String {
         let kind = try onElement(number, appleFieldKindBody) as? String
         switch kind {
@@ -355,9 +355,21 @@ public final class AppleEventsEngine: BrowserEngine {
         }
         let pid = try running()
         try desktop.key("cmd+a", pid: pid)
+        try checkSelectedAll(number, pid: pid)
         if text.isEmpty { try desktop.key("Backspace", pid: pid) } else { try desktop.type(text, pid: pid) }
         guard let value = try onElement(number, appleValueBody) as? String else { return "filled" }
         return value == text ? "filled" : "typed; the field now shows \"\(value.prefix(80))\""
+    }
+
+    /// Refuses, before typing, a field whose text cmd+a did not select: typing would add to the old text. Accessibility
+    /// answers first, in every browser. When it cannot tell, Chrome reads the selection in its isolated world; Safari
+    /// would read it in the page's main world, so there it is refused.
+    private func checkSelectedAll(_ number: Int, pid: pid_t) throws {
+        let selected: Bool
+        if let answer = desktop.focusedTextSelected(pid: pid) { selected = answer }
+        else if !browser.safari, let answer = try onElement(number, appleSelectedAllBody) as? Bool { selected = answer }
+        else { throw BrowserError(.refused, "BrowserHub could not confirm that cmd+a selected the text of element \(number), so it typed nothing.") }
+        guard selected else { throw BrowserError(.refused, "cmd+a did not select the whole text of element \(number), so BrowserHub typed nothing (typing would add to the old text).") }
     }
 
     /// Presses a key combination in the front tab with macOS key events. The browser comes forward first when its window

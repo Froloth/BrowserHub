@@ -133,6 +133,27 @@ struct KeyStroke: Equatable {
     }
 }
 
+/// One keyboard event of a stroke: its type, key code and the modifier flags it carries.
+struct KeyEvent: Equatable {
+    let type: CGEventType, code: CGKeyCode, flags: CGEventFlags
+}
+
+/// The events a person's keyboard makes for `stroke`: each modifier as a flagsChanged event that adds its flag, the key
+/// down and up with every held flag, then the modifiers released in reverse, each flagsChanged removing its flag.
+func keyEvents(_ stroke: KeyStroke) -> [KeyEvent] {
+    var held = CGEventFlags(), events: [KeyEvent] = []
+    let flag = { (code: CGKeyCode) in modifierKeys.values.first { $0.0 == code }?.1 ?? [] }
+    for code in stroke.modifiers { held.insert(flag(code)); events.append(KeyEvent(type: .flagsChanged, code: code, flags: held)) }
+    let keyFlags = held.union(stroke.flags)
+    events += [KeyEvent(type: .keyDown, code: stroke.code, flags: keyFlags), KeyEvent(type: .keyUp, code: stroke.code, flags: keyFlags)]
+    for code in stroke.modifiers.reversed() { held.remove(flag(code)); events.append(KeyEvent(type: .flagsChanged, code: code, flags: held)) }
+    return events
+}
+
+/// Whether a text field's whole text is selected, from its accessibility selection: the range must start at 0 and
+/// cover every character. An empty field counts as selected.
+func wholeTextSelected(location: Int, length: Int, characters: Int) -> Bool { location == 0 && length == characters }
+
 /// The desktop that the apple_events engine sends input to. Every method refuses before posting when it cannot confirm
 /// where the input goes.
 protocol AppleDesktop: AnyObject {
@@ -146,6 +167,8 @@ protocol AppleDesktop: AnyObject {
     func click(at point: CGPoint, in target: ScreenTarget) throws
     /// Refuses typing that the input source would turn into other characters.
     func checkTyping(_ text: String) throws
+    /// Whether the focused text field of `pid` has its whole text selected, by accessibility; nil when it cannot tell.
+    func focusedTextSelected(pid: pid_t) -> Bool?
     /// Posts `combination` to the front app, which must be `pid`.
     func key(_ combination: String, pid: pid_t) throws
     func type(_ text: String, pid: pid_t) throws
@@ -202,12 +225,25 @@ final class MacDesktop: AppleDesktop {
         }.first
     }
 
+    /// When the accessibility hit test has no answer: the app of the front normal window at `point`, by its owner only
+    /// (BrowserHub reads no window title). It has no web area, so it never passes as the page.
+    private func windowOwner(at point: CGPoint) -> ScreenHit? {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return windows.lazy.compactMap { w -> ScreenHit? in
+            guard w[kCGWindowLayer as String] as? Int == 0, (w[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let pid = w[kCGWindowOwnerPID as String] as? Int,
+                  let bounds = (w[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
+                  bounds.contains(point) else { return nil }
+            return ScreenHit(pid: pid_t(pid), owner: w[kCGWindowOwnerName as String] as? String ?? "", webArea: nil)
+        }.first
+    }
+
     private func hit(at point: CGPoint) -> ScreenHit? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 2)
         var element: AXUIElement?, pid: pid_t = 0
         guard AXUIElementCopyElementAtPosition(system, Float(point.x), Float(point.y), &element) == .success, let element,
-              AXUIElementGetPid(element, &pid) == .success else { return nil }
+              AXUIElementGetPid(element, &pid) == .success else { return windowOwner(at: point) }
         var node: AXUIElement? = element, area: CGRect?
         for _ in 0..<128 {
             guard let current = node else { break }
@@ -302,23 +338,26 @@ final class MacDesktop: AppleDesktop {
 
     private func send(_ stroke: KeyStroke, pid: pid_t) throws {
         guard frontmostPID() == pid else { throw BrowserError(.refused, "The browser is not the front app, so BrowserHub sent no key.") }
-        var held = CGEventFlags()
-        for code in stroke.modifiers {
-            held.insert(modifierKeys.values.first { $0.0 == code }?.1 ?? [])
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true); event?.flags = held
+        for planned in keyEvents(stroke) {
+            let event = CGEvent(keyboardEventSource: nil, virtualKey: planned.code, keyDown: planned.type != .keyUp)
+            event?.type = planned.type
+            event?.flags = planned.flags
+            if planned.type != .flagsChanged, let text = stroke.text {
+                let u = Array(text.utf16); event?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u)
+            }
             try post(event); usleep(8_000)
         }
-        for down in [true, false] {
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: stroke.code, keyDown: down)
-            event?.flags = stroke.flags
-            if let text = stroke.text { let u = Array(text.utf16); event?.keyboardSetUnicodeString(stringLength: u.count, unicodeString: u) }
-            try post(event); usleep(8_000)
-        }
-        for code in stroke.modifiers.reversed() {
-            held.remove(modifierKeys.values.first { $0.0 == code }?.1 ?? [])
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false); event?.flags = held
-            try post(event); usleep(8_000)
-        }
+    }
+
+    func focusedTextSelected(pid: pid_t) -> Bool? {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 2)
+        guard let field = axElement(axAttribute(app, kAXFocusedUIElementAttribute)),
+              let rangeValue = axAttribute(field, kAXSelectedTextRangeAttribute), CFGetTypeID(rangeValue) == AXValueGetTypeID(),
+              let characters = axAttribute(field, kAXNumberOfCharactersAttribute) as? Int else { return nil }
+        var range = CFRange()
+        guard AXValueGetValue(rangeValue as! AXValue, .cfRange, &range) else { return nil }
+        return wholeTextSelected(location: range.location, length: range.length, characters: characters)
     }
 
     func key(_ combination: String, pid: pid_t) throws { try send(try KeyStroke(combination), pid: pid) }

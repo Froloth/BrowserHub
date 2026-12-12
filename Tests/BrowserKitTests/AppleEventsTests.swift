@@ -66,6 +66,8 @@ private final class FakeDesktop: AppleDesktop {
     var events: [String] = []
     var coveredBy: String?
     var inputSourceIsASCII = true
+    /// Whether cmd+a selects the field's text, and whether accessibility reports the selection (else nil).
+    var selectAllWorks = true, accessibilityAnswers = true
     /// Runs in the page when the pointer arrives (a page that reacts to hover).
     var hover = ""
     let target = ScreenTarget(pid: 42, window: CGRect(x: 0, y: 0, width: 1000, height: 800), windowNumber: 7,
@@ -89,7 +91,9 @@ private final class FakeDesktop: AppleDesktop {
     func checkTyping(_ text: String) throws { try checkInputSource(asciiCapable: inputSourceIsASCII, name: "2-Set Korean") }
     func key(_ combination: String, pid: pid_t) throws {
         events.append("key \(combination)")
-        if combination == "cmd+a" || combination == "Backspace" { tab.page("if (focused) focused.selected = true; void 0") }
+        if combination == "cmd+a" && selectAllWorks {
+            tab.page("if (focused) { focused.selected = true; focused.selectionStart = 0; focused.selectionEnd = focused.value.length; } void 0")
+        }
         if combination == "Backspace" { tab.page("if (focused) focused.value = ''; void 0") }
     }
     func type(_ text: String, pid: pid_t) throws {
@@ -97,6 +101,9 @@ private final class FakeDesktop: AppleDesktop {
         tab.page("focused.value = (focused.selected ? '' : focused.value) + \(jsString(text)); void 0")
     }
     func capture(_ target: ScreenTarget) throws -> String? { "jpeg" }
+    func focusedTextSelected(pid: pid_t) -> Bool? {
+        accessibilityAnswers ? tab.page("!!(focused && (focused.selected || focused.value === ''))") as? Bool : nil
+    }
 }
 
 private func engine(safari: Bool = false) -> (AppleEventsEngine, FakeBrowser, FakeDesktop) {
@@ -321,6 +328,29 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         #expect(try e.fill(0, "") == "filled")
         #expect(desktop.events.suffix(2) == ["key cmd+a", "key Backspace"])
     }
+    @Test func textThatCmdAFailedToSelectIsNotAddedTo() throws {
+        let (e, tab, desktop) = engine()
+        tab.page("nodes[0].value = 'old'; void 0")
+        _ = try e.pageData(textLimit: 100)
+        desktop.selectAllWorks = false
+        expectError(.refused, containing: "did not select the whole text") { _ = try e.fill(0, "new") }
+        #expect(desktop.events.last == "key cmd+a", "nothing typed after the failed selection")
+        #expect(tab.page("nodes[0].value") as? String == "old")
+    }
+    @Test func withoutAccessibilityChromeReadsTheSelectionInItsIsolatedWorldAndSafariRefuses() throws {
+        let (chrome, chromeTab, chromeDesktop) = engine()
+        chromeTab.page("nodes[0].value = 'old'; void 0")
+        _ = try chrome.pageData(textLimit: 100)
+        chromeDesktop.accessibilityAnswers = false
+        #expect(try chrome.fill(0, "new") == "filled")
+        let (safari, safariTab, safariDesktop) = engine(safari: true)
+        safariTab.page("nodes[0].value = 'old'; void 0")
+        _ = try safari.pageData(textLimit: 100)
+        safariDesktop.accessibilityAnswers = false
+        expectError(.refused, containing: "could not confirm") { _ = try safari.fill(0, "new") }
+        #expect(!safariDesktop.events.contains { $0.hasPrefix("type") })
+    }
+
     @Test func fillRefusalsComeBeforeAnyInput() throws {
         let (e, tab, desktop) = engine()
         tab.page("nodes.push(new El('SELECT', {top: 130, selectedOptions: []})); void 0")
@@ -358,6 +388,24 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         }
         expectError(.refused, containing: "Nothing on screen") { try checkUncovered(nil, target: target) }
     }
+    @Test func modifiersAreFlagsChangedEventsHeldAcrossTheKey() throws {
+        #expect(keyEvents(try KeyStroke("cmd+a")) == [
+            KeyEvent(type: .flagsChanged, code: 55, flags: .maskCommand), KeyEvent(type: .keyDown, code: 0, flags: .maskCommand),
+            KeyEvent(type: .keyUp, code: 0, flags: .maskCommand), KeyEvent(type: .flagsChanged, code: 55, flags: []),
+        ])
+        #expect(keyEvents(try KeyStroke("cmd+shift+z")).map(\.flags) == [
+            .maskCommand, [.maskCommand, .maskShift], [.maskCommand, .maskShift], [.maskCommand, .maskShift], .maskCommand, [],
+        ])
+        #expect(keyEvents(try KeyStroke("Enter")) == [KeyEvent(type: .keyDown, code: 36, flags: []), KeyEvent(type: .keyUp, code: 36, flags: [])])
+        #expect(keyEvents(KeyStroke(character: "A")!).map(\.type) == [.flagsChanged, .keyDown, .keyUp, .flagsChanged])
+    }
+    @Test func theWholeTextIsSelectedOnlyFromStartToEnd() {
+        #expect(wholeTextSelected(location: 0, length: 12, characters: 12))
+        #expect(wholeTextSelected(location: 0, length: 0, characters: 0))
+        #expect(!wholeTextSelected(location: 12, length: 0, characters: 12), "a caret after the text")
+        #expect(!wholeTextSelected(location: 2, length: 10, characters: 12))
+    }
+
     @Test func keyCombinationsBecomeUSKeysWithModifiers() throws {
         #expect(try KeyStroke("cmd+a") == KeyStroke(modifiers: [55], flags: .maskCommand, code: 0, text: "a"))
         #expect(try KeyStroke("Enter") == KeyStroke(modifiers: [], flags: [], code: 36, text: nil))

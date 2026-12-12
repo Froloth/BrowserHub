@@ -101,11 +101,25 @@ def open_window(bundle, url):
     return wid
 
 
+def window_ids(bundle):
+    """IDs of the app's windows, read without any title, URL or tab. Never asks an app that is not running."""
+    if not count({"com.google.Chrome": "Google Chrome", "com.apple.Safari": "Safari"}[bundle]):
+        return set()
+    return {i for i in osa(f'tell application id "{bundle}" to get id of windows').replace(" ", "").split(",") if i}
+
+
 def close_window(bundle, wid):
     try:
         osa(f'tell application id "{bundle}" to close (first window whose id is {wid})')
     except Exception as e:  # already closed
         print(f"  (close {bundle} {wid}: {e})")
+    # Opening a window while the last one is still closing fails with -10000, so wait until it is gone.
+    for _ in range(40):
+        if wid not in window_ids(bundle):
+            break
+        time.sleep(0.25)
+    else:
+        print(f"  (window {bundle} {wid} still open after 10 s)")
     if (bundle, wid) in opened:
         opened.remove((bundle, wid))
     if current.get("wid") == wid:
@@ -217,13 +231,13 @@ def covered_by_other(tool, bundle, other):
 
 
 def guest_setting_off(tool, guest):
-    before = set(osa('tell application id "com.google.Chrome" to get id of windows').replace(" ", "").split(","))
+    before = window_ids("com.google.Chrome")
     guest.set()
     try:
         subprocess.run(["open", "-na", "Google Chrome", "--args", "--guest", STATIC], check=True, timeout=20)
         for _ in range(40):
             time.sleep(0.25)
-            now = set(osa('tell application id "com.google.Chrome" to get id of windows').replace(" ", "").split(","))
+            now = window_ids("com.google.Chrome")
             if now - before and count("Google Chrome") == 1:
                 break
     finally:
@@ -310,15 +324,16 @@ def main():
             r = results[key] = {}
             r["browserhub"] = scenario(bh, bundle)
             r["mac-cu 6965390"] = scenario(base, bundle)
-            r["covered by another window"] = covered_by_other(bh, bundle, other)
-            if key == "chrome":
-                r["setting off (Guest window)"] = guest_setting_off(bh, guest)
+            # Timing before the Guest check: a Guest window leaves a second Chrome profile behind.
             wid = open_window(bundle, STATIC)
             try:
                 r["page timing browserhub"] = timing(bh, a.runs)
                 r["page timing mac-cu 6965390"] = timing(base, a.runs)
             finally:
                 close_window(bundle, wid)
+            r["covered by another window"] = covered_by_other(bh, bundle, other)
+            if key == "chrome":
+                r["setting off (Guest window)"] = guest_setting_off(bh, guest)
     except Exception as e:
         error = f"{type(e).__name__}: {e}"
     finally:
