@@ -15,17 +15,13 @@ struct OpenCommand: ABCommand {
     @Argument(help: "URL to open (http, https, or about:blank).")
     var url: String
 
-    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
-    var tab: String?
-
-    @Option(name: .long, help: "Timeout in milliseconds.")
-    var timeoutMs: Int?
+    @OptionGroup var target: NavigationTarget
 
     func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
         let session = try options.sessionID(environment: context.environment)
-        let parsedTab = try CLIValidation.tabID(tab)
+        let parsedTab = try CLIValidation.tabID(target.tab)
         let parsedURL = try PageURL(parsing: url)
-        let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
+        let validatedTimeout = try CLIValidation.timeoutMs(target.timeoutMs)
         // A policy from the environment applies when this command starts the session.
         let policy = try PolicyConfig.fromEnvironment(context.environment)
         _ = try PolicyEngine(policy)
@@ -45,83 +41,57 @@ struct OpenCommand: ABCommand {
     }
 }
 
-struct BackCommand: ABCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "back",
-        abstract: CommandCatalog.descriptor(for: .pageBack).summary
-    )
+/// The tab and timeout options of the navigation commands.
+struct NavigationTarget: ParsableArguments {
+    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
+    var tab: String?
+
+    @Option(name: .long, help: "Timeout in milliseconds.")
+    var timeoutMs: Int?
+}
+
+/// `back`, `forward` and `reload`: one history call on a session that is already open.
+protocol HistoryCommand: ABCommand {
+    static var method: RPCMethod { get }
+    var options: GlobalOptions { get }
+    var target: NavigationTarget { get }
+}
+
+extension HistoryCommand {
+    static var configuration: CommandConfiguration {
+        CommandConfiguration(commandName: commandName, abstract: CommandCatalog.descriptor(for: method).summary)
+    }
+
+    func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
+        let session = try options.sessionID(environment: context.environment)
+        let parsedTab = try CLIValidation.tabID(target.tab)
+        let validatedTimeout = try CLIValidation.timeoutMs(target.timeoutMs)
+        let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
+            try await connection.call(
+                Self.method, params: PageHistoryParams(session: session, tab: parsedTab, timeoutMs: validatedTimeout),
+                as: PageNavigationResult.self)
+        }
+        return try CommandOutput(result, text: CLIValidation.navigationText(result))
+    }
+}
+
+struct BackCommand: HistoryCommand {
     static let commandName = "back"
+    static let method = RPCMethod.pageBack
     @OptionGroup var options: GlobalOptions
-
-    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
-    var tab: String?
-
-    @Option(name: .long, help: "Timeout in milliseconds.")
-    var timeoutMs: Int?
-
-    func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
-        let session = try options.sessionID(environment: context.environment)
-        let parsedTab = try CLIValidation.tabID(tab)
-        let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
-        let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
-            try await connection.call(
-                .pageBack, params: PageHistoryParams(session: session, tab: parsedTab, timeoutMs: validatedTimeout),
-                as: PageNavigationResult.self)
-        }
-        return try CommandOutput(result, text: CLIValidation.navigationText(result))
-    }
+    @OptionGroup var target: NavigationTarget
 }
 
-struct ForwardCommand: ABCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "forward",
-        abstract: CommandCatalog.descriptor(for: .pageForward).summary
-    )
+struct ForwardCommand: HistoryCommand {
     static let commandName = "forward"
+    static let method = RPCMethod.pageForward
     @OptionGroup var options: GlobalOptions
-
-    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
-    var tab: String?
-
-    @Option(name: .long, help: "Timeout in milliseconds.")
-    var timeoutMs: Int?
-
-    func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
-        let session = try options.sessionID(environment: context.environment)
-        let parsedTab = try CLIValidation.tabID(tab)
-        let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
-        let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
-            try await connection.call(
-                .pageForward, params: PageHistoryParams(session: session, tab: parsedTab, timeoutMs: validatedTimeout),
-                as: PageNavigationResult.self)
-        }
-        return try CommandOutput(result, text: CLIValidation.navigationText(result))
-    }
+    @OptionGroup var target: NavigationTarget
 }
 
-struct ReloadCommand: ABCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "reload",
-        abstract: CommandCatalog.descriptor(for: .pageReload).summary
-    )
+struct ReloadCommand: HistoryCommand {
     static let commandName = "reload"
+    static let method = RPCMethod.pageReload
     @OptionGroup var options: GlobalOptions
-
-    @Option(name: .long, help: "Target tab identifier, such as t1. Defaults to the active tab.")
-    var tab: String?
-
-    @Option(name: .long, help: "Timeout in milliseconds.")
-    var timeoutMs: Int?
-
-    func execute(_ context: CommandContext) async throws(ABError) -> CommandOutput {
-        let session = try options.sessionID(environment: context.environment)
-        let parsedTab = try CLIValidation.tabID(tab)
-        let validatedTimeout = try CLIValidation.timeoutMs(timeoutMs)
-        let result = try await CLIValidation.withExistingSession(session, in: context) { connection throws(ABError) in
-            try await connection.call(
-                .pageReload, params: PageHistoryParams(session: session, tab: parsedTab, timeoutMs: validatedTimeout),
-                as: PageNavigationResult.self)
-        }
-        return try CommandOutput(result, text: CLIValidation.navigationText(result))
-    }
+    @OptionGroup var target: NavigationTarget
 }
