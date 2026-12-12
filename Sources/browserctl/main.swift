@@ -1,5 +1,6 @@
 import ABSystem
 import AutomatedChromeCLI
+import BrowserHub
 import BrowserKit
 import Foundation
 import HubDaemon
@@ -41,7 +42,7 @@ The automated Chrome commands (snapshot, click @eN, har, trace, record, dialog, 
 drive a headless Chrome per --session that sites can tell is automated. Element numbers belong to
 `browserctl browser page`; @eN refs belong to `browserctl snapshot`. A call that mixes them is refused with a hint.
 
-Calls go through the BrowserHub daemon (started on demand, exits 60 s after its last client), which owns the Chrome
+Calls go through the BrowserHub daemon (started on demand, standalone builds exit 60 s after the last client), which owns the Chrome
 and makes write actions of different sessions wait their turn. Results go to stdout, errors to stderr.
 
 Exit codes
@@ -93,6 +94,13 @@ func toolArguments(_ words: [String], engine: String) -> [String: Any] {
 // Chrome starts browserctl as the native messaging host of the BrowserHub extension, with the extension's origin.
 if NativeMessaging.isHostLaunch(CommandLine.arguments) { runNativeHost() }
 let executable = Bundle.main.executablePath ?? CommandLine.arguments[0]
+let bundled = Bundle.main.bundleIdentifier == "dev.browserhub.BrowserHub" && Bundle.main.bundleURL.pathExtension == "app"
+if bundled && (CommandLine.arguments.count == 1 || CommandLine.arguments.dropFirst() == ["daemon"]) {
+    let activity = DaemonActivity()
+    Thread.detachNewThread { runHubDaemon(executable: executable, menu: activity) }
+    activity.waitUntilReady()
+    BrowserMenu.run(activity: activity, version: BuildIdentity.version)
+}
 var words: [String]
 let route = CommandLineRoute.resolve(Array(CommandLine.arguments.dropFirst()))
 switch route {
@@ -117,6 +125,7 @@ case .status:
 case .mcp:
     // Every MCP session is a client of one daemon, which owns the engines and the queue (migration plan P1).
     let client = DaemonClient(identity: SessionIdentity.detect(), executable: executable)
+    if bundled { client.startSession() }
     // The same version as `browserctl --version`.
     runMCPServer(version: BuildIdentity.version, call: client.call)
     exit(0)

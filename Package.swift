@@ -50,9 +50,11 @@ let package = Package(
             path: "Sources/BrowserKit",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        engineTarget("BrowserHub", ["BrowserKit"]),
+        engineTests("BrowserHubTests", ["BrowserHub", "BrowserKit"]),
         .executableTarget(
             name: "browserctl",
-            dependencies: ["BrowserKit", "HubDaemon", "AutomatedChromeCLI", "ABSystem"],
+            dependencies: ["BrowserKit", "BrowserHub", "HubDaemon", "AutomatedChromeCLI", "ABSystem"],
             path: "Sources/browserctl",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),

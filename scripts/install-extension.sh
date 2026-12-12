@@ -36,6 +36,16 @@ while (( $# )); do
 done
 manifest="$chrome_dir/NativeMessagingHosts/$host.json"
 installed=$bin_dir/browserctl
+# In BrowserHub.app the script lives beside chrome-extension/ in Resources.
+# Chrome, MCP and the daemon must use the exact same executable. Never write inside the signed bundle.
+bundled=0
+if [[ ${0:t} == install-extension.command ]]; then
+  root=${0:A:h}
+  installed=$root:h/MacOS/browserctl
+  [[ -x $installed && -f $root/chrome-extension/manifest.json ]] || { print -u2 "Incomplete BrowserHub.app"; exit 1; }
+  browserctl=$installed
+  bundled=1
+fi
 
 # Puts file $1 at $2 by rename; a different file already at $2 is kept as a backup first.
 place() {
@@ -50,11 +60,13 @@ place() {
 if (( uninstall )); then
   # Only the files this script installs. Backups and anything else in those folders stay; a folder goes only when
   # it is empty afterwards (rmdir, never a recursive delete).
-  files=("$manifest" "$installed" "$extension_dir/manifest.json" "$extension_dir/background.js")
+  files=("$manifest" "$extension_dir/manifest.json" "$extension_dir/background.js")
+  if (( ! bundled )); then files+=("$installed"); fi
   if (( dry )); then print -l "Would remove:" $files; exit 0; fi
   rm -f -- $files
-  rmdir -- "$extension_dir" "$bin_dir" 2>/dev/null || true
-  print "Removed the BrowserHub native messaging host, browserctl and extension files. Remove BrowserHub in chrome://extensions too."
+  if (( ! bundled )); then rmdir -- "$bin_dir" 2>/dev/null || true; fi
+  rmdir -- "$extension_dir" 2>/dev/null || true
+  print "Removed the BrowserHub native messaging host registration and extension files. Remove BrowserHub in chrome://extensions too."
   exit 0
 fi
 
@@ -62,7 +74,7 @@ fi
 # The manifest is JSON written by hand: refuse paths that would need escaping (quotes, backslashes, control characters).
 [[ $installed != *[[:cntrl:]\"\\]* ]] || { print -u2 "The install path must not contain quotes, backslashes or control characters."; exit 1; }
 if (( dry )); then
-  print "Would install ${browserctl:-a release build of $root} as $installed"
+  if (( ! bundled )); then print "Would install ${browserctl:-a release build of $root} as $installed"; fi
   print "Would copy $root/chrome-extension to $extension_dir"
   print "Would write $manifest (path $installed, allowed origin $origin)"
   exit 0
@@ -79,8 +91,11 @@ if [[ -z $browserctl ]]; then
 fi
 [[ -x $browserctl ]] || { print -u2 "$browserctl is not an executable."; exit 1; }
 
-mkdir -p "$bin_dir" "$extension_dir" "${manifest:h}"
-place "$browserctl" "$installed"
+mkdir -p "$extension_dir" "${manifest:h}"
+if (( ! bundled )); then
+  mkdir -p "$bin_dir"
+  place "$browserctl" "$installed"
+fi
 place "$root/chrome-extension/manifest.json" "$extension_dir/manifest.json"
 place "$root/chrome-extension/background.js" "$extension_dir/background.js"
 written=$(mktemp)
@@ -95,7 +110,7 @@ cat > "$written" <<EOF
 EOF
 place "$written" "$manifest"
 rm -f "$written"
-print "Installed $installed, copied the BrowserHub extension to $extension_dir and registered $host."
+print "Using $installed, copied the BrowserHub extension to $extension_dir and registered $host."
 print "Once, in the Chrome profile you want BrowserHub to use:"
 print "  1. Open chrome://extensions and turn on Developer mode (top right)."
 print "  2. Click Load unpacked and choose $extension_dir"

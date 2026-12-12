@@ -2,6 +2,7 @@
 // socket (migration plan P1, option a). BrowserHub.app hosts the same daemon in BH-5. Socket layout and peer checks follow mac-pilot 6965390 Daemon.swift and Support.swift.
 import Darwin
 import Foundation
+import Synchronization
 
 private func withAddress<T>(_ socket: URL, _ body: (UnsafePointer<sockaddr>, socklen_t) -> T) -> T {
     var addr = sockaddr_un()
@@ -42,29 +43,46 @@ extension BrowserHome {
     var daemonLock: URL { folder.appendingPathComponent("daemon.lock") }
 }
 
+/// The resident menu reads these connections and the same FIFO as the command-line status view.
+public final class DaemonActivity: Sendable {
+    private let ready = DispatchSemaphore(value: 0)
+    public init() {}
+    public func waitUntilReady() { ready.wait() }
+    fileprivate func didStart() { ready.signal() }
+    public let queue = QueueCoordination()
+    fileprivate let connections = Mutex<[Int32: SessionIdentity]>([:])
+    public var sessions: [SessionIdentity] { connections.withLock { Array($0.values) } }
+}
+
 /// Runs the daemon until it has had no client for `idleSeconds` and `daemonExtension` has nothing open. Exits when
-/// another daemon still owns `home` after 10 s.
-public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double = 60, daemonExtension: DaemonExtension? = nil) -> Never {
+/// another daemon still owns `home` after 10 s. Menu launches yield immediately and do not idle out.
+public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double = 60, daemonExtension: DaemonExtension? = nil, menu: DaemonActivity? = nil) -> Never {
     signal(SIGPIPE, SIG_IGN)
     try? FileManager.default.createDirectory(at: home.folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
     let lock = open(home.daemonLock.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
-    guard lock >= 0, lockDaemon(lock, waitingUpTo: 10) else { exit(0) }
+    guard lock >= 0, lockDaemon(lock, waitingUpTo: menu == nil ? 10 : 0) else { exit(0) }
     ftruncate(lock, 0); _ = "\(getpid())\n".withCString { write(lock, $0, strlen($0)) }
     unlink(home.daemonSocket.path)
     let server = socket(AF_UNIX, SOCK_STREAM, 0)
     guard server >= 0, home.daemonSocket.path.utf8.count < 104,
           withAddress(home.daemonSocket, { bind(server, $0, $1) }) == 0, chmod(home.daemonSocket.path, 0o600) == 0, listen(server, 16) == 0
     else { exit(1) }
-    let queue = QueueCoordination(), engines = DevToolsEngines(home: home), extensions = ExtensionEngines(home: home)
+    let activity = menu ?? DaemonActivity()
+    let queue = activity.queue, engines = DevToolsEngines(home: home), extensions = ExtensionEngines(home: home)
     let appleEvents = AppleEventsEngines(), engineLock = NSLock()
     daemonExtension?.start(coordination: queue, exit: { unlink(home.daemonSocket.path); exit(0) })
     let state = NSLock(); var clients = 0, lastSeen = Date()
-    Thread.detachNewThread {
-        while true {
-            sleep(1)
-            if daemonExtension?.keepsDaemonAlive == true { state.withLock { lastSeen = Date() }; continue }
-            if state.withLock({ clients == 0 && Date().timeIntervalSince(lastSeen) > idleSeconds }) {
-                daemonExtension?.stop(); unlink(home.daemonSocket.path); exit(0)
+    if let menu {
+        // Only the lock owner enters AppKit. The menu stays until Quit or daemon stop.
+        menu.didStart()
+    } else {
+        Thread.detachNewThread {
+            while true {
+                sleep(1)
+                if daemonExtension?.keepsDaemonAlive == true { state.withLock { lastSeen = Date() }; continue }
+                if state.withLock({ clients == 0 && Date().timeIntervalSince(lastSeen) > idleSeconds }) {
+                    daemonExtension?.stop(); unlink(home.daemonSocket.path); exit(0)
+                }
             }
         }
     }
@@ -85,6 +103,7 @@ public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double 
             while let msg = reader.next() {
                 if let hello = msg["hello"], let data = try? JSONSerialization.data(withJSONObject: hello),
                    let who = try? JSONDecoder().decode(SessionIdentity.self, from: data) {
+                    activity.connections.withLock { $0[client] = who }
                     session = BrowserSession(identity: who, tool: BrowserTool(devTools: engines, extensions: extensions, appleEvents: appleEvents, hosted: daemonExtension?.hostedEngines ?? [:]), coordination: queue, engineLock: engineLock)
                     _ = writeLine(client, ["ok": true])
                 } else if msg["status"] != nil {
@@ -95,6 +114,7 @@ public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double 
                 } else { _ = writeLine(client, ["error": "Send hello first."]) }
             }
             if let session { queue.releaseAll(session.identity.session) }
+            activity.connections.withLock { $0[client] = nil }
             close(client)
             state.withLock { clients -= 1; lastSeen = Date() }
         }
@@ -148,6 +168,9 @@ public final class DaemonClient {
         for _ in 0..<50 { usleep(100_000); if connectOnce() { return } }
         throw BrowserError(.browser, "The BrowserHub daemon did not start.")
     }
+
+    /// Make an installed MCP session visible before its first tool call. A failed start is retried by call().
+    public func startSession() { try? ensure() }
 
     /// Holders and queues from the daemon, or nil when no daemon runs.
     public func status() -> [String: Any]? {

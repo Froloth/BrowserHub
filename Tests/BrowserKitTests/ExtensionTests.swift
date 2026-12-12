@@ -128,6 +128,7 @@ private final class FakeExtension {
         let a = FakeExtension(folder: folder, profile: "aaaaaaaaaaaaaaaa"), b = FakeExtension(folder: folder, profile: "bbbbbbbbbbbbbbbb")
         let engines = ExtensionEngines(home: home)
         #expect(engines.liveProfiles() == ["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"])
+        #expect(engines.profileConnections().map(\.compatible) == [true, true])
         refused("Name one with browserctl --profile <id>") { _ = try engines.engine(action: "page", profile: nil) }
         a.stop()
         #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("aaaaaaaaaaaaaaaa.sock").path))
