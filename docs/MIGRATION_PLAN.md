@@ -270,6 +270,7 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
   - 전체 `swift test`: 테스트 742개 통과. 그중 E2E 70개, `ABChromiumTests` 80개는 headless Chrome·`ab-fake-browser`와 실제 `browserctl daemon`으로 돈다. 정리 뒤 headless Chrome·데몬 0개.
   - 실제 데몬 검사 19개 통과(가짜 사용자 홈: `CFFIXED_USER_HOME`, 브라우저는 `ab-fake-browser`). 확인한 것: 예전 변수 오류(종료 코드 2), 예전 데몬이 잡은 홈의 프로필 거절(`profile_in_use`, 종료 코드 8), 잠금이 풀린 뒤 복사와 예전 폴더 유지, 같은 소켓에서 `browserctl status`와 `froloth-browser daemon status`, 세션이 있는 동안 유휴 종료 안 함, 마지막 세션을 닫은 뒤 유휴 종료와 소켓 삭제, SIGTERM 종료, `daemon stop`.
   - `scripts/mcp-sessions-check.py --bin <eyebuild로 만든 browserctl>`: 순서·안내·세션 강제 종료·데몬 강제 종료 시나리오 통과, 남은 Chrome·데몬 0개. 이 검사는 설치된 Google Chrome을 임시 프로필로 띄운다(BrowserKit `devtools` 엔진). `--bin`은 저장소 안에 `.build/`를 만들지 않으려고 더했다.
+  - BH-3(`132cd39`)를 합친 뒤 다시 실행: 전체 `swift test` 802개(BH-3의 BrowserKit 90개 포함), `scripts/check-mcp-tools.py --bin …`(동작 20개·엔진 3개·1442바이트, mac-cu와 같다), `mcp-sessions-check.py`, 실제 데몬 검사 19개 모두 통과. 정리 뒤 Chrome·데몬 0개. `apple_events` 엔진의 실제 검사는 사용자 Chrome을 쓰므로 다시 돌리지 않았다(BrowserKit 경로는 합친 데몬에서 바뀌지 않았다).
 
 ### BH-7.4 명령·MCP를 `browserctl`로
 
