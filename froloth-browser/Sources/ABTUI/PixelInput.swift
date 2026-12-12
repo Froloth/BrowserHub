@@ -44,6 +44,18 @@ extension BrowserTUIState {
         return .handled()
     }
 
+    /// True while every key the person types goes straight to the page from pixel insert mode.
+    public var isTypingIntoPage: Bool { prompt == .pixelInsert }
+
+    /// The daemon has carried out one action of the person. Its redacted `summary` becomes the status
+    /// line, except for a key typed into the page from pixel insert mode: such a key never reaches the
+    /// status line. Its answer can also come back after Esc has already said "left pixel insert mode",
+    /// and must not overwrite that.
+    public mutating func finishHumanInput(summary: String, typedIntoPage: Bool) {
+        isBusy = false
+        if !typedIntoPage { status = TUIText.sanitized(summary) }
+    }
+
     /// The `press` key spec of a terminal key, such as `Enter`, `Shift+Tab`, `Control+a` or `é`. Nil for
     /// a character that is more than one Unicode scalar, which goes to the page as text instead.
     public static func keySpec(for press: TerminalUI.KeyPress) -> String? {

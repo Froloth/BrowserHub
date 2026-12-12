@@ -166,6 +166,23 @@ enum PNGFixture {
         #expect(state.prompt == .idle)
     }
 
+    /// The daemon answers a typed key after the person may already have pressed Esc. That late answer
+    /// must not replace "left pixel insert mode"; other actions still report their summary.
+    @Test func aLateAnswerToATypedKeyLeavesTheStatusLineAlone() {
+        var state = TUIFixtures.state(.pixel)
+        _ = state.handle(Self.key(.character("i")))
+        #expect(state.handle(Self.key(.character("m"))) == .handled([.press(key: "m", ref: nil)]))
+        let typedIntoPage = state.isTypingIntoPage
+        #expect(typedIntoPage)
+        _ = state.handle(Self.key(.escape))
+        #expect(!state.isTypingIntoPage)
+        state.isBusy = true
+        state.finishHumanInput(summary: "human typed 1 chars into the page [redacted]", typedIntoPage: typedIntoPage)
+        #expect(state.status == "left pixel insert mode" && !state.isBusy)
+        state.finishHumanInput(summary: "human clicked viewport (10, 20)", typedIntoPage: false)
+        #expect(state.status == "human clicked viewport (10, 20)")
+    }
+
     @Test func pixelInsertNeedsTheLeaseAndThePixelView() {
         var state = TUIFixtures.state(.pixel)
         state.apply(control: ControlStatusResult(session: .default, state: .agentControl))
