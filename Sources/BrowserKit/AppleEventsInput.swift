@@ -292,17 +292,26 @@ final class MacDesktop: AppleDesktop {
         let wanted = comparableURL(page.url)
         for window in windows where (axAttribute(window, kAXMinimizedAttribute) as? Bool) != true {
             guard let frame = axFrame(window) else { continue }
-            let matches = webAreas(in: window).compactMap { area -> CGRect? in
+            let matches = webAreas(in: window).compactMap { area -> (AXUIElement, CGRect)? in
                 let url = axAttribute(area, "AXURL").map { ($0 as? URL)?.absoluteString ?? "\($0)" }
                 guard let url, comparableURL(url) == wanted, let rect = axFrame(area), rect.width > 0, rect.height > 0 else { return nil }
-                return rect
+                return (area, rect)
             }
-            guard let area = matches.first else { continue }
+            guard let (element, area) = matches.first else { continue }
             guard matches.count == 1 else { throw BrowserError(.refused, "The page is shown more than once in its window, so BrowserHub cannot tell where to click.") }
             if !viewportFits(page, area) {
                 // Diagnosis: frames only (no title, URL or text) of the window and of every top-level web area in it.
-                let all = webAreas(in: window).compactMap(axFrame).map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))×\(Int($0.height))" }
-                throw BrowserError(.refused, "The page's viewport (\(Int(page.width))×\(Int(page.height))) does not match its place on screen (\(Int(area.width))×\(Int(area.height))), so BrowserHub cannot place the pointer exactly. [window \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))×\(Int(frame.height)); web areas \(all.count): \(all.joined(separator: "; "))]")
+                let text = { (r: CGRect) in "\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))×\(Int(r.height))" }
+                let all = webAreas(in: window).compactMap(axFrame).map(text)
+                // The web area's parents up to the window: role, subrole and frame only.
+                var parents: [String] = [], node = axElement(axAttribute(element, kAXParentAttribute))
+                while let parent = node, parents.count < 12 {
+                    let role = axAttribute(parent, kAXRoleAttribute) as? String ?? "?", sub = axAttribute(parent, kAXSubroleAttribute) as? String
+                    parents.append("\(role)\(sub.map { "/" + $0 } ?? "") \(axFrame(parent).map(text) ?? "?")")
+                    if role == kAXWindowRole as String { break }
+                    node = axElement(axAttribute(parent, kAXParentAttribute))
+                }
+                throw BrowserError(.refused, "The page's viewport (\(Int(page.width))×\(Int(page.height))) does not match its place on screen (\(Int(area.width))×\(Int(area.height))), so BrowserHub cannot place the pointer exactly. [window \(text(frame)); web areas \(all.count): \(all.joined(separator: "; ")); parents: \(parents.joined(separator: " < "))]")
             }
             guard let number = windowNumber(pid: pid, frame: frame) else {
                 throw BrowserError(.refused, "The browser window is not on screen (minimized, hidden or in another Space). Show it.")

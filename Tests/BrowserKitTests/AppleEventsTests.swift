@@ -19,7 +19,16 @@ private final class FakeBrowser: AppleEventsChannel {
     }
     private func globals() -> Set<String> { Set(page("Object.getOwnPropertyNames(globalThis)") as? [String] ?? []) }
 
-    func script(_ body: String) throws -> String { scripts.append(body); return "" }
+    /// The front window's ID as AppleScript answers it; nil makes the read fail.
+    var frontWindow: String? = "711"
+    func script(_ body: String) throws -> String {
+        scripts.append(body)
+        if body == "id of front window" {
+            guard let frontWindow else { throw BrowserError(.browser, "Browser: can't get window 1. (-1719)") }
+            return frontWindow
+        }
+        return ""
+    }
     /// The next this many JavaScript calls get no answer (a timeout), and the seconds each call was given.
     var silentCalls = 0, seconds: [Int] = []
     func javascript(_ source: String, seconds wait: Int) throws -> String {
@@ -498,6 +507,34 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         #expect(try e.click(2).hasPrefix("clicked at"))
         #expect(desktop.events.filter { $0.hasPrefix("click") }.count == 1)
         #expect(e.takeRetryNote()?.contains("the hit test of element 2") == true)
+    }
+
+    @Test func elementActionsGoOnlyToTheWindowWhosePageWasRead() throws {
+        let (e, tab, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        #expect(try e.click(2).hasPrefix("clicked at"), "the same window")
+        tab.frontWindow = "999"; desktop.events = []
+        for action in [{ _ = try e.click(2) }, { _ = try e.fill(0, "x") }, { _ = try e.press("Enter") }] as [() throws -> Void] {
+            expectError(.refused, containing: "not the one whose page BrowserHub read, so it sent no input. Read the page again") { try action() }
+        }
+        #expect(desktop.events.isEmpty, "no input to another window")
+        tab.frontWindow = nil
+        expectError(.refused, containing: "could not read which Google Chrome window is in front, so it sent no input") { _ = try e.click(2) }
+        #expect(desktop.events.isEmpty)
+        // A page read whose window ID could not be read refuses too, even when the ID reads later.
+        _ = try e.pageData(textLimit: 100)
+        tab.frontWindow = "711"
+        expectError(.refused, containing: "could not read which") { _ = try e.click(2) }
+        #expect(desktop.events.isEmpty)
+        // Reading the page again in the new front window is the way back.
+        tab.frontWindow = "999"
+        _ = try e.pageData(textLimit: 100)
+        #expect(try e.click(2).hasPrefix("clicked at"))
+    }
+    @Test func keyBeforeAnyPageReadHasNoWindowToCompare() throws {
+        let (e, tab, _) = engine()
+        tab.frontWindow = nil
+        #expect(try e.press("Enter") == "pressed Enter")
     }
 
     @Test func modifiersAreFlagsChangedEventsHeldAcrossTheKey() throws {

@@ -314,8 +314,34 @@ def stall_report(where, tool=None):
     stalls.append(report)
 
 
-def test_window_dialog():
-    """Dialogs in or over the current test window, by accessibility (roles and frames only), or why not checked."""
+def js_answers_in_test_tab():
+    """Whether the test tab still runs JavaScript: 1+1 by the test window's ID, at most 5 s. Safari runs it in the
+    check's own page's main world, where 1+1 keeps nothing."""
+    if not current:
+        return None
+    target = (f'execute active tab of (first window whose id is {current["wid"]}) javascript "1+1"' if current["bundle"] == "com.google.Chrome"
+              else f'do JavaScript "1+1" in current tab of (first window whose id is {current["wid"]})')
+    try:
+        return osa(f'with timeout of 5 seconds\ntell application id "{current["bundle"]}" to {target}\nend timeout', timeout=10) == "2"
+    except (RuntimeError, subprocess.TimeoutExpired):
+        return False
+
+
+def signal_line():
+    """signals.html's activation line, read by accessibility from the check's own page (no JavaScript sent)."""
+    found = test_window_dialog("text", "SIGNALS")
+    text = found.get("text") if isinstance(found, dict) else None
+    if not text:
+        return f"not read: {found}"
+    lines = text.splitlines()
+    pick = [line for line in lines if line.startswith(("SIGNALS", "activationWithoutInput"))]
+    return " | ".join(pick) or text[:60]
+
+
+def test_window_dialog(*mode):
+    """Accessibility facts of the current test window (scripts/ax-test-window-dialog.swift): by default dialogs in or
+    over it (role, subrole and size only); 'web-areas' for web area frames and their parents; 'text', prefix for the
+    check's own page text. Or why not checked."""
     if not (current and AX_DIALOG):
         return "not checked"
     name = {"com.google.Chrome": "Google Chrome", "com.apple.Safari": "Safari"}[current["bundle"]]
@@ -324,7 +350,7 @@ def test_window_dialog():
         return "not checked: not running"
     x1, y1, x2, y2 = (int(v) for v in BOUNDS.strip("{}").split(","))
     try:
-        return json.loads(subprocess.run([AX_DIALOG, pids[0], str(x1), str(y1), str(x2 - x1), str(y2 - y1)],
+        return json.loads(subprocess.run([AX_DIALOG, pids[0], str(x1), str(y1), str(x2 - x1), str(y2 - y1), *mode],
                                          capture_output=True, text=True, timeout=30).stdout)
     except Exception as e:
         return f"not checked: {e}"
@@ -430,24 +456,32 @@ def scenario(tool, bundle, out):
                 stall_report("1+1 in the test tab")
             out["1+1 ms"] = round((time.perf_counter() - t) * 1000)
         out["tab loading before page"] = tab_loading()
+        # The page's own signal line before BrowserHub or the original sends any JavaScript, by accessibility: tells
+        # whether opening the window already set user activation (Safari's activationWithoutInput after page).
+        out["signals before any script (accessibility)"] = signal_line()
         t = time.perf_counter(); page = read(tool); out["page ms"] = round((time.perf_counter() - t) * 1000, 1)
         name, go, covered = element(page, "input[text]"), element(page, 'button "Go"'), element(page, 'button "Covered"')
         time.sleep(0.6)
         out["signals after page"] = signals(read(tool)).split("\n")[0]
         for text in ["에이다 ✓", "Ada Lovelace"]:
+            # Web area frames around each fill (Safari reported 3634 wide after the first one, live-14 and live-21).
+            out[f"web areas before fill {text}"] = test_window_dialog("web-areas")
             t = time.perf_counter(); r = tool.call({"action": "fill", "element": name, "text": text})
             out[f"fill {text}"] = (r[0] or r[1], round((time.perf_counter() - t) * 1000))
             out[f"value after fill {text}"] = field_value(read(tool))
+            out[f"web areas after fill {text}"] = test_window_dialog("web-areas")
         out["click Go"] = tool.call({"action": "click", "element": go})
         out["click Covered"] = tool.call({"action": "click", "element": covered})
         time.sleep(0.6)
-        # The original's clicks can open a dialog over the test window (Safari, live-16), which blocks AppleScript for
-        # every later step. Then this scenario stops here; the dialog goes with the test window.
+        # A dialog in the page (live-16) blocks its JavaScript for every later step. A window with a dialog role over the
+        # test window is not enough: Safari keeps one there that blocks nothing (live-21, also after timing with no
+        # input). So the rest is skipped only when the test tab also stops answering 1+1 within 5 s.
         dialog = test_window_dialog()
         if isinstance(dialog, dict) and (dialog.get("dialog windows over it") or dialog.get("dialogs inside it")):
             out["dialog after the clicks"] = dialog
-            out["skipped"] = "the rest of this scenario: a dialog showed over the test window"
-            return out
+            if not js_answers_in_test_tab():
+                out["skipped"] = "the rest of this scenario: a dialog showed and the test tab did not answer 1+1 in 5 s"
+                return out
         page = read(tool)
         out["result"] = re.search(r"^Go (.*)$", page, re.M).group(1) if re.search(r"^Go (.*)$", page, re.M) else "?"
         out["covered result"] = "covered not clicked" if "covered not clicked" in page else "covered was clicked" if "covered was clicked" in page else "?"

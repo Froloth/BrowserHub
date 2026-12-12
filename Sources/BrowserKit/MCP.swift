@@ -14,7 +14,7 @@ public let browserEngines = ["apple_events", "extension", "devtools"]
 /// The `browser` tool definition for tools/list.
 public let browserToolDefinition: [String: Any] = [
     "name": "browser",
-    "description": "Browser DOM/JS: tabs → page → click/fill by number. apple_events: the user's Chrome or Safari (browser), real macOS input. devtools: a separate Chrome for debugging; pages see navigator.webdriver. No traces in the page.",
+    "description": "Browser DOM/JS: tabs → page → click/fill by number. apple_events: user's Chrome/Safari (browser), real macOS input only in the window page read. devtools: own Chrome; pages see navigator.webdriver. No traces in the page.",
     "inputSchema": [
         "type": "object",
         "properties": [

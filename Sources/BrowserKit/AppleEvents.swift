@@ -212,6 +212,27 @@ public final class AppleEventsEngine: BrowserEngine {
         }
     }
 
+    /// The ID of the front window when the page was read last (window contract: element actions go only to it).
+    private var pageWindow: String?
+
+    /// The front window's ID (only the ID; no title, URL or content).
+    private func frontWindowID() -> String? {
+        let id = (try? channel.script("id of front window"))?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return id?.isEmpty == false ? id : nil
+    }
+
+    /// The window contract: click, fill and key go only to the window whose page BrowserHub read last. A different
+    /// front window, or one whose ID cannot be read, is refused before any input.
+    private func checkPageWindow() throws {
+        guard let pageWindow else { return }  // key before any page read: no window to compare
+        guard !pageWindow.isEmpty, let front = frontWindowID() else {
+            throw BrowserError(.refused, "BrowserHub could not read which \(browser.name) window is in front, so it sent no input. Read the page again with the page action.")
+        }
+        guard front == pageWindow else {
+            throw BrowserError(.refused, "The front \(browser.name) window is not the one whose page BrowserHub read, so it sent no input. Read the page again with the page action.")
+        }
+    }
+
     /// How long fill reads the selection again after cmd+a before it refuses.
     var selectionWait: TimeInterval = 0.5
     private var numbers = PageNumbers()
@@ -290,6 +311,7 @@ public final class AppleEventsEngine: BrowserEngine {
 
     /// Reads the page and numbers its elements here, keyed by the document.
     public func pageData(textLimit: Int) throws -> [String: Any] {
+        let window = frontWindowID()
         guard var page = try run(applePageScript(textLimit: textLimit), readOnly: "the page read") as? [String: Any], let document = page.str("documentID") else {
             throw BrowserError(.browser, "No page read from \(browser.name).")
         }
@@ -297,6 +319,7 @@ public final class AppleEventsEngine: BrowserEngine {
             guard item.count == 3, let index = item[0] as? Int, let key = item[1] as? String, let line = item[2] as? String else { return nil }
             return (index, key, line)
         }
+        pageWindow = window ?? ""  // empty: unreadable, so element actions are refused
         let numbered = numbers.number(document: document, items.map { ($0.index, $0.key) }, truncated: page.bool("truncated") == true)
         page["elements"] = zip(numbered, items).map { "\($0) \($1.line)" }
         page["items"] = nil
@@ -393,9 +416,11 @@ public final class AppleEventsEngine: BrowserEngine {
     /// still be the hit at the same point.
     public func click(_ number: Int) throws -> String {
         let pid = try running()
+        try checkPageWindow()
         let page = try hitTest(number, scroll: true)
         let target = try desktop.locate(pid: pid, page: page)
         let point = try target.screenPoint(page)
+        try checkPageWindow()
         try desktop.bringForward(target, at: point)
         try desktop.move(to: point)
         let after = try hitTest(number, scroll: false)
@@ -418,11 +443,13 @@ public final class AppleEventsEngine: BrowserEngine {
         default: throw BrowserError(.invalidRequest, "Element \(number) is not a text field.")
         }
         try desktop.checkTyping(text)
+        try checkPageWindow()
         _ = try click(number)
         guard try onElement(number, appleFocusBody, readOnly: "the focus check") as? Bool == true else {
             throw BrowserError(.refused, "Element \(number) did not take the keyboard focus after the click, so BrowserHub typed nothing.")
         }
         let pid = try running()
+        try checkPageWindow()
         try desktop.key("cmd+a", pid: pid)
         let disagreement = try checkSelectedAll(number, pid: pid).map { " (\($0))" } ?? ""
         if text.isEmpty { try desktop.key("Backspace", pid: pid) } else { try desktop.type(text, pid: pid) }
@@ -476,6 +503,7 @@ public final class AppleEventsEngine: BrowserEngine {
     /// is uncovered at the page's center; otherwise it is refused.
     public func press(_ combination: String) throws -> String {
         let pid = try running()
+        try checkPageWindow()
         let page = try viewport()
         let target = try desktop.locate(pid: pid, page: page)
         try desktop.bringForward(target, at: try target.screenPoint(page))
