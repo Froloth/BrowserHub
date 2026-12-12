@@ -1,6 +1,6 @@
 # Third-party notices
 
-BrowserKit includes no third-party libraries. Since BH-7.3 the root package builds the `froloth-browser/` targets being merged into BrowserHub (BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md#bh-7-frolothbrowser-통합)), so `browserctl` and `froloth-browser` link the Apple packages listed under "Temporary third-party dependencies". BrowserHub contains design and code moved from the projects below.
+BrowserKit includes no third-party libraries. Since BH-7.3 the root package builds the `froloth-browser/` targets being merged into BrowserHub (BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md#bh-7-frolothbrowser-통합)), so `browserctl` and `froloth-browser` link the Apple packages listed under "Apple Swift package dependencies". BrowserHub contains design and code moved from the projects below.
 
 ## mac-pilot
 
@@ -15,9 +15,9 @@ BrowserKit includes no third-party libraries. Since BH-7.3 the root package buil
 - FrolothBrowser had no license file. The imported code is distributed under GPL-3.0 (owner decision, 2026-12-12).
 - It uses [TerminalUI](https://github.com/Froloth/TerminalUI), a Froloth-owned package by the same author, as a package dependency. TerminalUI stays a separate repository.
 
-## Temporary third-party dependencies
+## Apple Swift package dependencies
 
-The root `Package.swift` depends on these SwiftPM packages for the merged engine targets, `HubDaemon` and the executables; BrowserKit does not. SwiftPM fetches them at build time; their code is not copied into this repository. The owner allows Apple Swift packages; whether BH-7.6 still replaces them will be decided again.
+The root `Package.swift` depends on these SwiftPM packages for the merged engine targets, `HubDaemon` and the executables; BrowserKit does not. SwiftPM fetches them at build time; their code is not copied into this repository. The owner allows Apple Swift packages (2026-12-12); other third-party packages are not used.
 
 | Package | Version (`Package.resolved`) | License |
 | --- | --- | --- |

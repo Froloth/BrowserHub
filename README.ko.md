@@ -39,7 +39,7 @@ claude mcp add browserhub -- "$PWD/.build/debug/browserctl" mcp
 ## 요구 사항
 
 - macOS 26 이상, 빌드에는 Xcode
-- BrowserKit에는 서드파티 라이브러리가 없습니다. Swift, 표준 라이브러리, Apple 프레임워크만 사용합니다. BH-7.3부터 `browserctl`은 합친 데몬을 거쳐 Apple의 SwiftNIO도 링크합니다. 소유자가 Apple Swift 패키지를 허용했고, BH-7.6의 범위는 다시 정합니다.
+- BrowserKit에는 서드파티 라이브러리가 없습니다. Swift, 표준 라이브러리, Apple 프레임워크만 사용합니다. BH-7.3부터 `browserctl`은 합친 데몬을 거쳐 Apple의 SwiftNIO도 링크합니다. 소유자가 Apple Swift 패키지를 허용했습니다. 제3자 패키지는 쓰지 않습니다.
 
 ## 라이선스
 

@@ -39,7 +39,7 @@ All sessions and `browserctl` runs go through one BrowserHub daemon, started on 
 ## Requirements
 
 - macOS 26 or later, Xcode for building
-- No third-party libraries in BrowserKit: Swift, the standard library and Apple frameworks only. Since BH-7.3 `browserctl` also links Apple's SwiftNIO through the merged daemon; the owner allows Apple Swift packages, and BH-7.6 will be rescoped.
+- No third-party libraries in BrowserKit: Swift, the standard library and Apple frameworks only. Since BH-7.3 `browserctl` also links Apple's SwiftNIO through the merged daemon; the owner allows Apple Swift packages. Third-party packages stay out.
 
 ## License
 
