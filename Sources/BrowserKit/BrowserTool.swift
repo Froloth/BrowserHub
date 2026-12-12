@@ -25,18 +25,28 @@ public struct BrowserResult: Equatable {
 public final class BrowserTool {
     private let devTools: DevToolsEngines
     private let appleEvents: AppleEventsEngines
+    private let hosted: [String: HostedEngine]
     private weak var host: BrowserHost?
     private var pages: [String: BrowserPage] = [:]
     private var pageOrder: [String] = []
     private var lastPage: [String: String] = [:]
 
-    public init(devTools: DevToolsEngines = DevToolsEngines(), appleEvents: AppleEventsEngines = AppleEventsEngines(), host: BrowserHost? = nil) {
+    public init(devTools: DevToolsEngines = DevToolsEngines(), appleEvents: AppleEventsEngines = AppleEventsEngines(),
+                hosted: [String: HostedEngine] = [:], host: BrowserHost? = nil) {
         self.devTools = devTools
         self.appleEvents = appleEvents
+        self.hosted = hosted
         self.host = host
     }
 
-    func engine(_ name: String, action: String, browser: String? = nil) throws -> BrowserEngine {
+    /// The engine a daemon extension added under `name`, if any.
+    public func hostedEngine(_ name: String) -> HostedEngine? { hosted[name] }
+
+    func engine(_ name: String, action: String, browser: String? = nil, args: [String: Any] = [:]) throws -> BrowserEngine {
+        if let hostedEngine = hosted[name] {
+            try host?.approve(engine: name)
+            return try hostedEngine.engine(action: action, args: args)
+        }
         switch name {
         case "devtools":
             try host?.approve(engine: name)
@@ -46,7 +56,9 @@ public final class BrowserTool {
             return try appleEvents.engine(browser: browser)
         case "extension":
             throw BrowserError(.unsupported, "BrowserHub does not have the \(name) engine yet. Use \"engine\": \"devtools\" (a separate Chrome that BrowserHub starts).")
-        default: throw BrowserError(.invalidRequest, "engine is \"apple_events\", \"extension\" or \"devtools\".")
+        case "automated_chrome":
+            throw BrowserError(.unsupported, "The automated_chrome engine runs in the BrowserHub daemon; call it through the daemon.")
+        default: throw BrowserError(.invalidRequest, "engine is \"apple_events\", \"extension\", \"devtools\" or \"automated_chrome\".")
         }
     }
 
@@ -74,7 +86,7 @@ public final class BrowserTool {
         if args["verify"] != nil {
             throw BrowserError(.unsupported, "BrowserHub has no verify: it does not send pages to a decision service. Read the page with the page action instead.")
         }
-        let engine = try self.engine(engineName, action: action, browser: args.str("browser"))
+        let engine = try self.engine(engineName, action: action, browser: args.str("browser"), args: args)
         let appleEngine = engine as? AppleEventsEngine
         _ = appleEngine?.takeRetryNote()
         do { return try run(action, args, engine, engineName, appleEngine) }
@@ -114,7 +126,7 @@ public final class BrowserTool {
         case "response_body": text = try engine.responseBody(try req("request_id"))
         case "console": text = try engine.console(limit: limit)
         case "cookies": text = try engine.cookies()
-        case "quit": try engine.quit(); text = "Closed the devtools Chrome."
+        case "quit": try engine.quit(); text = hosted[engineName]?.quitText(args) ?? "Closed the devtools Chrome."
         default: throw BrowserError(.invalidRequest, "Unknown browser action \"\(action)\".")
         }
         if args.bool("read") == true, ["click", "fill", "key", "navigate", "select_tab"].contains(action) {
@@ -122,6 +134,11 @@ public final class BrowserTool {
             catch { text += "\n\nPage read failed: " + ((error as? BrowserError)?.message ?? error.localizedDescription) }
         }
         if let note = appleEngine?.takeRetryNote() { text += "\n\n" + note }
+        if let hostedEngine = hosted[engineName] {
+            do { try hostedEngine.finished(action: action, args: args) }
+            catch let error as BrowserError { throw BrowserError(error.kind, text + "\n\n" + error.message, sent: error.sent.isEmpty ? [action] : error.sent) }
+            if let label = hostedEngine.label(args) { text = label + "\n" + text }
+        }
         if action != "quit", let pid = engine.pid, let label = host?.windowLabel(pid: pid) { text = label + "\n" + text }
         return BrowserResult(text: text, jpeg: image)
     }

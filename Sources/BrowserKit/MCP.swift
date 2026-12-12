@@ -9,12 +9,12 @@ private func s(_ d: String? = nil, e: [String]? = nil) -> [String: Any] { p("str
 
 public let browserActions = ["tabs", "open", "navigate", "select_tab", "close_tab", "back", "forward", "reload", "page", "click", "fill",
                              "key", "wait", "js", "screenshot", "network", "response_body", "console", "cookies", "quit"]
-public let browserEngines = ["apple_events", "extension", "devtools"]
+public let browserEngines = ["apple_events", "extension", "devtools", "automated_chrome"]
 
 /// The `browser` tool definition for tools/list.
 public let browserToolDefinition: [String: Any] = [
     "name": "browser",
-    "description": "Browser DOM/JS: tabs → page → click/fill by number. apple_events: user's Chrome/Safari (browser), real macOS input only in the window page read. devtools: own Chrome; pages see navigator.webdriver. No traces in the page.",
+    "description": "Browser DOM/JS: tabs → page → click/fill by number. apple_events: user's Chrome/Safari (browser), real macOS input only in the window page read. devtools: own Chrome; pages see navigator.webdriver. automated_chrome: headless Chrome per session; sites see navigator.webdriver and HeadlessChrome. No traces in the page.",
     "inputSchema": [
         "type": "object",
         "properties": [
@@ -27,12 +27,13 @@ public let browserToolDefinition: [String: Any] = [
             "read": p("boolean", "click/fill/key/navigate/select_tab: include page delta."),
             "tree": ["type": "string", "enum": ["delta", "full"], "default": "delta", "description": "full forces complete tree/page."],
             "wait": p("number", "Seconds to wait if another session holds this browser engine, default 15."),
+            "session": s("automated_chrome session, default \"default\"; opened on first use."),
         ] as [String: Any],
         "required": ["action"],
     ] as [String: Any],
 ]
 
-public let serverInstructions = "browser: tabs → page → click/fill by element number. Engines apple_events (the user's Chrome or Safari; default) and devtools (a separate Chrome for debugging); extension is not here yet. Write actions wait while another session uses the engine; if coordination.waiting names a session behind you, finish promptly. Hand CAPTCHAs and human checks to the user."
+public let serverInstructions = "browser: tabs → page → click/fill by element number. Engines: apple_events (user's Chrome/Safari; default), devtools (own Chrome for debugging), automated_chrome (headless per session; sites can tell it is automated). Write actions wait while another session uses the engine; if coordination.waiting names a session behind you, finish promptly. Hand CAPTCHAs and human checks to the user."
 
 /// One agent session's use of the `browser` tool: coordination around write actions, and the MCP result.
 public final class BrowserSession {
@@ -49,7 +50,10 @@ public final class BrowserSession {
     /// Runs one tools/call of `browser` and returns its MCP result.
     public func call(_ args: [String: Any]) -> [String: Any] {
         let action = args.str("action") == "select" ? "select_tab" : args.str("action") ?? ""
-        let resource = "browser:" + (args.str("engine") ?? "apple_events").lowercased()
+        let engineName = (args.str("engine") ?? "apple_events").lowercased()
+        // A hosted engine names its own resource (one per automated Chrome session) and serializes its own calls.
+        let hosted = tool.hostedEngine(engineName)
+        let resource = hosted?.resource(args) ?? "browser:" + engineName
         var held = false, waited = 0.0
         var result: [String: Any]
         do {
@@ -58,7 +62,7 @@ public final class BrowserSession {
                 waited = try coordination.acquire(resource, by: identity, purpose: action, seconds: seconds)
                 held = true
             }
-            let r = try engineLock.withLock { try tool.call(args) }
+            let r = try hosted == nil ? engineLock.withLock { try tool.call(args) } : tool.call(args)
             var content: [[String: Any]] = [["type": "text", "text": r.text]]
             if let jpeg = r.jpeg { content.append(["type": "image", "data": jpeg, "mimeType": "image/jpeg"]) }
             result = ["content": content]

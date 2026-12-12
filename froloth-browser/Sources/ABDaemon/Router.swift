@@ -34,6 +34,11 @@ struct Router: Sendable {
         } catch {
             return Reply(response: RPCResponse(id: nil, error: error))
         }
+        return await respond(to: request, connection: &connection)
+    }
+
+    /// Answers a request that was decoded already, such as one the daemon makes in process.
+    func respond(to request: RPCRequest, connection: inout ConnectionState) async -> Reply {
         do {
             return try await dispatch(request, connection: &connection)
         } catch {
