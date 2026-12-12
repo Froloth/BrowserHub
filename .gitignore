@@ -1,3 +1,14 @@
+.DS_Store
 .build/
 .swiftpm/
 __pycache__/
+*.xcodeproj
+xcuserdata/
+DerivedData/
+Build/
+*.xcresult
+.env
+.env.*
+*.log
+.dual-brain/
+docs/automated-chrome/tui-design/.design-env/review-session.json

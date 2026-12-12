@@ -72,16 +72,24 @@ import Testing
         }
     }
 
-    /// The engine's sources and tests, the BrowserHub package manifest, and the target that joins the engine to
-    /// BrowserKit's daemon. BrowserKit itself is in Swift 5 mode and not covered.
+    /// The folders of BrowserKit, which is in Swift 5 mode and outside this check and the strict lint.
+    private static let swift5Folders: Set<String> = [
+        "Sources/BrowserKit", "Sources/browserctl", "Tests/BrowserKitTests"
+    ]
+
+    /// The package manifest and every folder of `Sources` and `Tests` except BrowserKit's: the engine's sources
+    /// and tests and the target that joins the engine to BrowserKit's daemon. The strict lint also skips
+    /// `HubDaemon` and `HubDaemonTests` (see `.swiftlint.yml`); this marker check does not.
     @Test func repositoryHasNoLintSuppressionsOrUnsafeConcurrency() throws {
         let root = Self.repoRoot
-        let browserHub = root.deletingLastPathComponent()
-        let files = [browserHub.appendingPathComponent("Package.swift")]
-            + Self.swiftFiles(under: root.appendingPathComponent("Sources"))
-            + Self.swiftFiles(under: root.appendingPathComponent("Tests"))
-            + Self.swiftFiles(under: browserHub.appendingPathComponent("Sources/HubDaemon"))
-            + Self.swiftFiles(under: browserHub.appendingPathComponent("Tests/HubDaemonTests"))
+        let folders = try ["Sources", "Tests"].flatMap { parent in
+            try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(parent).path)
+                .map { parent + "/" + $0 }
+        }
+        let covered = folders.filter { !Self.swift5Folders.contains($0) }.sorted()
+        #expect(covered.contains("Sources/HubDaemon") && covered.contains("Tests/ABCoreTests"))
+        let files = [root.appendingPathComponent("Package.swift")]
+            + covered.flatMap { Self.swiftFiles(under: root.appendingPathComponent($0)) }
         #expect(files.count > 1)
         for file in files {
             let source = try String(contentsOf: file, encoding: .utf8)

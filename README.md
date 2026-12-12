@@ -66,7 +66,7 @@ All sessions and `browserctl` runs go through one BrowserHub daemon, started on 
 
 ## Automated Chrome commands
 
-The commands of [FrolothBrowser](https://github.com/Froloth/FrolothBrowser), imported with its Git history into `froloth-browser/`, are top-level `browserctl` commands since BH-7.4b. They drive the same per-session headless Chrome as the `automated_chrome` engine, through the same daemon and write queue, and add what the `browser` tool does not have: @eN refs from `snapshot`, HAR, traces, recording and replay, dialogs, downloads, human handover (`request-human`, `takeover`) and named profiles. The `froloth-browser` executable is gone; there is no compatibility name.
+The commands of [FrolothBrowser](https://github.com/Froloth/FrolothBrowser), imported with its Git history (BH-7.1; the sources sit in the root `Sources/` and `Tests/` since BH-7.5b), are top-level `browserctl` commands since BH-7.4b. They drive the same per-session headless Chrome as the `automated_chrome` engine, through the same daemon and write queue, and add what the `browser` tool does not have: @eN refs from `snapshot`, HAR, traces, recording and replay, dialogs, downloads, human handover (`request-human`, `takeover`) and named profiles. The `froloth-browser` executable is gone; there is no compatibility name.
 
 ```sh
 .build/debug/browserctl open https://example.org
@@ -77,7 +77,7 @@ The commands of [FrolothBrowser](https://github.com/Froloth/FrolothBrowser), imp
 
 Element numbers belong to `browserctl browser page`, @eN refs to `browserctl snapshot`. A call that mixes them, such as `browserctl click 3` or `browserctl browser click @e3`, is refused with the call to use. The same goes for a `browser` action at the top level, such as `browserctl tabs`. `browserctl daemon` runs the daemon; `browserctl daemon status` and `browserctl daemon stop` inspect and stop it.
 
-Sites can tell this Chrome is automated (`navigator.webdriver`, `HeadlessChrome`). The commands depend on Apple's SwiftNIO and Swift Argument Parser (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Their environment variables start with `BROWSERHUB_`: `BROWSERHUB_SESSION`, `BROWSERHUB_AUTOMATED_CHROME` (the Chrome to start), `BROWSERHUB_ALLOW_DOMAINS`, `BROWSERHUB_DENY_DOMAINS`, `BROWSERHUB_NO_EVAL`, `BROWSERHUB_SEARCH_URL` and `BROWSERHUB_CFT_MANIFEST_URL`. The old `FROLOTH_BROWSER_*` names are not read; setting one is an error that names the new one. Named profiles of the old `froloth-browser` home are copied into the BrowserHub home when the daemon starts, and the old folder is left in place.
+Sites can tell this Chrome is automated (`navigator.webdriver`, `HeadlessChrome`). The commands depend on Apple's SwiftNIO and Swift Argument Parser (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Their environment variables start with `BROWSERHUB_`: `BROWSERHUB_SESSION`, `BROWSERHUB_AUTOMATED_CHROME` (the Chrome to start), `BROWSERHUB_ALLOW_DOMAINS`, `BROWSERHUB_DENY_DOMAINS`, `BROWSERHUB_NO_EVAL`, `BROWSERHUB_SEARCH_URL` and `BROWSERHUB_CFT_MANIFEST_URL`. The old `FROLOTH_BROWSER_*` names are not read; setting one is an error that names the new one. Named profiles of the old `froloth-browser` home are copied into the BrowserHub home when the daemon starts, and the old folder is left in place. Every command, the schema, the architecture and the decision records are in [docs/automated-chrome/](docs/automated-chrome/README.md).
 
 ## Exit codes
 

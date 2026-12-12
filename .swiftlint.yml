@@ -1,10 +1,18 @@
+# The automated Chrome engine's folders, the same set this config linted before BH-7.5b moved them to the root.
+# BrowserKit (`Sources/BrowserKit`, `Sources/browserctl`, `Tests/BrowserKitTests`) is in Swift 5 mode and outside it.
+# `HubDaemon` and `HubDaemonTests` were never linted (the earlier root command found no files) and stay outside it
+# until their violations are fixed. The root Package.swift is not linted either.
 included:
-  - Package.swift
   - Sources
   - Tests
 
 excluded:
   - .build
+  - Sources/BrowserKit
+  - Sources/browserctl
+  - Sources/HubDaemon
+  - Tests/BrowserKitTests
+  - Tests/HubDaemonTests
 
 strict: true
 

@@ -1,6 +1,6 @@
 # Third-party notices
 
-BrowserKit includes no third-party libraries. Since BH-7.3 the root package builds the `froloth-browser/` targets being merged into BrowserHub (BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md#bh-7-frolothbrowser-통합)), so `browserctl` (which carries their commands since BH-7.4b) links the Apple packages listed under "Apple Swift package dependencies". BrowserHub contains design and code moved from the projects below.
+BrowserKit includes no third-party libraries. Since BH-7.3 the root package builds the automated Chrome targets merged from FrolothBrowser (BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md#bh-7-frolothbrowser-통합)), so `browserctl` (which carries their commands since BH-7.4b) links the Apple packages listed under "Apple Swift package dependencies". BrowserHub contains design and code moved from the projects below.
 
 ## mac-pilot
 
@@ -10,7 +10,7 @@ BrowserKit includes no third-party libraries. Since BH-7.3 the root package buil
 
 ## FrolothBrowser
 
-- Source: [Froloth/FrolothBrowser](https://github.com/Froloth/FrolothBrowser) (`froloth-browser`, `froloth-browserd`, the terminal browser), imported with its Git history into `froloth-browser/` (BH-7).
+- Source: [Froloth/FrolothBrowser](https://github.com/Froloth/FrolothBrowser) (`froloth-browser`, `froloth-browserd`, the terminal browser), imported with its Git history (BH-7); its targets sit in the root `Sources/` and `Tests/` and its documents in `docs/automated-chrome/`.
 - Copyright (c) 2026 oozoofrog.
 - FrolothBrowser had no license file. The imported code is distributed under GPL-3.0 (owner decision, 2026-12-12).
 - It uses [TerminalUI](https://github.com/Froloth/TerminalUI), a Froloth-owned package by the same author, as a package dependency. TerminalUI stays a separate repository.

@@ -9,3 +9,17 @@
 - Keep code moved from mac-pilot attributed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 - Before launching a native app or helper in a check, use a parent watchdog with a deadline, an exact process budget and cleanup on failure. Run foreground desktop checks serially on an unlocked desktop.
 - Commit, push and publish only within the owner's authorized scope.
+
+## Automated Chrome engine
+
+These rules apply to the automated Chrome commands of `browserctl` that came from FrolothBrowser: the `AB*`, `AutomatedChromeCLI` and `ab-fake-browser` targets, `HubDaemon`, and their tests. Scope and architecture: [docs/automated-chrome/VISION.md](docs/automated-chrome/VISION.md) and [docs/automated-chrome/ARCHITECTURE.md](docs/automated-chrome/ARCHITECTURE.md).
+
+- Target Swift 6 language mode with strict concurrency and zero compiler warnings. Write unit and integration tests with `swift-testing`.
+- Keep core state machines, protocol codecs, snapshot normalizers and action planners as pure value types; push browser-engine, terminal, filesystem and process I/O to explicit boundary modules.
+- Validate all external inputs (URLs, selectors, IPC frames, cookies, filesystem paths) at boundaries using typed errors.
+- Avoid speculative abstractions or premature wrappers.
+- The root `Package.swift` is the single source of truth for these targets, their dependencies and their Swift 6 `strict` flags.
+- Build and test from the repository root with the global `build-run` skill: `TMPDIR="$(eyebuild dir tmp)" eyebuild swift <purpose> -- test`, so build artifacts stay in `eyebuild`-managed directories instead of `.build/` inside the repository. Remove temporary purpose directories with `eyebuild rm <purpose>` when finished.
+- Strict lint runs from the repository root: `swiftlint lint --strict --quiet`. The root [.swiftlint.yml](.swiftlint.yml) sets the linted folders; `BrowserKit`, `browserctl` and `BrowserKitTests` (Swift 5 mode) and, until their violations are fixed, `HubDaemon` and `HubDaemonTests` are excluded.
+- Write repository documentation, specs, commit messages and agent handoffs or reports in English. Communicate with the user in Korean.
+- Report unverified assumptions and any failed checks verbatim; never claim a build or test passed without running it.
