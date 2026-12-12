@@ -41,7 +41,7 @@ Keep `froloth-browser` and `browserctl` in the same directory: the CLI starts `b
 directory and never searches `PATH`. The daemon is shared with `browserctl`; its home is `BROWSERHUB_HOME`
 (default `~/Library/Application Support/BrowserHub`). `FROLOTH_BROWSER_HOME`, `FROLOTH_BROWSER_SOCKET` and the
 `FROLOTH_BROWSER_*_IDLE_SECONDS` variables are no longer read: setting one is an error that names its
-replacement. Named profiles of the old home are copied on the daemon's first start; the old folder stays. Another project also ships an `froloth-browser` executable through npm
+replacement. With the default home, named profiles of the old home are copied on the daemon's first start; the old folder stays. Another project also ships an `froloth-browser` executable through npm
 and Homebrew; [ADR 0008](docs/adr/0008-distribution-and-binary-name.md) explains the collision.
 
 ## Browser

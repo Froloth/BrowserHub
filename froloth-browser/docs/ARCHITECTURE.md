@@ -126,7 +126,8 @@ fails with `busy` (exit code 8, retryable). Control-lease commands, human input,
 - Retired names: `FROLOTH_BROWSER_HOME`, `FROLOTH_BROWSER_SOCKET`, `FROLOTH_BROWSER_DAEMON_IDLE_SECONDS` and
   `FROLOTH_BROWSER_SESSION_IDLE_SECONDS` are not read. If one is set, the command fails with
   `invalid_arguments` and names its replacement.
-- Profile copy: on its first start the daemon copies each named profile of the old home
+- Profile copy (default home only; a home chosen with `BROWSERHUB_HOME` never takes the person's profiles): on
+  its first start the daemon copies each named profile of the old home
   (`~/Library/Application Support/froloth-browser/profiles/`) that the new home lacks. The old folder stays.
   While an old `froloth-browserd` still holds `run/daemon.instance.lock` there, nothing is copied, and a
   session that asks for such a profile fails with `profile_in_use` and a hint to stop the old daemon.

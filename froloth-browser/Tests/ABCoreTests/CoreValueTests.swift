@@ -127,6 +127,12 @@ import Testing
             == "/home/u/Library/Application Support/froloth-browser")
     }
 
+    @Test func onlyTheDefaultHomeCopiesRetiredProfiles() {
+        #expect(AppPaths.retiredHomeToCopy(environment: [:], userHome: "/home/u", platform: .macOS)
+            == "/home/u/Library/Application Support/froloth-browser")
+        #expect(AppPaths.retiredHomeToCopy(environment: ["BROWSERHUB_HOME": "/data/hub"], userHome: "/home/u") == nil)
+    }
+
     @Test func socketPathLimitIsEnforcedPerPlatform() throws {
         // "/" + 92 bytes + "/daemon.sock" (12 bytes) = 105 bytes: fits Linux (107), not macOS (103).
         let home = "/" + String(repeating: "h", count: 92)

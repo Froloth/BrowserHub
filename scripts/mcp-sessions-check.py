@@ -10,7 +10,8 @@ Scenarios on Tests/Fixtures/queue.html, where each button takes about 400 ms to 
 
 Every run uses its own BROWSERHUB_HOME. A watchdog thread enforces a deadline, a budget of one main Chrome for the
 run's profile and one daemon for its home, and on failure or interruption kills only those processes.
-Usage: scripts/p1-coordination.py [--rounds 5] [--runs 30] [--deadline 180] [--keep-home DIR]
+Usage: scripts/mcp-sessions-check.py [--rounds 5] [--runs 30] [--deadline 180] [--bin PATH]
+  --bin  a browserctl that is already built (for example by eyebuild); skips the release build inside the repository.
 """
 import argparse, json, os, signal, statistics, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -112,8 +113,13 @@ def main():
     ap.add_argument("--rounds", type=int, default=5)
     ap.add_argument("--runs", type=int, default=30)
     ap.add_argument("--deadline", type=float, default=180)
+    ap.add_argument("--bin", type=Path)
     a = ap.parse_args()
-    subprocess.run(["swift", "build", "-c", "release", "--package-path", str(ROOT), "--product", "browserctl"], check=True, capture_output=True)
+    global BIN
+    if a.bin:
+        BIN = a.bin.resolve()
+    else:
+        subprocess.run(["swift", "build", "-c", "release", "--package-path", str(ROOT), "--product", "browserctl"], check=True, capture_output=True)
     home = Path(tempfile.mkdtemp(prefix="bh-p1.")) / "home"
     home.mkdir(parents=True)
     profile = home / "devtools-profile"

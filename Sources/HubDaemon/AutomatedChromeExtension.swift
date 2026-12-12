@@ -108,7 +108,7 @@ public func runHubDaemon(executable: String) -> Never {
         let paths = try AppPaths.resolve(environment: environment, userHome: CurrentProcess.userHomeDirectory)
         configuration = try DaemonConfiguration(
             paths: paths, buildID: BuildIdentity.ofExecutable(atPath: executable), environment: environment,
-            retiredHome: AppPaths.retiredHome(userHome: CurrentProcess.userHomeDirectory))
+            retiredHome: AppPaths.retiredHomeToCopy(environment: environment, userHome: CurrentProcess.userHomeDirectory))
     } catch {
         FileHandle.standardError.write(Data("browserctl daemon: \(error.message)\n".utf8))
         exit(ExitCode.usage.rawValue)

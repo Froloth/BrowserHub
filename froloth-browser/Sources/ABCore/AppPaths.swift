@@ -119,6 +119,15 @@ public struct AppPaths: Sendable, Equatable {
         }
     }
 
+    /// The retired home whose named profiles the daemon copies, or nil when `BROWSERHUB_HOME` chooses the home:
+    /// a home chosen that way (a test, a second setup) must never take the person's profiles and cookies.
+    public static func retiredHomeToCopy(
+        environment: [String: String], userHome: String, platform: Platform = .current
+    ) -> String? {
+        if environment[homeEnvironmentKey]?.isEmpty == false { return nil }
+        return retiredHome(userHome: userHome, platform: platform)
+    }
+
     /// The lock the retired daemon held for its whole life in `home`.
     public static func retiredInstanceLockPath(home: String) -> String {
         home + "/run/daemon.instance.lock"
