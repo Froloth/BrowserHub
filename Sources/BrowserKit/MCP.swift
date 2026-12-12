@@ -14,7 +14,7 @@ public let browserEngines = ["apple_events", "extension", "devtools"]
 /// The `browser` tool definition for tools/list.
 public let browserToolDefinition: [String: Any] = [
     "name": "browser",
-    "description": "Browser DOM/JS: tabs → page → click/fill by number. Only engine devtools works yet: a separate Chrome profile for debugging; pages can see navigator.webdriver. Scripts run in an isolated world; input is trusted.",
+    "description": "Browser DOM/JS: tabs → page → click/fill by number. apple_events: user's Chrome/Safari (browser), real macOS input only in the window page read. devtools: own Chrome; pages see navigator.webdriver. No traces in the page.",
     "inputSchema": [
         "type": "object",
         "properties": [
@@ -32,7 +32,7 @@ public let browserToolDefinition: [String: Any] = [
     ] as [String: Any],
 ]
 
-public let serverInstructions = "browser: tabs → page → click/fill by element number. Only engine devtools works yet (a separate Chrome for debugging). Write actions wait while another session uses the engine; if coordination.waiting names a session behind you, finish promptly. Hand CAPTCHAs and human checks to the user."
+public let serverInstructions = "browser: tabs → page → click/fill by element number. Engines apple_events (the user's Chrome or Safari; default) and devtools (a separate Chrome for debugging); extension is not here yet. Write actions wait while another session uses the engine; if coordination.waiting names a session behind you, finish promptly. Hand CAPTCHAs and human checks to the user."
 
 /// One agent session's use of the `browser` tool: coordination around write actions, and the MCP result.
 public final class BrowserSession {
@@ -63,8 +63,7 @@ public final class BrowserSession {
             if let jpeg = r.jpeg { content.append(["type": "image", "data": jpeg, "mimeType": "image/jpeg"]) }
             result = ["content": content]
         } catch let error as BrowserError {
-            result = ["content": [["type": "text", "text": error.message]], "isError": true,
-                      "structuredContent": ["effect": "refused", "kind": error.kind.rawValue]]
+            result = ["content": [["type": "text", "text": error.message]], "isError": true, "structuredContent": errorInfo(error)]
         } catch {
             result = ["content": [["type": "text", "text": "\(error)"]], "isError": true, "structuredContent": ["effect": "refused"]]
         }
@@ -119,4 +118,12 @@ public func runMCPServer(version: String, call: @escaping ([String: Any]) -> [St
         guard let reply, let data = try? JSONSerialization.data(withJSONObject: reply, options: [.withoutEscapingSlashes]) else { continue }
         FileHandle.standardOutput.write(data + Data([0x0a]))
     }
+}
+
+/// The structured part of an error answer: refused, or partial (mac-cu's effect values) when the action stopped after
+/// some of its input went out, with that input.
+func errorInfo(_ error: BrowserError) -> [String: Any] {
+    var info: [String: Any] = ["effect": error.sent.isEmpty ? "refused" : "partial", "kind": error.kind.rawValue]
+    if !error.sent.isEmpty { info["sent"] = error.sent }
+    return info
 }

@@ -233,7 +233,7 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
     }
     @Test func engineThatBrowserHubDoesNotHaveYetIsUnsupported() {
         let tool = BrowserTool(devTools: DevToolsEngines(home: BrowserHome(folder: URL(fileURLWithPath: "/nonexistent"))))
-        expectError(.unsupported, containing: "devtools") { _ = try tool.call(["action": "page"]) }
+        expectError(.unsupported, containing: "devtools") { _ = try tool.call(["action": "page", "engine": "extension"]) }
         expectError(.invalidRequest, containing: "engine is") { _ = try tool.call(["action": "page", "engine": "webdriver"]) }
     }
     @Test func quitWithoutAnOwnedChromeStartsNothing() {
