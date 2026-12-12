@@ -55,7 +55,7 @@ public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double 
     guard server >= 0, home.daemonSocket.path.utf8.count < 104,
           withAddress(home.daemonSocket, { bind(server, $0, $1) }) == 0, chmod(home.daemonSocket.path, 0o600) == 0, listen(server, 16) == 0
     else { exit(1) }
-    let queue = QueueCoordination(), engines = DevToolsEngines(home: home), engineLock = NSLock()
+    let queue = QueueCoordination(), engines = DevToolsEngines(home: home), appleEvents = AppleEventsEngines(), engineLock = NSLock()
     daemonExtension?.start(coordination: queue, exit: { unlink(home.daemonSocket.path); exit(0) })
     let state = NSLock(); var clients = 0, lastSeen = Date()
     Thread.detachNewThread {
@@ -84,7 +84,7 @@ public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double 
             while let msg = reader.next() {
                 if let hello = msg["hello"], let data = try? JSONSerialization.data(withJSONObject: hello),
                    let who = try? JSONDecoder().decode(SessionIdentity.self, from: data) {
-                    session = BrowserSession(identity: who, tool: BrowserTool(devTools: engines), coordination: queue, engineLock: engineLock)
+                    session = BrowserSession(identity: who, tool: BrowserTool(devTools: engines, appleEvents: appleEvents), coordination: queue, engineLock: engineLock)
                     _ = writeLine(client, ["ok": true])
                 } else if msg["status"] != nil {
                     let snap = queue.snapshot()

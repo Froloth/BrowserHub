@@ -40,6 +40,9 @@ BrowserHub의 가장 중요한 요구 사항이다(2026-12-12). BrowserHub는 �
 
 - [x] **Q1. 페이지 `decide`/`verify`(OpenAI 전송)를 옮길지.** 결정(2026-12-12): 옮기지 않는다. 제어하는 에이전트 외의 곳으로 화면·페이지를 보내는 기능은 BrowserHub와 mac-cu 모두에서 제거한다. mac-cu의 `decide` 도구와 `verify`는 mac-pilot 3.0.0에서 따로 제거한다(BrowserHub 이전과 독립).
 - [x] **Q2. 확장 ID.** 결정(2026-12-12): 새 확장 키(새 ID), 이름 "BrowserHub", 호스트 `dev.browserhub.host`. 이전 기간에 mac-cu 확장과 함께 설치되어도 서로 응답하지 않는다.
+- [x] **Q3. Safari의 `js`.** 결정(2026-12-12): 거부한다. Safari의 AppleScript `do JavaScript`는 격리된 월드 없이 페이지 메인 월드에서만 실행되므로(BH-3 시험 구현에서 확인), `js` 요청은 실행 전에 `effect: refused`로 돌려보낸다. 페이지 읽기와 신뢰된 입력(macOS 입력 이벤트)은 허용한다. BrowserHub 자체의 읽기 스크립트는 전역·속성·래퍼를 남기지 않는 즉시 실행 식이다. 남는 한계: 메인 월드라서 내장 함수를 바꿔치기한 페이지는 이 읽기 호출을 관찰할 수 있다. Chrome의 `execute javascript`는 격리된 월드에서 실행되므로 Chrome의 `js`는 허용한다(DOM만 본다).
+- [x] **Q4. 입력기가 켜진 상태의 `fill`.** 결정(2026-12-12): 거부를 유지한다. 한국어처럼 키를 조합하는 입력 소스가 선택되어 있으면 `fill`은 입력 전에 거부하고, BrowserHub는 입력 소스 설정을 바꾸지 않는다.
+- [x] **Q5. BH-3 실제 검사 방식.** 결정(2026-12-12): 엔진 계약(앞 창의 탭)은 그대로 두고 window id 고정 옵션은 추가하지 않는다. 사용자가 검사 동안 Chrome·Safari 창을 닫거나 최소화하고, `scripts/apple-events-live-check.py`는 최소화되지 않은 창이 하나라도 있으면 시작하지 않는다(창 개수만 세고 제목·URL·탭은 읽지 않음). 앞선 실행 네 번은 검사용 창을 만든 뒤 사용자의 기존 Chrome 창이 다시 앞으로 와서 안전장치에 걸려 멈췄다.
 
 ## 프로토타입으로 정할 것
 
@@ -98,14 +101,25 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 
 ## BH-3 `apple_events` 엔진
 
-- [ ] 의존: BH-2
-- [ ] 파일: `Sources/BrowserKit/AppleEvents*.swift`, 관련 테스트
+- [x] 의존: BH-2. BH-2는 #2로 머지됐다.
+- [x] 파일: `Sources/BrowserKit/AppleEvents*.swift`, 관련 테스트. 2026-12-12: `AppleEvents.swift`, `AppleEventsPage.swift`, `AppleEventsInput.swift`, `Tests/BrowserKitTests/AppleEventsTests.swift`.
 - [ ] 변경: Chrome·Chromium·Safari AppleScript 경로, "Apple Events의 JavaScript 허용" 꺼짐 안내, 창 스크린숏(화면 기록 권한), 앱 승인. 권한 주체는 `BrowserHub.app`이다.
 - [ ] 결과: 사용자 로그인 상태의 Chrome과 Safari에서 탭·페이지·클릭·입력이 된다.
-- [ ] 단위: 스크립트 생성과 따옴표 처리, 설정 꺼짐 판정.
-- [ ] 자동화 신호: Chrome과 Safari에서 `signals.html` 신호 0개(입력은 macOS 입력 이벤트 또는 동등한 신뢰 경로).
-- [ ] 실제: Chrome과 Safari 각각 `tabs` → `page` → `fill` → 값 확인. 설정이 꺼진 브라우저에서는 탭 조작만 되고 `page`는 안내와 함께 거부.
-- [ ] 성능: BH-1 기준과 같은 페이지로 `page` 지연을 mac-cu 2.3.0 `apple_events`와 비교, 20% 초과 증가 시 실패.
+  - 2026-12-12 live-21 Chrome: 탭·페이지·클릭과 기존 값을 바꾸는 `fill`이 모두 됐다. ⌘A가 전체를 선택했다(격리 월드 선택 범위 0+5/5, 값 "Ada Lovelace"). 이벤트는 모두 isTrusted였고 마지막 신호는 0이었다. 가린 창 거부는 두 방향 모두 확인했다(Chrome 위 Safari 창, Safari 위 Chrome 창. 문구에 가린 앱 이름만 넣는다).
+  - 남은 문제(Safari): 빈 필드 `fill` 뒤 AX가 웹 영역 폭을 창보다 넓은 3634로 보고해(위치 80,132와 높이 731은 정상), 두 번째 `fill`과 클릭을 입력 전에 거부한다(live-14·21·22). 고친 뒤 푸시한다.
+    - 원인(live-22): 실제 키 입력이 `signals.html`의 events 줄을 길게 만들어 문서가 가로로 넓어지면, Safari AX는 웹 영역 크기로 문서 크기(3634×731, 높이는 가로 스크롤 막대 17만큼 줄어듦)를 보고한다. 부모 AXScrollArea는 뷰포트 크기(1100×748) 그대로였다. 키 입력 없이 값을 넣는 원본 경로에서는 웹 영역이 1100×748로 유지됐다.
+    - 수정(2026-12-12, 실제 검사 전): 웹 영역 크기가 뷰포트와 맞지 않으면, 바로 위 AXScrollArea가 같은 규칙(가로·세로 배율 차 1% 이내)으로 뷰포트에 맞고 창 안에 완전히 들어 있을 때만 그 프레임을 좌표 기준으로 쓴다. 아니면 지금처럼 입력 전에 거부한다. 페이지 좌표는 `getBoundingClientRect`(뷰포트 기준)라 가로로 스크롤돼도 스크롤 영역 원점에서 잰다. 가림 확인은 웹 영역 프레임으로, 위치 재확인과 창 계약은 그대로 거친다. 요소 중심이 스크롤 막대 위(`visualViewport` 밖)에 있으면 "뷰포트 밖"으로 거부한다.
+  - 창 계약(2026-12-12 결정): `click`·`fill`·`key`는 마지막으로 `page`를 읽은 창에만 보낸다. 아직 `page`를 읽지 않았거나(어느 창에 들어갈지 확인하지 않은 `key`도 포함), 앞 창이 다르거나, 앞 창 ID를 읽지 못하면 입력 전에 거부한다(창 ID만 비교). `page`와 Chrome `js`는 그 순간의 앞 탭을 읽는다.
+- [x] 단위: 스크립트 생성과 따옴표 처리, 설정 꺼짐 판정. 2026-12-12: `swift test` 76개 통과(요소 재확인 규칙, 흔적 없는 스크립트, 수정 키 순서, 선택 실패 시 거부 포함).
+- [x] 자동화 신호: Chrome과 Safari에서 `signals.html` 신호 0개(입력은 macOS 입력 이벤트 또는 동등한 신뢰 경로). 2026-12-12 `scripts/apple-events-live-check.py`: BrowserHub의 마지막 신호는 Chrome 0(live-10·14·16), Safari 0(live-14·16)이고 모든 이벤트가 isTrusted다. 같은 실행에서 mac-cu 6965390 `apple_events`는 Chrome 10(신뢰되지 않은 이벤트 6, `data-mcu` 4), Safari 18(전역 3, console 래퍼 4, `data-mcu` 4, 신뢰되지 않은 이벤트 6, activationWithoutInput 1). Safari에서 입력 전 `page` 직후에는 1이 나온다(activationWithoutInput). live-22에서 이 1은 어떤 스크립트도 보내기 전(AX로 읽은 신호 줄)에 이미 있었고 BrowserHub·원본 두 경로에서 같았다. 검사 도구가 창을 여는 방식(`make new document`)이 페이지를 활성화한 것으로, 엔진이 아니라 검사 도구의 한계다. 그래서 검사 스크립트는 스크립트 전 값을 기준선으로 남기고 `page` 뒤와 마지막 신호의 증가분으로 판정한다. 신뢰된 입력 뒤에는 0이다.
+- [x] 실제: Chrome과 Safari 각각 `tabs` → `page` → `fill` → 값 확인. 설정이 꺼진 브라우저에서는 탭 조작만 되고 `page`는 안내와 함께 거부. 2026-12-12 live-14: 두 브라우저 모두 빈 필드에 `fill` 뒤 값이 일치했다. 가린 버튼은 입력 전에 거부했다(원본은 클릭함). 기존 값을 바꾸는 `fill`은 아직 성공하지 못했다(아래 결과 항목).
+  - 설정 꺼짐(2026-12-12): Chrome Guest 창(설정이 꺼진 상태로 시작)에서 live-10과 live-14 두 번 모두 `tabs`는 되고 `page`는 켜는 방법을 알리며 거부했다. Guest 창을 쓴 뒤 Chrome이 `--new-window` 요청에 AppleScript 창 목록에 없는 창(1024×822)을 띄워 이후 검사 창을 열 수 없었으므로, 이후 실행에서 Guest 검사는 `--guest-check`를 줄 때만 한다. Safari 설정은 전역 설정이라 사용자 설정을 바꾸지 않고는 검사할 수 없다.
+- [x] 성능: BH-1 기준과 같은 페이지로 `page` 지연을 mac-cu 2.3.0 `apple_events`와 비교, 20% 초과 증가 시 실패. 2026-12-12 live-21(`Tests/Fixtures/page.html`, 도구 자체의 시간, 30회 중앙값): Chrome 33.5 대 108.0 ms(−69%), Safari 35.5 대 42.5 ms(−16%). 둘 다 통과. Chrome은 live-16(33 대 34 ms)과 live-18(33 대 42 ms)에서도 통과했다. 읽기 전용 스크립트는 5초 안에 답이 없으면 한 번 다시 보낸다(live-21에서 1번, 안내 문구로 알림).
+  - 무응답: Chrome·Safari가 가끔 JavaScript 실행 요청 한 건에 답하지 않는다. 데몬은 `AESendMessage`의 `mach_msg`에서 기다렸고, 같은 순간 osascript로 보낸 1+1에는 바로 답했다(live-20). 원본에서도 같은 무응답이 났다: live-23 Chrome 측정에서 mac-cu 6965390의 18번째 `page` 호출이 120,121 ms 뒤 `AppleEvent timed out (-1712)`로 끝났다. 앞 17번은 30~124 ms였고, 직후 osascript 1+1은 98 ms에 답했다. 그러니 무응답은 BrowserHub 전송 경로 때문이 아니라 브라우저 쪽 현상이다. 원본은 재시도 없이 AppleScript 기본 대기 시간 120초를 기다리고, BrowserHub는 읽기 전용 스크립트에 5초 대기와 1회 재시도를 쓴다(live-22: 재시도 3번 모두 답을 받음).
+  - live-24 뒤: JavaScript가 아닌 AppleScript 속성 읽기도 답하지 않았다(Chrome `id of front window`, 20초). 그래서 상태를 바꾸지 않는 읽기는 모두 같은 규칙(5초 + 1회 재시도, 안내 문구)을 쓴다: page·viewport·필드 종류·포커스·값·선택 범위·스크롤 없는 hit test, 앞 창 ID, 탭 목록, `network`·`cookies`의 고정 읽기. 다시 보내지 않는 것: `js`(호출자 코드), 탭 열기·이동·선택·닫기·새로 고침·뒤로·앞으로, 스크롤할 수 있는 hit test, 입력. 앞 창 ID를 재시도 뒤에도 못 읽으면 입력 전에 거부한다.
+  - 중간에 멈춘 입력 액션(live-24 뒤): `click`·`fill`·`key`가 일부 입력을 보낸 뒤 멈추면 문구가 이미 보낸 입력을 적고("Already sent in this fill: moved the pointer to element 1, clicked element 1; it typed nothing."), "sent no input"은 "sent no more input"이 된다. 구조화된 결과는 `effect: partial`과 `sent` 목록이다(mac-cu의 effect 값). 입력 전 거부는 그대로 `effect: refused`다.
+  - fill의 클릭 뒤 창 확인(live-25 뒤): live-24(Chrome)와 live-25(Safari)에서 fill 4번 중 1번이 클릭 직후 ⌘A 전의 AppleScript `id of front window`에 두 번 답을 받지 못해 `partial`로 멈췄다(타자 0). 이제 클릭 전 창 확인(AppleScript 창 ID) 때 화면에서 찾은 창의 접근성 요소가 브라우저의 주 창(AppleScript의 앞 창)과 같으면 그 창을 고정하고, 클릭 뒤에는 브라우저에 묻지 않고 접근성으로 확인한다: 앞 앱이 그 브라우저이고, 포커스된 창이 고정한 창과 같은 접근성 요소이며, 그 프레임의 창이 하나뿐이고 window number가 같다. 다른 앱·다른 창(프레임만 같은 창 포함)이면 타자 전에 거부한다. 고정하지 못했거나 접근성이 답하지 못하면 예전처럼 AppleScript 창 ID를 묻고(5초 + 1회 재시도), 그래도 못 읽으면 `partial`로 거부한다. 이 대체 경로를 쓰면 결과에 "window checked with … after the click"을 붙인다. `click`과 `key`에는 자기 입력 뒤의 창 재확인이 없다(입력 전에만 확인하고, `click`의 포인터 이동 뒤 재확인은 페이지 hit test다).
+  - 검사 스크립트(live-23 뒤): 도구 호출마다 제한 시간(원본 30초, BrowserHub 60초)을 두고, 넘기면 스크립트가 띄운 그 프로세스만 멈추고 다음 호출에서 다시 띄운다. 측정에서 실패한 호출은 순번·시간·오류로 남기고, 무응답이 나면 그 도구의 남은 측정 호출을 보내지 않는다. 중앙값은 성공한 호출로 내고 판정에 표본 수와 무응답 횟수를 적는다. 어느 쪽이든 표본이 10개 미만이면 "비교 불가"다. 원본의 측정·시나리오 실패는 기록만 하고 BrowserHub 측정과 시나리오는 계속한다.
 
 ## BH-4 `extension` 엔진과 네이티브 호스트 (운영자 검토)
 

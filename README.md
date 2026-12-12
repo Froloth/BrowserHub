@@ -4,15 +4,37 @@ Desktop browser automation for AI agents on macOS. BrowserHub reads and operates
 
 | Engine | Browser | Gives |
 | --- | --- | --- |
-| `apple_events` | The user's own Chrome, other Chromium browsers or Safari, with their logins | Tabs, numbered page elements, click, fill, JavaScript, console, readable cookies, window screenshot |
+| `apple_events` | The user's own Chrome, other Chromium browsers or Safari, with their logins | Tabs, numbered page elements, click, fill and key as macOS input, JavaScript, readable cookies, window screenshot |
 | `extension` | The user's own Chrome through the BrowserHub Chrome extension | Real mouse and key input, `await` JavaScript, network requests and response bodies, all cookies |
 | `devtools` | A separate Chrome profile started by BrowserHub | Everything above without the user's logins, plus `quit` |
 
 > **Status: migration in progress.** This repository is new. The browser engines are moving here from the `browser` tool of [mac-pilot](https://github.com/Froloth/mac-pilot) (`mac-cu`), the same way Xcode Simulator and Apple device automation moved to [GestureHub](https://github.com/Froloth/GestureHub). Until BrowserHub 1.0.0 is released, use the `browser` tool of mac-cu. The plan and its progress are in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md).
 
+## Try the apple_events engine
+
+`apple_events` works in the browser you already use, with your logins. Turn on the browser's **Allow JavaScript from Apple Events** (Chrome: View > Developer; Safari: Settings > Advanced > Show features for web developers, then Develop). Without it, only the tab actions work.
+
+```sh
+swift build
+.build/debug/browserctl tabs                       # Chrome by default
+.build/debug/browserctl --browser safari page
+.build/debug/browserctl --browser safari fill 3 "Ada Lovelace"
+.build/debug/browserctl --browser safari click 4
+```
+
+Pages cannot tell that BrowserHub is there:
+
+- Page scripts are single expressions that keep nothing in the page: no globals, attributes or wrapped functions. BrowserHub keeps the element numbers and finds an element again by its place in the page and a hash of its tag, labels and link; if it changed, the action is refused before any input.
+- `click`, `fill` and `key` are macOS mouse and key events at the element's place on screen. The browser window must be uncovered there: a covered element, another window over the browser, a hidden tab or a zoom that BrowserHub cannot map is refused before any input. The pointer moves and the browser comes to the front, as when a person clicks.
+- `page` and Chrome `js` read the front tab at that moment. `click`, `fill` and `key` go only to the window whose page BrowserHub read last: with no `page` read yet, with another window in front, or when BrowserHub cannot read which window is in front (it reads only the window's ID), the action is refused before any input; read the page again with `page`.
+- Chrome runs these scripts in an isolated world, and `js` there sees the DOM only; code that adds a global is an error, and the global is removed. Safari runs them in the page's main world, so `js` is refused in Safari; reading pages and input still work.
+- `console` is refused (it would need a wrapper in the page), and `quit` is for `devtools` only.
+
+The app that runs BrowserHub needs Automation (for the browser), Accessibility (to find the page on screen and post input) and, for `screenshot`, Screen & System Audio Recording permission. Typing needs an ASCII input source such as ABC; with an input method such as Korean selected, `fill` is refused.
+
 ## Try the devtools engine
 
-Only `devtools` is in BrowserHub so far. It is for debugging: a separate Chrome profile on a loopback debugging port, which pages can notice (`navigator.webdriver` is `true`).
+`devtools` is for debugging: a separate Chrome profile on a loopback debugging port, which pages can notice (`navigator.webdriver` is `true`).
 
 ```sh
 swift build
