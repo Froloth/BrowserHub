@@ -75,6 +75,17 @@ public final class BrowserTool {
             throw BrowserError(.unsupported, "BrowserHub has no verify: it does not send pages to a decision service. Read the page with the page action instead.")
         }
         let engine = try self.engine(engineName, action: action, browser: args.str("browser"))
+        let appleEngine = engine as? AppleEventsEngine
+        _ = appleEngine?.takeRetryNote()
+        do { return try run(action, args, engine, engineName, appleEngine) }
+        catch let error as BrowserError {
+            // A read sent again is told, also when the action failed later.
+            guard let note = appleEngine?.takeRetryNote() else { throw error }
+            throw BrowserError(error.kind, error.message + "\n" + note)
+        }
+    }
+
+    private func run(_ action: String, _ args: [String: Any], _ engine: BrowserEngine, _ engineName: String, _ appleEngine: AppleEventsEngine?) throws -> BrowserResult {
         func req(_ k: String) throws -> String {
             if let v = args.str(k), !v.isEmpty { return v }
             if let v = args[k] as? NSNumber { return v.stringValue }
@@ -110,6 +121,7 @@ public final class BrowserTool {
             do { text += "\n\n" + (try pageResponse(engine, engineName: engineName, args: args)) }
             catch { text += "\n\nPage read failed: " + ((error as? BrowserError)?.message ?? error.localizedDescription) }
         }
+        if let note = appleEngine?.takeRetryNote() { text += "\n\n" + note }
         if action != "quit", let pid = engine.pid, let label = host?.windowLabel(pid: pid) { text = label + "\n" + text }
         return BrowserResult(text: text, jpeg: image)
     }

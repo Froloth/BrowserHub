@@ -20,7 +20,14 @@ private final class FakeBrowser: AppleEventsChannel {
     private func globals() -> Set<String> { Set(page("Object.getOwnPropertyNames(globalThis)") as? [String] ?? []) }
 
     func script(_ body: String) throws -> String { scripts.append(body); return "" }
-    func javascript(_ source: String) throws -> String {
+    /// The next this many JavaScript calls get no answer (a timeout), and the seconds each call was given.
+    var silentCalls = 0, seconds: [Int] = []
+    func javascript(_ source: String, seconds wait: Int) throws -> String {
+        seconds.append(wait)
+        if silentCalls > 0 {
+            silentCalls -= 1; javascripts.append(source)
+            throw BrowserError(.timeout, "Browser did not answer in \(wait) seconds.")
+        }
         javascripts.append(source)
         let before = globals(), value = js.evaluateScript(source)
         if let error = js.exception { js.exception = nil; throw BrowserError(.javascript, "\(error)") }
@@ -89,7 +96,12 @@ private final class FakeDesktop: AppleDesktop {
         try checkUncovered(coveredBy.map { ScreenHit(pid: 9, owner: $0, webArea: nil) } ?? ScreenHit(pid: 42, owner: "Browser", webArea: target.webArea), target: target)
         events.append("forward")
     }
-    func move(to point: CGPoint) throws { events.append("move \(Int(point.x)),\(Int(point.y))"); tab.page(hover) }
+    /// The browser leaves the next script after the pointer moves unanswered once.
+    weak var silenceAfterMove: FakeBrowser?
+    func move(to point: CGPoint) throws {
+        events.append("move \(Int(point.x)),\(Int(point.y))"); tab.page(hover)
+        if let browser = silenceAfterMove { browser.silentCalls = 1; silenceAfterMove = nil }
+    }
     func click(at point: CGPoint, in target: ScreenTarget) throws {
         events.append("click \(Int(point.x)),\(Int(point.y))")
         // A click puts the caret after the text, as in a browser.
@@ -147,7 +159,7 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
                        applePageScript(textLimit: 4000), appleJSWrapper("document.title + \"\\\"\"", expression: true)]
         for sample in samples {
             var error: NSDictionary?
-            let result = NSAppleScript(source: "return " + appleScriptString(sample))?.executeAndReturnError(&error)
+            let result = AppleScriptThread.shared.sync { NSAppleScript(source: "return " + appleScriptString(sample))?.executeAndReturnError(&error) }
             #expect(error == nil, "\(String(describing: error))")
             #expect(result?.stringValue == sample)
         }
@@ -207,7 +219,7 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
     @Test func tabsStillWorkAndThePageIsRefusedWithTheGuidance() throws {
         final class Off: AppleEventsChannel {
             func script(_ body: String) throws -> String { "1.1\ttrue\tGuest\tfile:///x\n" }
-            func javascript(_ source: String) throws -> String {
+            func javascript(_ source: String, seconds: Int) throws -> String {
                 throw appleEventsError(number: 12, message: "자바스크립트 실행 기능이 꺼져 있습니다", browser: AppleBrowser(bundleID: "com.google.Chrome", name: "Google Chrome"), javascript: true)
             }
         }
@@ -448,6 +460,46 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         let answer = AppleScriptThread.shared.sync { NSAppleScript(source: "return \"a\" & \"b\"")?.executeAndReturnError(&error).stringValue }
         #expect(answer == "ab" && error == nil)
     }
+    @Test func aReadThatGetsNoAnswerIsSentOnceMoreAndTold() throws {
+        let (e, tab, _) = engine()
+        tab.silentCalls = 1
+        let page = try e.pageData(textLimit: 100)
+        #expect(page.str("documentID") != nil)
+        #expect(tab.javascripts.count == 2 && tab.javascripts[0] == tab.javascripts[1], "the same page read, sent twice")
+        #expect(tab.seconds == [5, 5])
+        #expect(e.takeRetryNote()?.contains("did not answer the page read in 5 seconds; BrowserHub asked once more") == true)
+        #expect(e.takeRetryNote() == nil, "the note is told once")
+    }
+    @Test func aReadThatGetsNoAnswerTwiceIsTheError() throws {
+        let (e, tab, _) = engine()
+        tab.silentCalls = 2
+        expectError(.timeout, containing: "did not answer the page read in 5 seconds, nor when BrowserHub asked once more") { _ = try e.pageData(textLimit: 100) }
+        #expect(tab.javascripts.count == 2)
+    }
+    @Test func inputJsAndStateChangesAreNeverSentAgain() throws {
+        let (e, tab, desktop) = engine()
+        _ = try e.pageData(textLimit: 100)
+        // The js action: the caller's code.
+        tab.javascripts = []; tab.silentCalls = 1
+        expectError(.timeout, containing: "did not answer") { _ = try e.runJS("1 + 1") }
+        #expect(tab.javascripts.count == 1)
+        // Safari's back runs history.back(), which changes the page.
+        let (safari, safariTab, _) = engine(safari: true)
+        safariTab.silentCalls = 1
+        expectError(.timeout, containing: "did not answer") { try safari.nav("back", "") }
+        #expect(safariTab.javascripts.count == 1)
+        // click: the first hit test may scroll, so it is not sent again; no input goes out.
+        tab.javascripts = []; tab.silentCalls = 1; desktop.events = []
+        expectError(.timeout, containing: "did not answer") { _ = try e.click(2) }
+        #expect(tab.javascripts.count == 1 && !desktop.events.contains { $0.hasPrefix("click") })
+        // The hit test after the pointer moved only reads: sent again, and then exactly one click.
+        tab.javascripts = []; desktop.events = []
+        desktop.silenceAfterMove = tab
+        #expect(try e.click(2).hasPrefix("clicked at"))
+        #expect(desktop.events.filter { $0.hasPrefix("click") }.count == 1)
+        #expect(e.takeRetryNote()?.contains("the hit test of element 2") == true)
+    }
+
     @Test func modifiersAreFlagsChangedEventsHeldAcrossTheKey() throws {
         #expect(keyEvents(try KeyStroke("cmd+a")) == [
             KeyEvent(type: .flagsChanged, code: 55, flags: .maskCommand), KeyEvent(type: .keyDown, code: 0, flags: .maskCommand),

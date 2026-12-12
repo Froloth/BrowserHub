@@ -57,12 +57,12 @@ func appleScriptString(_ text: String) -> String {
 /// The tool error for an AppleScript error of `browser`. `javascript` is true for a JavaScript command, whose refusal
 /// with error 12 or a message about JavaScript means the browser's "Allow JavaScript from Apple Events" is off. The
 /// message is localized (Chrome in Korean says "자바스크립트"), so the number decides first.
-func appleEventsError(number: Int, message: String, browser: AppleBrowser, javascript: Bool) -> BrowserError {
+func appleEventsError(number: Int, message: String, browser: AppleBrowser, javascript: Bool, seconds: Int = 20) -> BrowserError {
     switch number {
     case -1743:
         return BrowserError(.refused, "macOS did not allow Apple Events to \(browser.name). The user turns on \(browser.name) for the app that runs BrowserHub in System Settings > Privacy & Security > Automation.")
     case -1712:
-        return BrowserError(.timeout, "\(browser.name) did not answer in 20 seconds. A dialog may be open in the page; hand it to the user.")
+        return BrowserError(.timeout, "\(browser.name) did not answer in \(seconds) seconds. A dialog may be open in the page; hand it to the user.")
     case -600, -609:
         return BrowserError(.browser, "\(browser.name) is not running.")
     case -1728, -1719:
@@ -79,9 +79,17 @@ func appleEventsError(number: Int, message: String, browser: AppleBrowser, javas
 /// How the engine reaches the browser: AppleScript in its tell block, and JavaScript in the front window's tab.
 protocol AppleEventsChannel: AnyObject {
     func script(_ body: String) throws -> String
-    /// Runs `source` in the selected tab of the front window and returns its string result.
-    func javascript(_ source: String) throws -> String
+    /// Runs `source` in the selected tab of the front window and returns its string result, waiting at most `seconds`.
+    func javascript(_ source: String, seconds: Int) throws -> String
 }
+
+extension AppleEventsChannel {
+    func javascript(_ source: String) throws -> String { try javascript(source, seconds: 20) }
+}
+
+/// How long BrowserHub waits for a read-only script before it asks once more (migration plan, live-20: Chrome now and
+/// then leaves one `execute javascript` unanswered and answers the next at once).
+let readOnlySeconds = 5
 
 /// One thread with a running run loop that runs every AppleScript of the process, one at a time, as osascript runs
 /// them on its main thread. The daemon's main thread waits in accept(), so it cannot be that thread; a client's own
@@ -120,8 +128,8 @@ final class AppleScriptChannel: AppleEventsChannel {
     let browser: AppleBrowser
     init(_ browser: AppleBrowser) { self.browser = browser }
 
-    private func run(_ body: String, javascript: Bool) throws -> String {
-        let source = "with timeout of 20 seconds\ntell application id \(appleScriptString(browser.bundleID))\n\(body)\nend tell\nend timeout"
+    private func run(_ body: String, javascript: Bool, seconds: Int = 20) throws -> String {
+        let source = "with timeout of \(seconds) seconds\ntell application id \(appleScriptString(browser.bundleID))\n\(body)\nend tell\nend timeout"
         let (out, error): (String, NSDictionary?) = AppleScriptThread.shared.sync {
             var error: NSDictionary?
             let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
@@ -129,12 +137,12 @@ final class AppleScriptChannel: AppleEventsChannel {
         }
         guard let error else { return out }
         throw appleEventsError(number: error[NSAppleScript.errorNumber] as? Int ?? 0, message: error[NSAppleScript.errorMessage] as? String ?? "\(error)",
-                               browser: browser, javascript: javascript)
+                               browser: browser, javascript: javascript, seconds: seconds)
     }
     func script(_ body: String) throws -> String { try run(body, javascript: false) }
-    func javascript(_ source: String) throws -> String {
+    func javascript(_ source: String, seconds: Int) throws -> String {
         try run(browser.safari ? "do JavaScript \(appleScriptString(source)) in current tab of front window"
-                               : "execute active tab of front window javascript \(appleScriptString(source))", javascript: true)
+                               : "execute active tab of front window javascript \(appleScriptString(source))", javascript: true, seconds: seconds)
     }
 }
 
@@ -180,6 +188,30 @@ public final class AppleEventsEngine: BrowserEngine {
     public let browser: AppleBrowser
     let channel: AppleEventsChannel
     let desktop: AppleDesktop
+    /// Read-only scripts that got no answer in `readOnlySeconds` and were sent once more during the current call.
+    private var retried: [String] = []
+    private let retriedLock = NSLock()
+
+    /// Takes the note about read-only scripts sent again since the last call, for the tool's answer; nil when none.
+    public func takeRetryNote() -> String? {
+        let names = retriedLock.withLock { defer { retried = [] }; return retried }
+        return names.isEmpty ? nil : "Note: \(browser.name) did not answer \(names.joined(separator: ", ")) in \(readOnlySeconds) seconds; BrowserHub asked once more and got the answer."
+    }
+
+    /// Runs a script that only reads the page (no input, no scrolling, nothing the page keeps). When the browser does
+    /// not answer in `readOnlySeconds`, it is sent once more; a second silence is the error. Nothing else is retried.
+    private func readOnly(_ source: String, _ what: String) throws -> String {
+        do { return try channel.javascript(source, seconds: readOnlySeconds) }
+        catch let error as BrowserError where error.kind == .timeout {
+            retriedLock.withLock { retried.append(what) }
+            do { return try channel.javascript(source, seconds: readOnlySeconds) }
+            catch let again as BrowserError where again.kind == .timeout {
+                retriedLock.withLock { _ = retried.popLast() }
+                throw BrowserError(.timeout, "\(browser.name) did not answer \(what) in \(readOnlySeconds) seconds, nor when BrowserHub asked once more. A dialog may be open in the page; hand it to the user.")
+            }
+        }
+    }
+
     /// How long fill reads the selection again after cmd+a before it refuses.
     var selectionWait: TimeInterval = 0.5
     private var numbers = PageNumbers()
@@ -246,9 +278,10 @@ public final class AppleEventsEngine: BrowserEngine {
 
     // MARK: Page
 
-    /// Runs one of BrowserHub's own scripts, which return JSON text.
-    private func run(_ script: String) throws -> Any? {
-        let raw = try channel.javascript(script)
+    /// Runs one of BrowserHub's own scripts, which return JSON text. `readOnly` names a script that only reads, which
+    /// may be sent once more when the browser does not answer.
+    private func run(_ script: String, readOnly what: String? = nil) throws -> Any? {
+        let raw = try what.map { try readOnly(script, $0) } ?? channel.javascript(script)
         guard let data = raw.data(using: .utf8), let value = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else {
             throw BrowserError(.browser, "No result from the page (\(raw.isEmpty ? "empty" : String(raw.prefix(80)))). Pages such as chrome:// and the browser's own pages do not run JavaScript.")
         }
@@ -257,7 +290,7 @@ public final class AppleEventsEngine: BrowserEngine {
 
     /// Reads the page and numbers its elements here, keyed by the document.
     public func pageData(textLimit: Int) throws -> [String: Any] {
-        guard var page = try run(applePageScript(textLimit: textLimit)) as? [String: Any], let document = page.str("documentID") else {
+        guard var page = try run(applePageScript(textLimit: textLimit), readOnly: "the page read") as? [String: Any], let document = page.str("documentID") else {
             throw BrowserError(.browser, "No page read from \(browser.name).")
         }
         let items = (page["items"] as? [[Any]] ?? []).compactMap { item -> (index: Int, key: String, line: String)? in
@@ -270,11 +303,13 @@ public final class AppleEventsEngine: BrowserEngine {
         return page
     }
 
-    /// Runs `body` on element `number` of the page read last, found again by the rule of `ElementRef`.
-    func onElement(_ number: Int, _ body: String) throws -> Any? {
+    /// Runs `body` on element `number` of the page read last, found again by the rule of `ElementRef`. A body that only
+    /// reads (`readOnly` names it) may be sent once more when the browser does not answer.
+    func onElement(_ number: Int, _ body: String, readOnly what: String? = nil) throws -> Any? {
         let refs = numbers.refs(number)
         guard !refs.isEmpty else { throw BrowserError(.refused, "No element \(number). Read the page again with the page action.") }
-        return try appleScriptValue(try channel.javascript(appleElementScript(number, refs: refs, body)))
+        let source = appleElementScript(number, refs: refs, body)
+        return try appleScriptValue(try what.map { try readOnly(source, "\($0) of element \(number)") } ?? channel.javascript(source))
     }
 
     /// Evaluates `code` in the front tab and returns its JSON value: BrowserHub's own reads, and the `js` action in
@@ -340,13 +375,14 @@ public final class AppleEventsEngine: BrowserEngine {
             (() => JSON.stringify(document.visibilityState !== 'visible' ? {refused: 'The tab is not shown. Select it with select_tab and show its window.'} :
               {x: innerWidth / 2, y: innerHeight / 2, width: innerWidth, height: innerHeight, scale: visualViewport ? visualViewport.scale : 1,
                url: location.href.split('#')[0], document: String(performance.timeOrigin)}))()
-            """) as? [String: Any] else { throw BrowserError(.browser, "No page in \(browser.name).") }
+            """, readOnly: "the viewport read") as? [String: Any] else { throw BrowserError(.browser, "No page in \(browser.name).") }
         if let refused = v.str("refused") { throw BrowserError(.refused, refused) }
         return try PageViewport(v)
     }
 
     private func hitTest(_ number: Int, scroll: Bool) throws -> PageViewport {
-        let value = try onElement(number, appleHitTestBody(number, scroll: scroll))
+        // With scroll the script may scroll the page, so only the hit test without it is sent again.
+        let value = try onElement(number, appleHitTestBody(number, scroll: scroll), readOnly: scroll ? nil : "the hit test")
         guard let v = value as? [String: Any] else { throw BrowserError(.refused, "Could not hit-test element \(number).") }
         return try PageViewport(v)
     }
@@ -373,7 +409,7 @@ public final class AppleEventsEngine: BrowserEngine {
     /// Replaces the text of a text field as a person does: a real click on it, cmd+a (confirmed to select the whole
     /// text), then the text typed as key events (Backspace for empty text). Select menus and line breaks in one-line fields are refused before any input.
     public func fill(_ number: Int, _ text: String) throws -> String {
-        let kind = try onElement(number, appleFieldKindBody) as? String
+        let kind = try onElement(number, appleFieldKindBody, readOnly: "the field check") as? String
         switch kind {
         case "field" where text.contains(where: \.isNewline):
             throw BrowserError(.invalidRequest, "Element \(number) is a one-line field; a line break would press Return. Fill it without line breaks and use key Enter to submit.")
@@ -383,14 +419,14 @@ public final class AppleEventsEngine: BrowserEngine {
         }
         try desktop.checkTyping(text)
         _ = try click(number)
-        guard try onElement(number, appleFocusBody) as? Bool == true else {
+        guard try onElement(number, appleFocusBody, readOnly: "the focus check") as? Bool == true else {
             throw BrowserError(.refused, "Element \(number) did not take the keyboard focus after the click, so BrowserHub typed nothing.")
         }
         let pid = try running()
         try desktop.key("cmd+a", pid: pid)
         let disagreement = try checkSelectedAll(number, pid: pid).map { " (\($0))" } ?? ""
         if text.isEmpty { try desktop.key("Backspace", pid: pid) } else { try desktop.type(text, pid: pid) }
-        guard let value = try onElement(number, appleValueBody) as? String else { return "filled" + disagreement }
+        guard let value = try onElement(number, appleValueBody, readOnly: "the value read") as? String else { return "filled" + disagreement }
         return (value == text ? "filled" : "typed; the field now shows \"\(value.prefix(80))\"") + disagreement
     }
 
@@ -410,7 +446,7 @@ public final class AppleEventsEngine: BrowserEngine {
             let deadline = Date().addingTimeInterval(selectionWait)
             while true {
                 ax = desktop.focusedTextSelection(pid: pid)
-                page = browser.safari ? nil : (try onElement(number, appleSelectionBody) as? [Any]).flatMap(pageSelection)
+                page = browser.safari ? nil : (try onElement(number, appleSelectionBody, readOnly: "the selection read") as? [Any]).flatMap(pageSelection)
                 if (page ?? ax)?.whole == true { return true }
                 if Date() >= deadline { return false }
                 Thread.sleep(forTimeInterval: 0.1)

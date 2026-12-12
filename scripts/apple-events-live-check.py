@@ -228,10 +228,11 @@ HOME = None  # this run's BROWSERHUB_HOME, for the daemon's pid
 EVIDENCE = Path("/tmp/bh3-evidence")
 # How each tool sends page JavaScript (from the code; recorded with a stall).
 PATHS = {
-    "browserhub": "browserctl daemon: NSAppleScript on the client's detached thread (not the main thread, no run loop), "
-                  "one at a time under a static lock; 'with timeout of 20 seconds'; Chrome 'execute active tab of front "
-                  "window javascript' (Chrome's isolated world; no option chooses the world), Safari 'do JavaScript … in "
-                  "current tab of front window' (main world)",
+    "browserhub": "browserctl daemon: NSAppleScript on one dedicated thread that runs a run loop (AppleScriptThread), one "
+                  "at a time; read-only scripts 'with timeout of 5 seconds' and sent once more after a timeout, other "
+                  "scripts 20 seconds and never sent again; Chrome 'execute active tab of front window javascript' "
+                  "(Chrome's isolated world; no option chooses the world), Safari 'do JavaScript … in current tab of "
+                  "front window' (main world)",
     "mac-cu 6965390": "baseline process: NSAppleScript on the main thread (DispatchQueue.main.sync under dispatchMain); "
                       "no 'with timeout' (AppleScript's 120 s default); the same 'active tab of front window' target",
     "osascript": "osascript child process: its main thread; 'execute active tab of (first window whose id is <test "
@@ -376,6 +377,10 @@ class Lines:
                       **({"sample (2 s, in flight at 8 s)": in_flight["sample"]} if in_flight else {})})
         if err and STALLED.search(err):
             stall_report(where, self)
+        retried = [line for line in (r.get("text") or err or "").splitlines() if "asked once more" in line]
+        if retried:
+            steps[-1]["retried read"] = retried[0]
+            stalls.append({"at": where, "retried read": retried[0], "front window": front_window(), "test window": dict(current) or None})
         return (r.get("text"), err)
 
     def close(self):
@@ -593,10 +598,17 @@ def main():
             # Timing first: a dialog that the original's scenario may leave (Safari, live-16) cannot block it.
             wid = open_window(bundle, STATIC)
             try:
-                # The original first (live-10 saw it time out after BrowserHub's runs), with a pause between the tools.
-                r["page timing mac-cu 6965390"] = timing(base, a.runs)
-                time.sleep(3)
-                r["page timing browserhub"] = timing(bh, a.runs)
+                # Chrome: the original first (live-10 saw it time out after BrowserHub's runs). Safari: BrowserHub first,
+                # because a dialog showed over the test window after the original's runs (live-16, live-20). A pause
+                # between the tools; dialogs over the test window are counted after each (roles and frames only).
+                order = [("mac-cu 6965390", base), ("browserhub", bh)]
+                for name, tool in (order if key == "chrome" else order[::-1]):
+                    r[f"page timing {name}"] = timing(tool, a.runs)
+                    dialog = test_window_dialog()
+                    if isinstance(dialog, dict) and (dialog.get("dialog windows over it") or dialog.get("dialogs inside it")):
+                        r[f"dialog after {name} timing"] = {"test window": wid, "dialog windows over it": dialog.get("dialog windows over it"),
+                                                             "dialogs inside it": dialog.get("dialogs inside it")}
+                    time.sleep(3)
                 ours, theirs = r["page timing browserhub"]["median ms"], r["page timing mac-cu 6965390"]["median ms"]
                 r["page timing verdict"] = f"{'PASS' if ours <= theirs * 1.2 else 'FAIL'}: median {ours} ms vs {theirs} ms ({(ours / theirs - 1) * 100:+.0f}%, limit +20%)"
             finally:
