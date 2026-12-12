@@ -288,10 +288,18 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 - [x] 단위: `SchemaFreezeTests`, 예전 변수 오류(`CoreValueTests`, `HubDaemonTests`), 섞어 쓴 명령의 안내 오류와 스크립트 3개(`apple-events-live-check`, `compare-mac-cu`, `agent-registration-check`)의 인자 해석(`CommandLineRouteTests`).
 - [x] 실제(2026-12-12): 전체 `swift test`가 통과했다. E2E 80개(19묶음)는 `browserctl` 하네스로 headless Chrome에서 건너뛴 것 없이 돌았다. 없어진 MCP 도구(`control_humanInput`, `page_screencast`)를 쓰던 E2E는 데몬 JSON-RPC를 직접 부른다. `check-mcp-tools.py`, `mcp-sessions-check.py`(정리 뒤 Chrome·데몬 0)도 통과했다. `automated-chrome-live-check.py`를 `--automated-cli browserctl`로 다시 돌려 BH-7.4a와 같은 결과를 얻었다: 두 격리 월드 공존, 탭 전환 뒤 월드 재생성, 호출당 p50 `page` 1.2 ms·`js` 0.5 ms·`click` 14.0 ms, 신호 1개(`navigator.webdriver`), 남은 프로세스 0.
 
-### BH-7.5 TUI 타깃
+### BH-7.5 TUI 타깃과 FrolothBrowser MCP 잔재
 
-- [ ] 변경: 터미널 브라우저는 BH-7.4b에서 `browserctl tui`가 됐다. 남은 일은 TUI 타깃 정리다. TerminalUI는 URL과 태그(`from: "0.2.2"` 이상)로 의존하고, 상대 경로를 커밋하지 않는다(로컬은 `TERMINAL_UI_PATH`).
-- [ ] 단위: `ABTUITests`, PTY E2E(`StandaloneTUIEndToEndTests`, `TakeoverAndTUIEndToEndTests`).
+범위(2026-12-12): BH-7.4b에서 `browserctl tui`가 됐으므로, 이 단계는 TUI 의존을 확인하고 FrolothBrowser MCP의 남은 코드를 지운다. `froloth-browser/` 폴더를 루트 패키지 구조(`Sources/`, `Tests/`, `docs/`, `scripts/`)로 옮기는 일은 파일 379개와 lint·순수성 테스트의 경로 계산을 바꾸므로 BH-7.5b로 나눈다.
+
+- [x] 변경: TerminalUI는 URL과 태그(`from: "0.2.2"`, 현재 최신 태그)로 의존하고, 로컬 개발만 `TERMINAL_UI_PATH`를 쓴다. 저장소에 경로는 없다. 소유자 결정(2026-12-12)으로 `ABMCP`와 `ABMCPTests`를 지우고 스키마를 v2로 올렸다. `Tests/Fixtures/schema-v2.json`은 v1에서 다음만 다르다: 최상위 `mcpTools`(도구 71개)와 명령마다 있던 `mcpTool`이 빠졌고, `schemaVersion`이 2다. 명령 73개와 인자, 종료 코드, 오류 코드, envelope(`"v": 1`), `protocolVersion`은 그대로다. 호환 기간이 없으므로 `schema-v1.json`은 지웠다. 과거 기록 문서(ADR 0007·0008, `BROWSERHUB-INTEGRATION-INVENTORY.md`, `CHROME-PARITY-GAPS.md`, 이 문서의 BH-7.2·7.3 항목)는 당시 상태를 적은 것이라 고치지 않았다.
+- [x] 간헐 실패 원인: `ProfileMigrationTests.aProfileHeldByARunningRetiredDaemonIsRefusedWithAHint`는 옛 데몬 잠금을 테스트 프로세스 안에서 잡았다가 놓고 곧바로 다시 확인했다. 같은 프로세스의 `ProcessSpawnerTests`가 자식을 띄우는 동안 macOS는 부모의 기술자 표를 자식에 복사하고 exec 때 `O_CLOEXEC` 기술자를 닫으므로, 그 사이에는 닫은 `flock`이 잠깐 살아 있다. C 실험에서 4개 스레드가 `posix_spawn`을 반복하는 동안 잠금을 놓고 바로 다시 잡으면 50000번 중 705~814번 실패했다(spawn이 없으면 0번). 테스트는 이제 잠금을 자식 프로세스(`/bin/sleep`, 옛 데몬 역할)에 넘기고 그 프로세스가 끝난 뒤 확인한다. `ABDaemonTests` 반복 실행: 고치기 전 80번 중 6번 실패, 고친 뒤 60번 중 0번. 제품 코드는 잠금을 열거나 시도하지 못한 경우(`open` 실패 등)를 "옛 데몬이 돈다"로 잘못 보고하던 것을 따로 보고하고, 거부 오류의 `details.copy`에 복사 로그를 담는다.
+- [x] 단위: `ABTUITests`, PTY E2E(`StandaloneTUIEndToEndTests`, `TakeoverAndTUIEndToEndTests`), `SchemaFreezeTests`(v2), `ProfileMigrationTests`.
+
+### BH-7.5b `froloth-browser/` 폴더를 루트 구조로
+
+- [ ] 변경: `froloth-browser/Sources/*`와 `Tests/*`를 루트 `Sources/`·`Tests/`로(고정 파일은 `Tests/Fixtures`에 합친다. 겹치는 이름은 없다), `docs/`를 루트 `docs/`의 하위 폴더로, `scripts/`를 루트 `scripts/`로 옮긴다. `.swiftlint.yml`은 루트로, `SwiftLintTests`·`PurityTests`의 경로 계산과 `Package.swift`의 `engineTarget` 경로를 고친다. 중복 `LICENSE`·`CLAUDE.md`·`.gitignore`는 루트 것으로 합친다. TUI 디자인 자료(`.design-env`, `DESIGN.md`, `PRODUCT.md`, `.agents/skills/froloth-browser-design`)의 자리를 정한다.
+- [ ] 단위: 전체 `swift test`와 strict lint가 옮기기 전과 같은 수로 통과한다.
 
 ### BH-7.6 외부 의존 제거 — 삭제됨(소유자 결정, 2026-12-12)
 

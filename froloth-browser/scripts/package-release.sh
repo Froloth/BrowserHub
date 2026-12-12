@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds release browserctl (the automated Chrome commands and the daemon) and packs it, with README.md and the frozen
-# schema-v1.json, into a versioned tarball plus a SHA-256 manifest.
+# schema-v2.json, into a versioned tarball plus a SHA-256 manifest.
 #
 # Build products and staging stay in eyebuild-managed directories; nothing is written inside the repository.
 #
@@ -45,7 +45,7 @@ fi
 
 platform="$(uname -s | tr '[:upper:]' '[:lower:]')-$(uname -m)"
 name="browserctl-${version}-${platform}"
-schema="$repo_root/Tests/Fixtures/schema-v1.json"
+schema="$repo_root/Tests/Fixtures/schema-v2.json"
 [[ -f "$schema" ]] || fail "missing $schema"
 
 # eyebuild refuses to run when its build volume is missing, so nothing falls back to the internal disk.
@@ -70,7 +70,7 @@ bin_dir="$(eyebuild swift "$BUILD_PURPOSE" -- build -c release --show-bin-path |
 
 # The packed binary must print exactly the frozen schema.
 "$bin_dir/browserctl" schema | cmp -s - "$schema" \
-    || fail "browserctl schema differs from Tests/Fixtures/schema-v1.json"
+    || fail "browserctl schema differs from Tests/Fixtures/schema-v2.json"
 
 package="$staging/$name"
 mkdir -p "$package"
@@ -97,7 +97,7 @@ fi
 # archive after extracting it there.
 {
     (cd "$staging" && "${sha256[@]}" "$name/browserctl" "$name/README.md" \
-        "$name/schema-v1.json")
+        "$name/schema-v2.json")
     (cd "$output" && "${sha256[@]}" "$name.tar.gz")
 } > "$manifest"
 

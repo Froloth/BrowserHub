@@ -27,7 +27,7 @@ struct DiagnosticsAndReplayEndToEndTests {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/schema-v1.json")
+            .appendingPathComponent("Fixtures/schema-v2.json")
     }
 
     private func withServer(_ body: (FixtureServer) async throws -> Void) async throws {
@@ -64,10 +64,10 @@ struct DiagnosticsAndReplayEndToEndTests {
         let fixture = try Data(contentsOf: Self.schemaFixture)
         #expect(
             Data(result.stdout.utf8) == fixture,
-            "regenerate with `browserctl schema > Tests/Fixtures/schema-v1.json`")
+            "regenerate with `browserctl schema > Tests/Fixtures/schema-v2.json`")
         let envelope = try cli.run("schema", "--json").envelope()
         #expect(envelope.ok)
-        #expect(envelope.data?["schemaVersion"] == 1)
+        #expect(envelope.data?["schemaVersion"] == 2)
         #expect(envelope.data?["commands"]?.arrayValue?.count == CommandCatalog.all.count)
     }
 
