@@ -118,7 +118,7 @@ struct Router: Sendable {
             throw ABError(
                 .protocolMismatch,
                 "client speaks protocol \(params.protocolVersion), daemon speaks \(ProtocolVersion.current)",
-                hint: "run `froloth-browser daemon stop` and retry")
+                hint: "run `browserctl daemon stop` and retry")
         }
         connection.greeted = true
         if let peer = connection.peer { connection.holder = Self.holder(of: params, peer: peer) }

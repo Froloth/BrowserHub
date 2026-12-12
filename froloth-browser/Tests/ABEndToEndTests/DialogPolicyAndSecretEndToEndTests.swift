@@ -61,8 +61,8 @@ struct DialogPolicyAndSecretEndToEndTests {
     func policyFromTheEnvironmentAppliesToSessionsTheCommandStarts(browser: TestBrowser) throws {
         var cli = CLI(browser: browser)
         defer { cli.cleanUp() }
-        cli.extraEnvironment["FROLOTH_BROWSER_DENY_DOMAINS"] = "denied.test"
-        cli.extraEnvironment["FROLOTH_BROWSER_NO_EVAL"] = "1"
+        cli.extraEnvironment["BROWSERHUB_DENY_DOMAINS"] = "denied.test"
+        cli.extraEnvironment["BROWSERHUB_NO_EVAL"] = "1"
         let blocked = try cli.run("open", "https://denied.test/", "--json")
         #expect(blocked.status == ExitCode.policyBlocked.rawValue)
         let listed = try #require(try cli.run("session", "list", "--json").envelope().data)

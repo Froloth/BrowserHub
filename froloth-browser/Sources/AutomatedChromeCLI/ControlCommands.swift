@@ -8,7 +8,7 @@ struct RequestHumanCommand: ABCommand {
     static let configuration = CommandConfiguration(
         commandName: "request-human",
         abstract: CommandCatalog.descriptor(for: .controlRequestHuman).summary,
-        discussion: "The session keeps running. Wait for the person with `froloth-browser wait --for human-done`."
+        discussion: "The session keeps running. Wait for the person with `browserctl wait --for human-done`."
     )
     static let commandName = "request-human"
     @OptionGroup var options: GlobalOptions
@@ -33,7 +33,7 @@ struct TakeoverCommand: ABCommand {
         abstract: CommandCatalog.descriptor(for: .controlTakeover).summary,
         discussion: """
             While a person has control, commands of other clients that change the session wait and then \
-            fail with exit code 7. Return control with `froloth-browser handback`.
+            fail with exit code 7. Return control with `browserctl handback`.
             """
     )
     static let commandName = "takeover"

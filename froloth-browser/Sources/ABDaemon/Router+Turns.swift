@@ -28,7 +28,7 @@ extension Router {
 
     static func holder(of params: HelloParams, peer: PeerProcess) -> TurnHolder {
         TurnHolder(
-            agent: params.agent ?? "froloth-browser", session: params.agentSession ?? "pid \(peer.pid)",
+            agent: params.agent ?? "browserctl", session: params.agentSession ?? "pid \(peer.pid)",
             project: params.project ?? "", pid: peer.pid, processStart: peer.startTime)
     }
 

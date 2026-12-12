@@ -38,8 +38,6 @@ let package = Package(
     products: [
         .executable(name: "browserctl", targets: ["browserctl"]),
         .library(name: "BrowserKit", targets: ["BrowserKit"]),
-        // Until BH-7.4 moves its commands into browserctl.
-        .executable(name: "froloth-browser", targets: ["froloth-browser"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.3"),
@@ -54,7 +52,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "browserctl",
-            dependencies: ["BrowserKit", "HubDaemon"],
+            dependencies: ["BrowserKit", "HubDaemon", "AutomatedChromeCLI"],
             path: "Sources/browserctl",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
@@ -90,14 +88,15 @@ let package = Package(
         engineTarget("ABDaemon", ["ABCore", "ABProtocol", "ABSystem", "ABTransport", "ABChromium", nioCore, nioPosix]),
         engineTarget("ABClient", ["ABCore", "ABProtocol", "ABSystem", "ABTransport", "BrowserKit", nioCore, nioPosix]),
         engineTarget("ABMCP", ["ABCore", "ABProtocol", "ABClient", "ABSystem"]),
-        .executableTarget(
-            name: "froloth-browser",
+        // The automated Chrome commands at the top level of browserctl (BH-7.4b).
+        .target(
+            name: "AutomatedChromeCLI",
             dependencies: [
                 "ABChromium", "ABClient", "ABCore", "ABMCP", "ABProtocol", "ABSystem", "ABTUI", nioPosix,
                 terminalUILib, terminalDriverLib,
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
-            path: "froloth-browser/Sources/froloth-browser",
+            path: "froloth-browser/Sources/AutomatedChromeCLI",
             swiftSettings: strict
         ),
 
@@ -119,7 +118,7 @@ let package = Package(
         engineTests(
             "ABEndToEndTests",
             [
-                "browserctl", "froloth-browser", "ab-fake-browser", "ABCore", "ABProtocol", "ABSystem", "ABTUI",
+                "browserctl", "ab-fake-browser", "ABClient", "ABCore", "ABProtocol", "ABSystem", "ABTUI",
                 "ABFixtureServer", nioPosix, terminalUILib, terminalDriverLib,
             ]),
     ]

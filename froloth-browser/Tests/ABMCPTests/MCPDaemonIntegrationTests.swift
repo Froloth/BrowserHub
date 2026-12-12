@@ -33,7 +33,7 @@ struct InProcessDaemon {
             .appendingPathComponent("abmcp-\(UUID().uuidString.prefix(8))")
         let fakeBrowser = productsDirectory.appendingPathComponent("ab-fake-browser").path
         try #require(FileManager.default.isExecutableFile(atPath: fakeBrowser), "build ab-fake-browser first")
-        let environment = ["BROWSERHUB_HOME": directory.path, "FROLOTH_BROWSER_CHROME": fakeBrowser]
+        let environment = ["BROWSERHUB_HOME": directory.path, "BROWSERHUB_AUTOMATED_CHROME": fakeBrowser]
         let paths = try AppPaths.resolve(environment: environment, userHome: directory.path)
         // The client compares the daemon's build with this binary's; the in-process daemon claims the same one.
         let daemonExecutable = productsDirectory.appendingPathComponent("browserctl").path

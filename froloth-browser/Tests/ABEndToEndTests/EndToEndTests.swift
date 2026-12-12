@@ -8,7 +8,7 @@ struct CommandLineContractTests {
     @Test func helpExitsZero() throws {
         let result = try CLI().run("--help")
         #expect(result.status == 0)
-        #expect(result.stdout.contains("USAGE: froloth-browser"))
+        #expect(result.stdout.contains("USAGE: browserctl"))
     }
 
     @Test func versionExitsZero() throws {
@@ -63,7 +63,7 @@ struct CommandLineContractTests {
 struct DaemonLifecycleTests {
     @Test func aMissingBrowserIsReportedWithExitCode9() throws {
         var cli = CLI()
-        cli.extraEnvironment = ["FROLOTH_BROWSER_CHROME": cli.home + "/no-such-browser"]
+        cli.extraEnvironment = ["BROWSERHUB_AUTOMATED_CHROME": cli.home + "/no-such-browser"]
         defer { cli.cleanUp() }
         let result = try cli.run("session", "open", "--json")
         #expect(result.status == ExitCode.browser.rawValue)
@@ -76,7 +76,7 @@ struct DaemonLifecycleTests {
     @Test func anIdleDaemonExitsOnItsOwn() async throws {
         var cli = CLI()
         cli.extraEnvironment = [
-            "FROLOTH_BROWSER_CHROME": cli.home + "/no-such-browser", "BROWSERHUB_DAEMON_IDLE_SECONDS": "1"
+            "BROWSERHUB_AUTOMATED_CHROME": cli.home + "/no-such-browser", "BROWSERHUB_DAEMON_IDLE_SECONDS": "1"
         ]
         defer { cli.cleanUp() }
         // Starts the daemon without needing a browser.

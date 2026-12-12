@@ -90,9 +90,8 @@ struct CommandContext {
         guard let executable = CurrentProcess.executablePath() else {
             throw ABError(.daemonUnreachable, "cannot determine the path of this executable")
         }
-        // The daemon is `browserctl daemon`, always the sibling of this binary; PATH is never searched.
-        let daemonExecutable = URL(fileURLWithPath: executable).deletingLastPathComponent()
-            .appendingPathComponent("browserctl").path
+        // The daemon is `browserctl daemon`: this very executable. PATH is never searched.
+        let daemonExecutable = executable
         return Self(
             environment: processEnvironment,
             client: DaemonClient(
@@ -122,11 +121,16 @@ struct CommandContext {
     }
 }
 
-@main
-enum Main {
-    static func main() async {
+/// The automated Chrome commands at the top level of `browserctl` (BH-7.4b): every command that is not BrowserHub's
+/// own (`browser`, `--batch`, `mcp`, `status`, `daemon`). Their exit codes are the table in `ABCore.ExitCode`.
+public enum AutomatedChromeCLI {
+    /// The commands' help, for `browserctl --help`.
+    public static var help: String { Root.helpMessage() }
+
+    /// Parses `arguments` (without the program name), runs the command, and exits with its code.
+    public static func run(_ arguments: [String]) async -> Never {
         do {
-            var command = try Root.parseAsRoot()
+            var command = try Root.parseAsRoot(arguments)
             if var asyncCommand = command as? any AsyncParsableCommand {
                 try await asyncCommand.run()
             } else {

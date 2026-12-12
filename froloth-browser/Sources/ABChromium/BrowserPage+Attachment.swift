@@ -13,7 +13,7 @@ extension BrowserPage {
                 throw ABError(
                     .browserCrashed,
                     "the browser exited (\(status))",
-                    hint: "run `froloth-browser session open` to start a new browser"
+                    hint: "run `browserctl session open` to start a new browser"
                 )
             }
             return
@@ -215,7 +215,7 @@ extension BrowserPage {
             ABError(
                 .browserCrashed,
                 "the browser closed the debugging connection",
-                hint: "run `froloth-browser session open` to start a new browser"
+                hint: "run `browserctl session open` to start a new browser"
             )
         case .remote(_, let message):
             ABError(.engineError, "\(method) failed: \(message)")

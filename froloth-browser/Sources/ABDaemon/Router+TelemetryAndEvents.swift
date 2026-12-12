@@ -176,7 +176,7 @@ extension Router {
         guard let hub = await sessions.existingEventHub(for: session) else {
             throw ABError(
                 .sessionNotFound, "no session named \(session)",
-                hint: "run `froloth-browser session open` first; events exist from the first open on",
+                hint: "run `browserctl session open` first; events exist from the first open on",
                 details: ["session": .string(session.rawValue)])
         }
         return hub

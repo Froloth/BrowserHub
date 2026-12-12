@@ -23,13 +23,21 @@ public struct AppPaths: Sendable, Equatable {
     }
 
     public static let homeEnvironmentKey = "BROWSERHUB_HOME"
-    /// Variables of the retired `froloth-browserd` home. Setting one is an error that names what replaced
-    /// it, so a value is never ignored without notice.
+    /// Variables of the retired `froloth-browser` and `froloth-browserd`. Setting one is an error that names what
+    /// replaced it, so a value is never ignored without notice.
     public static let retiredEnvironment: [(name: String, replacement: String)] = [
         ("FROLOTH_BROWSER_HOME", "set BROWSERHUB_HOME instead"),
         ("FROLOTH_BROWSER_SOCKET", "unset it; the socket is always daemon.sock in BROWSERHUB_HOME"),
         ("FROLOTH_BROWSER_DAEMON_IDLE_SECONDS", "set BROWSERHUB_DAEMON_IDLE_SECONDS instead"),
-        ("FROLOTH_BROWSER_SESSION_IDLE_SECONDS", "set BROWSERHUB_SESSION_IDLE_SECONDS instead")
+        ("FROLOTH_BROWSER_SESSION_IDLE_SECONDS", "set BROWSERHUB_SESSION_IDLE_SECONDS instead"),
+        // Renamed with the command line in BH-7.4b; no aliases.
+        ("FROLOTH_BROWSER_SESSION", "set BROWSERHUB_SESSION instead"),
+        ("FROLOTH_BROWSER_CHROME", "set BROWSERHUB_AUTOMATED_CHROME instead"),
+        ("FROLOTH_BROWSER_ALLOW_DOMAINS", "set BROWSERHUB_ALLOW_DOMAINS instead"),
+        ("FROLOTH_BROWSER_DENY_DOMAINS", "set BROWSERHUB_DENY_DOMAINS instead"),
+        ("FROLOTH_BROWSER_NO_EVAL", "set BROWSERHUB_NO_EVAL instead"),
+        ("FROLOTH_BROWSER_SEARCH_URL", "set BROWSERHUB_SEARCH_URL instead"),
+        ("FROLOTH_BROWSER_CFT_MANIFEST_URL", "set BROWSERHUB_CFT_MANIFEST_URL instead")
     ]
 
     public var home: String
@@ -73,7 +81,7 @@ public struct AppPaths: Sendable, Equatable {
     ) throws(ABError) -> Self {
         for retired in retiredEnvironment where environment[retired.name]?.isEmpty == false {
             throw ABError(
-                .invalidArguments, "\(retired.name) is no longer read: froloth-browserd became the browserctl daemon",
+                .invalidArguments, "\(retired.name) is no longer read: froloth-browser became browserctl",
                 hint: retired.replacement)
         }
         let resolvedHome = try resolveHome(environment: environment, userHome: userHome, platform: platform)

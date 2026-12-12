@@ -115,7 +115,7 @@ extension SessionManager {
         guard sessions[id] != nil else {
             throw ABError(
                 .sessionNotFound, "no session named \(id)",
-                hint: "run `froloth-browser open <url>` or `froloth-browser session open`",
+                hint: "run `browserctl open <url>` or `browserctl session open`",
                 details: ["session": .string(id.rawValue)])
         }
     }

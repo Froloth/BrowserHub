@@ -9,7 +9,7 @@ import Synchronization
 import TerminalDriver
 import TerminalUI
 
-/// `froloth-browser tui [url]`: a terminal web browser, and a console to watch or take over a session.
+/// `browserctl tui [url]`: a terminal web browser, and a console to watch or take over a session.
 struct TUICommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "tui",
@@ -69,7 +69,7 @@ struct TUICommand: AsyncParsableCommand {
         guard isatty(STDIN_FILENO) == 1, isatty(STDOUT_FILENO) == 1 else {
             throw ABError(
                 .invalidArguments, "tui needs an interactive terminal on stdin and stdout",
-                hint: "in a script use `froloth-browser snapshot` and `froloth-browser events --watch`")
+                hint: "in a script use `browserctl snapshot` and `browserctl events --watch`")
         }
         var state = BrowserTUIState(session: session)
         state.utcOffsetSeconds = TimeZone.current.secondsFromGMT()

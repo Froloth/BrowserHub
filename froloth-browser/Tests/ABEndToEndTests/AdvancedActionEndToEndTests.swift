@@ -28,25 +28,18 @@ struct AdvancedActionEndToEndTests {
         return (parts[0], parts[1])
     }
 
-    /// Calls one MCP tool through `froloth-browser mcp` and returns its decoded answer.
-    private static func tool(_ name: String, _ arguments: JSONValue, cli: CLI) throws -> JSONValue {
-        let call: JSONValue = [
-            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": ["name": .string(name), "arguments": arguments]
-        ]
-        let ran = try cli.run(["mcp"], standardInput: Data(try JSONCoding.encode(call) + [0x0A]))
-        let reply = try JSONCoding.decode(JSONValue.self, from: Array(ran.stdout.utf8))
-        let content = try #require(reply["result"]?["content"]?.arrayValue?.first?["text"]?.stringValue)
-        return try JSONCoding.decode(JSONValue.self, from: Array(content.utf8))
+    /// Sends one daemon request and returns its result, or its error as JSON.
+    private static func tool(_ method: RPCMethod, _ arguments: JSONValue, cli: CLI) async throws -> JSONValue {
+        try await cli.rpc(method, arguments)
     }
 
     /// One human action of `pixel-1` in the default session; returns the tool's answer.
-    private static func human(_ action: String, _ fields: [String: JSONValue], cli: CLI) throws -> JSONValue {
+    private static func human(_ action: String, _ fields: [String: JSONValue], cli: CLI) async throws -> JSONValue {
         var arguments = fields
         arguments["session"] = "default"
         arguments["owner"] = "pixel-1"
         arguments["action"] = .string(action)
-        return try tool("control_humanInput", .object(arguments), cli: cli)
+        return try await tool(.controlHumanInput, .object(arguments), cli: cli)
     }
 
     // MARK: - CLI
@@ -163,28 +156,28 @@ struct AdvancedActionEndToEndTests {
             let menu = try Self.center(of: "menu", cli)
             let move: [String: JSONValue] = ["x": .number(menu.x), "y": .number(menu.y)]
             // The pointer belongs to the person who holds the lease.
-            #expect(try Self.human("mouseMove", move, cli: cli)["code"] == "policy_blocked")
+            #expect(try await Self.human("mouseMove", move, cli: cli)["code"] == "policy_blocked")
             let drags = try Self.dragArguments(cli)
             #expect(try cli.run("takeover", "--owner", "pixel-1").status == 0)
 
-            #expect(try Self.human("mouseMove", move, cli: cli)["summary"] == "human moved pointer")
+            #expect(try await Self.human("mouseMove", move, cli: cli)["summary"] == "human moved pointer")
             var click = move
             click["button"] = "right"
-            #expect(try Self.human("mouseClick", click, cli: cli)["summary"] == "human clicked viewport")
+            #expect(try await Self.human("mouseClick", click, cli: cli)["summary"] == "human clicked viewport")
             click["button"] = "left"
             click["clickCount"] = 2
-            #expect(try Self.human("mouseClick", click, cli: cli)["summary"] == "human clicked viewport")
+            #expect(try await Self.human("mouseClick", click, cli: cli)["summary"] == "human clicked viewport")
             click["clickCount"] = 3
-            #expect(try Self.human("mouseClick", click, cli: cli)["code"] == "invalid_arguments")
+            #expect(try await Self.human("mouseClick", click, cli: cli)["code"] == "invalid_arguments")
 
-            let focused = try Self.human("click", ["target": "css=#plain"], cli: cli)
+            let focused = try await Self.human("click", ["target": "css=#plain"], cli: cli)
             #expect(focused["summary"] == "human clicked [selector]")
-            let pasted = try Self.human("insertText", ["text": "héllo wörld"], cli: cli)
+            let pasted = try await Self.human("insertText", ["text": "héllo wörld"], cli: cli)
             #expect(pasted["summary"] == "human typed 11 chars into the page [redacted]")
-            let chosen = try Self.human("select", ["target": "css=#color", "values": ["Sunny"]], cli: cli)
+            let chosen = try await Self.human("select", ["target": "css=#color", "values": ["Sunny"]], cli: cli)
             #expect(chosen["summary"] == "human selected option in [selector] [redacted]")
             for drag in drags {
-                #expect(try Self.human("mouseDrag", drag, cli: cli)["summary"] == "human dragged viewport")
+                #expect(try await Self.human("mouseDrag", drag, cli: cli)["summary"] == "human dragged viewport")
             }
             #expect(try cli.run("handback", "--owner", "pixel-1").status == 0)
             try Self.checkWhatThePersonDid(cli)

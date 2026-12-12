@@ -14,7 +14,7 @@ struct TUILaunch: Sendable {
     var takeover = false
     var headed = false
     var showsLogs = true
-    /// Where `o` and `:open` send a query, from `FROLOTH_BROWSER_SEARCH_URL`.
+    /// Where `o` and `:open` send a query, from `BROWSERHUB_SEARCH_URL`.
     var searchTemplate = OmniboxResolver.defaultSearchTemplate
 }
 
@@ -26,7 +26,7 @@ extension TUICommand {
             guard let parsed = TUICommandLine.pageURL(url) else {
                 throw ABError(
                     .invalidArguments, "not an http, https or about:blank URL: \(TUIText.clipped(url, to: 80))",
-                    hint: "for example `froloth-browser tui example.com`")
+                    hint: "for example `browserctl tui example.com`")
             }
             launch.url = parsed
         }

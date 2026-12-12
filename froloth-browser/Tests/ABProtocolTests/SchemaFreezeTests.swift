@@ -4,7 +4,7 @@ import Foundation
 import Testing
 
 /// `Tests/Fixtures/schema-v1.json` is the frozen v1 contract. These checks fail when the catalog, the exit
-/// codes, the error codes, or the protocol version drift from it; `froloth-browser schema` must print the
+/// codes, the error codes, or the protocol version drift from it; `browserctl schema` must print the
 /// fixture byte for byte (checked end to end).
 @Suite struct SchemaFreezeTests {
     static var fixtureURL: URL {

@@ -5,7 +5,7 @@ import NIOCore
 import NIOPosix
 import Testing
 
-/// Serves manifest JSON and zip bytes over loopback HTTP for `froloth-browser install` E2E tests.
+/// Serves manifest JSON and zip bytes over loopback HTTP for `browserctl install` E2E tests.
 private final class InstallFixtureServer: Sendable {
     typealias Routes = @Sendable (_ path: String, _ port: Int) -> (status: Int, body: [UInt8])
 

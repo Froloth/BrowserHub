@@ -1,6 +1,7 @@
-# froloth-browser
+# Automated Chrome commands (`froloth-browser/`)
 
-A Swift command-line browser for AI agents and people. It drives a real Chrome over the DevTools
+The top-level commands of `browserctl`, imported from FrolothBrowser: a Swift command-line browser for AI
+agents and people. It drives a real Chrome over the DevTools
 protocol, gives agents compact accessibility snapshots with stable `@eN` refs, and hands control to a
 person for logins, 2FA, and CAPTCHAs instead of trying to get past them.
 
@@ -16,9 +17,12 @@ Phases 1–4 are complete, covering headless/headed Chromium driving over CDP, a
 | Telemetry | `network list/clear/har`, `console list/clear/capture`, `route add/list/remove/clear`, `emulate viewport/ua/reset`, `events`, `trace start/stop` |
 | Recording | `record start/stop/status`, `replay` |
 | People | `request-human`, `takeover`, `handback`, `wait --for human-done`, `tui [url]` |
-| Integration | `mcp`, `schema`, `daemon status/stop`, `install` |
+| Integration | `schema`, `daemon status/stop`, `install` |
 
-Every command takes `--session <name>` (default `$FROLOTH_BROWSER_SESSION`, then `default`) and `--json`.
+Every command takes `--session <name>` (default `$BROWSERHUB_SESSION`, then `default`) and `--json`.
+Since BH-7.4b they are `browserctl <command>`; the `froloth-browser` executable and its `mcp` command are gone.
+The `browser` tool's actions are `browserctl browser <action>`; see the [BrowserHub README](../README.md) for
+the two exit-code tables and the refusal of calls that mix `@eN` refs with element numbers.
 
 ## Build and install
 
@@ -31,23 +35,24 @@ create `.build/` inside the repository.
 # Command line
 export TMPDIR="$(eyebuild dir tmp)"
 eyebuild swift dev -- build
-AB="$(eyebuild swift dev -- build --show-bin-path | tail -1)/froloth-browser"
+AB="$(eyebuild swift dev -- build --show-bin-path | tail -1)/browserctl"
 
 # Release tarball and SHA-256 manifest (see docs/adr/0008-distribution-and-binary-name.md)
 scripts/package-release.sh [--version X.Y.Z] [--output DIR] [--keep-build]
 ```
 
-Keep `froloth-browser` and `browserctl` in the same directory: the CLI starts `browserctl daemon` from its own
-directory and never searches `PATH`. The daemon is shared with `browserctl`; its home is `BROWSERHUB_HOME`
-(default `~/Library/Application Support/BrowserHub`). `FROLOTH_BROWSER_HOME`, `FROLOTH_BROWSER_SOCKET` and the
-`FROLOTH_BROWSER_*_IDLE_SECONDS` variables are no longer read: setting one is an error that names its
-replacement. With the default home, named profiles of the old home are copied on the daemon's first start; the old folder stays. Another project also ships an `froloth-browser` executable through npm
-and Homebrew; [ADR 0008](docs/adr/0008-distribution-and-binary-name.md) explains the collision.
+The commands start the daemon as `browserctl daemon` from the same executable and never search `PATH`. Its
+home is `BROWSERHUB_HOME` (default `~/Library/Application Support/BrowserHub`). The `FROLOTH_BROWSER_*`
+variables are no longer read: setting one is an error that names its replacement (`BROWSERHUB_SESSION`,
+`BROWSERHUB_AUTOMATED_CHROME`, `BROWSERHUB_ALLOW_DOMAINS`, `BROWSERHUB_DENY_DOMAINS`, `BROWSERHUB_NO_EVAL`,
+`BROWSERHUB_SEARCH_URL`, `BROWSERHUB_CFT_MANIFEST_URL`, `BROWSERHUB_HOME` and the `BROWSERHUB_*_IDLE_SECONDS`
+variables). With the default home, named profiles of the old home are copied on the daemon's first start; the
+old folder stays.
 
 ## Browser
 
-The daemon looks for a browser in this order: `FROLOTH_BROWSER_CHROME`, the Chrome for Testing that
-`froloth-browser install` manages, then Chrome for Testing, Chrome, Chromium, and Edge in `/Applications`
+The daemon looks for a browser in this order: `BROWSERHUB_AUTOMATED_CHROME`, the Chrome for Testing that
+`browserctl install` manages, then Chrome for Testing, Chrome, Chromium, and Edge in `/Applications`
 (on Linux: `google-chrome`, `chromium`, and similar names on `PATH`). Each session gets its own profile
 directory; your everyday profile is never used.
 
@@ -58,7 +63,7 @@ directory; your everyday profile is never used.
 ```
 
 `connect` accepts loopback endpoints only. Closing that session disconnects and leaves the browser running.
-froloth-browser does not change a connected browser's download settings, so `download list` and
+browserctl does not change a connected browser's download settings, so `download list` and
 `wait --download` work only in sessions it starts.
 On macOS, Chrome needs a logged-in desktop session even when headless.
 
@@ -95,7 +100,7 @@ Sites can tell it is automated: `navigator.webdriver` is `true`, and headless Ch
 `HeadlessChrome` in its user agent. `session open` prints these signals (`browser.detectable` in
 `--json`), and nothing tries to hide them. Use your own browser for work that must not look automated.
 
-Within that, froloth-browser adds no further traces by default:
+Within that, these commands add no further traces by default:
 
 - Input is trusted (`Input.*`): clicks, keys, `select` (keyboard type-ahead or list-box clicks), and
   drag-and-drop (the browser's own drag). `fill` refuses date, time, color, and range inputs; enter them
@@ -164,12 +169,9 @@ image alt text and form controls (`[e2] Password: ••••`, `[x] [e3] Remem
 
 ## MCP
 
-`froloth-browser mcp` serves every catalog command as a Model Context Protocol tool over stdio
-(`page.open` becomes `page_open`; `hello` and `events.subscribe` are not tools). Example client entry:
-
-```json
-{ "mcpServers": { "froloth-browser": { "command": "/absolute/path/to/froloth-browser", "args": ["mcp"] } } }
-```
+The MCP server of `froloth-browser` is gone (BH-7.4b). `browserctl mcp` serves one `browser` tool; its
+`automated_chrome` engine drives the same sessions (`--session`). HAR, traces, recording, dialogs, downloads,
+human handover and profile selection are command-line only.
 
 ## Recording and replay
 
@@ -213,8 +215,10 @@ against the current directory and must not contain `..`. Default paths are under
 
 ## Schema
 
-`froloth-browser schema` prints the frozen v1 contract: `schemaVersion`, `protocolVersion`, exit codes,
-error codes, the JSON envelope, every daemon method with its parameters, and every MCP tool. The output
+`browserctl schema` prints the frozen v1 contract: `schemaVersion`, `protocolVersion`, exit codes,
+error codes, the JSON envelope, every daemon method with its parameters, and the MCP tools of the retired
+`froloth-browser mcp` (kept so the frozen bytes do not change; see BH-7.4b in
+[the migration plan](../docs/MIGRATION_PLAN.md)). The output
 is canonical JSON (sorted keys, two-space indent) and must match
 [`Tests/Fixtures/schema-v1.json`](Tests/Fixtures/schema-v1.json) byte for byte. Within schema v1, fields
 and commands are only added.

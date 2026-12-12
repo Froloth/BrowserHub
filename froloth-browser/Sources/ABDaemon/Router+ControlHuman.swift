@@ -45,7 +45,7 @@ extension Router {
     private static func leaseNotHeld(_ session: SessionID) -> ABError {
         ABError(
             .policyBlocked, "this owner does not hold the control lease of session \(session)",
-            hint: "run `froloth-browser takeover` with the same owner first",
+            hint: "run `browserctl takeover` with the same owner first",
             details: ["session": .string(session.rawValue)])
     }
 

@@ -55,6 +55,6 @@ public enum DialogResponse: Sendable, Equatable {
         guard case .accept(let promptText) = self, promptText != nil, dialog.kind != .prompt else { return }
         throw ABError(
             .invalidArguments, "--text answers only a prompt dialog; the open dialog is \(dialog.kind.rawValue)",
-            hint: "run `froloth-browser dialog accept` without --text")
+            hint: "run `browserctl dialog accept` without --text")
     }
 }

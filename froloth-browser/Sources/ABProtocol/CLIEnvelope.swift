@@ -1,6 +1,6 @@
 public import ABCore
 
-/// The single JSON object printed on stdout by `froloth-browser --json`.
+/// The single JSON object printed on stdout by `browserctl --json`.
 ///
 /// `v` is the schema major version. Within one major version fields are only added.
 public struct CLIEnvelope: Sendable, Equatable, Codable {

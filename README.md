@@ -1,6 +1,6 @@
 # BrowserHub
 
-Desktop browser automation for AI agents on macOS. BrowserHub reads and operates web pages in the user's own browsers through three engines, and serves them as a CLI (`browserctl`) and an MCP server (`browserctl mcp`).
+Desktop browser automation for AI agents on macOS. BrowserHub reads and operates web pages in the user's own browsers through three engines, and serves them as a CLI (`browserctl browser <action>`) and an MCP server (`browserctl mcp`). `browserctl` also carries the automated Chrome commands of the merged FrolothBrowser (`browserctl snapshot`, `browserctl har`, `browserctl tui`, …).
 
 | Engine | Browser | Gives |
 | --- | --- | --- |
@@ -16,10 +16,10 @@ Desktop browser automation for AI agents on macOS. BrowserHub reads and operates
 
 ```sh
 swift build
-.build/debug/browserctl tabs                       # Chrome by default
-.build/debug/browserctl --browser safari page
-.build/debug/browserctl --browser safari fill 3 "Ada Lovelace"
-.build/debug/browserctl --browser safari click 4
+.build/debug/browserctl browser tabs                       # Chrome by default
+.build/debug/browserctl browser --browser safari page
+.build/debug/browserctl browser --browser safari fill 3 "Ada Lovelace"
+.build/debug/browserctl browser --browser safari click 4
 ```
 
 Pages cannot tell that BrowserHub is there:
@@ -38,22 +38,22 @@ The app that runs BrowserHub needs Automation (for the browser), Accessibility (
 
 ```sh
 swift build
-.build/debug/browserctl --engine devtools open https://example.org
-.build/debug/browserctl --engine devtools page
-.build/debug/browserctl --engine devtools click 0
-.build/debug/browserctl --engine devtools quit
+.build/debug/browserctl browser --engine devtools open https://example.org
+.build/debug/browserctl browser --engine devtools page
+.build/debug/browserctl browser --engine devtools click 0
+.build/debug/browserctl browser --engine devtools quit
 ```
 
-Page scripts run only in an isolated world and input goes only through CDP `Input.*`, so nothing is left in the page. `console` and `verify` are not available, `js` runs in the isolated world (DOM only, not page variables), and `fill` does not choose options of select menus. `browserctl --help` lists the actions.
+Page scripts run only in an isolated world and input goes only through CDP `Input.*`, so nothing is left in the page. `console` and `verify` are not available, `js` runs in the isolated world (DOM only, not page variables), and `fill` does not choose options of select menus. `browserctl --help` lists the actions and the commands.
 
 ## Try the automated_chrome engine
 
-`automated_chrome` is a headless Chrome per session that the BrowserHub daemon starts on first use (`--session`, default `default`). Sites can tell it is automated (`navigator.webdriver` is `true`, and the user agent says `HeadlessChrome`); every result says so. Use `apple_events` for anything that must not look automated. It shares the daemon's sessions, control lease and write queue with the commands in `froloth-browser/`, and works like `devtools`: page scripts only in an isolated world, input only through CDP `Input.*`.
+`automated_chrome` is a headless Chrome per session that the BrowserHub daemon starts on first use (`--session`, default `default`). Sites can tell it is automated (`navigator.webdriver` is `true`, and the user agent says `HeadlessChrome`); every result says so. Use `apple_events` for anything that must not look automated. It shares the daemon's sessions, control lease and write queue with the automated Chrome commands below, and works like `devtools`: page scripts only in an isolated world, input only through CDP `Input.*`.
 
 ```sh
-.build/debug/browserctl --engine automated_chrome --session work open https://example.org
-.build/debug/browserctl --engine automated_chrome --session work page
-.build/debug/browserctl --engine automated_chrome --session work quit
+.build/debug/browserctl browser --engine automated_chrome --session work open https://example.org
+.build/debug/browserctl browser --engine automated_chrome --session work page
+.build/debug/browserctl browser --engine automated_chrome --session work quit
 ```
 
 As an MCP server (one `browser` tool: the mac-cu `browser` tool's arguments, plus the `automated_chrome` engine and its `session`):
@@ -64,9 +64,40 @@ claude mcp add browserhub -- "$PWD/.build/debug/browserctl" mcp
 
 All sessions and `browserctl` runs go through one BrowserHub daemon, started on demand. It owns the Chrome and lets one session at a time run a write action on an engine; the others wait (`wait`, default 15 s), and the holder's result names who waits (`coordination.waiting`). `browserctl status` shows holders and queues.
 
-## FrolothBrowser (being merged)
+## Automated Chrome commands
 
-`froloth-browser/` holds [FrolothBrowser](https://github.com/Froloth/FrolothBrowser), imported with its Git history: a CLI, MCP server and terminal browser that drives its own headless Chrome. The root package builds its targets, and since BH-7.3 the `browserctl daemon` serves it too: `froloth-browser` starts and talks to the same daemon, and its write commands wait in the same FIFO queue (engine `automated_chrome`). BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) moves its commands into `browserctl` step by step. It keeps one stated exception to the rules above: sites can tell that this Chrome is automated (`navigator.webdriver`, `HeadlessChrome`). It depends on Apple's SwiftNIO and Swift Argument Parser (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
+The commands of [FrolothBrowser](https://github.com/Froloth/FrolothBrowser), imported with its Git history into `froloth-browser/`, are top-level `browserctl` commands since BH-7.4b. They drive the same per-session headless Chrome as the `automated_chrome` engine, through the same daemon and write queue, and add what the `browser` tool does not have: @eN refs from `snapshot`, HAR, traces, recording and replay, dialogs, downloads, human handover (`request-human`, `takeover`) and named profiles. The `froloth-browser` executable is gone; there is no compatibility name.
+
+```sh
+.build/debug/browserctl open https://example.org
+.build/debug/browserctl snapshot
+.build/debug/browserctl click @e3
+.build/debug/browserctl tui                    # a terminal browser on the same sessions
+```
+
+Element numbers belong to `browserctl browser page`, @eN refs to `browserctl snapshot`. A call that mixes them, such as `browserctl click 3` or `browserctl browser click @e3`, is refused with the call to use. The same goes for a `browser` action at the top level, such as `browserctl tabs`. `browserctl daemon` runs the daemon; `browserctl daemon status` and `browserctl daemon stop` inspect and stop it.
+
+Sites can tell this Chrome is automated (`navigator.webdriver`, `HeadlessChrome`). The commands depend on Apple's SwiftNIO and Swift Argument Parser (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Their environment variables start with `BROWSERHUB_`: `BROWSERHUB_SESSION`, `BROWSERHUB_AUTOMATED_CHROME` (the Chrome to start), `BROWSERHUB_ALLOW_DOMAINS`, `BROWSERHUB_DENY_DOMAINS`, `BROWSERHUB_NO_EVAL`, `BROWSERHUB_SEARCH_URL` and `BROWSERHUB_CFT_MANIFEST_URL`. The old `FROLOTH_BROWSER_*` names are not read; setting one is an error that names the new one. Named profiles of the old `froloth-browser` home are copied into the BrowserHub home when the daemon starts, and the old folder is left in place.
+
+## Exit codes
+
+`browserctl` keeps two tables, one per kind of call.
+
+| Code | `browserctl browser …`, `--batch`, a leading `--engine` | Automated Chrome commands |
+| --- | --- | --- |
+| 0 | Success | Success |
+| 1 | The browser tool's error (`isError`) | Action failed |
+| 2 | – | Usage error (also a mixed call) |
+| 3 | – | Timeout |
+| 4 | – | Target not found |
+| 5 | – | Navigation failed |
+| 6 | – | Blocked by policy |
+| 7 | – | A person is needed |
+| 8 | – | Session error |
+| 9 | – | Browser error |
+| 10 | – | Daemon error |
+| 64 | Usage error (also a mixed call) | – |
+| 130 | – | Interrupted |
 
 ## Requirements
 

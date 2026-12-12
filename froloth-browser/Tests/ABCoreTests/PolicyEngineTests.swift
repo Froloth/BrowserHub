@@ -85,17 +85,17 @@ import Testing
 
     @Test func theEnvironmentGivesListsAndTheEvalSwitch() throws {
         let config = try PolicyConfig.fromEnvironment([
-            "FROLOTH_BROWSER_ALLOW_DOMAINS": "example.com, *.example.org\nexample.com",
-            "FROLOTH_BROWSER_DENY_DOMAINS": "bad.test",
-            "FROLOTH_BROWSER_NO_EVAL": "true"
+            "BROWSERHUB_ALLOW_DOMAINS": "example.com, *.example.org\nexample.com",
+            "BROWSERHUB_DENY_DOMAINS": "bad.test",
+            "BROWSERHUB_NO_EVAL": "true"
         ])
         #expect(config.allowDomains == ["example.com", "*.example.org"])
         #expect(config.denyDomains == ["bad.test"])
         #expect(!config.allowEval)
         #expect(try PolicyConfig.fromEnvironment([:]).isPermissive)
-        #expect(try PolicyConfig.fromEnvironment(["FROLOTH_BROWSER_NO_EVAL": "0"]).allowEval)
+        #expect(try PolicyConfig.fromEnvironment(["BROWSERHUB_NO_EVAL": "0"]).allowEval)
         let error = #expect(throws: ABError.self) {
-            try PolicyConfig.fromEnvironment(["FROLOTH_BROWSER_NO_EVAL": "maybe"])
+            try PolicyConfig.fromEnvironment(["BROWSERHUB_NO_EVAL": "maybe"])
         }
         #expect(error?.code == .invalidArguments)
     }

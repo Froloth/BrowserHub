@@ -284,13 +284,13 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 
 #### BH-7.4b 명령 이동
 
-- [ ] 변경: FrolothBrowser 명령을 `browserctl` 최상위로, `browser` 동작을 `browserctl browser` 아래로 옮기고, `froloth-browser` 실행 파일을 없앤다. 호환 기간은 없다: 이름 분기, `--tools froloth-v1`, 환경 변수 별칭을 만들지 않는다. 남은 `FROLOTH_BROWSER_*` 변수는 `BROWSERHUB_*`로 바꾸고 예전 이름은 바꿀 이름을 알려 주는 오류로 끝낸다. README·`--help`에 종료 코드 두 체계를 표로 적는다.
-- [ ] 단위: `SchemaFreezeTests`, 예전 변수 오류, 섞어 쓴 명령의 안내 오류, 스크립트 3개(`apple-events-live-check`, `compare-mac-cu`, `agent-registration-check`)의 인자 해석.
-- [ ] 실제: E2E 스위트를 `browserctl`로 실행.
+- [x] 변경: FrolothBrowser 명령을 `browserctl` 최상위로(`AutomatedChromeCLI` 라이브러리 타깃), `browser` 동작을 `browserctl browser` 아래로 옮기고, `froloth-browser` 실행 파일과 FrolothBrowser 쪽 `mcp` 명령을 없앴다. 호환 기간은 없다: 이름 분기, `--tools froloth-v1`, 환경 변수 별칭을 만들지 않는다. `FROLOTH_BROWSER_*` 변수 7개는 `BROWSERHUB_*`로 바꿨고(Chrome 경로는 `BROWSERHUB_AUTOMATED_CHROME`), 예전 이름은 바꿀 이름을 알려 주는 오류로 끝난다. `browser` 도구 경로는 데몬을 띄우기 전에 이 오류를 낸다. 말 나눔은 BrowserKit `CommandLineRoute` 순수 함수가 한다: `--batch`와 앞에 오는 `--engine`·`--browser`는 `browser` 도구로 가므로 스크립트 3개의 호출은 바뀌지 않는다. `browserctl tabs`처럼 `browser` 동작을 최상위에 쓰거나 `browserctl click 3`처럼 번호를 쓰면 종료 코드 2, `browserctl browser click @e3`처럼 참조를 쓰면 64로 맞는 호출을 알려 준다. README·`--help`에 종료 코드 두 체계를 표로 적었다. `browserctl schema`는 고정된 v1 바이트를 지키려고 없어진 `froloth-browser mcp`의 도구 목록(`mcpTools`)을 그대로 내보낸다. 이 때문에 `ABMCP`는 라이브러리로 남는다. HAR `creator`와 기본 에이전트 이름은 `browserctl`이다.
+- [x] 단위: `SchemaFreezeTests`, 예전 변수 오류(`CoreValueTests`, `HubDaemonTests`), 섞어 쓴 명령의 안내 오류와 스크립트 3개(`apple-events-live-check`, `compare-mac-cu`, `agent-registration-check`)의 인자 해석(`CommandLineRouteTests`).
+- [x] 실제(2026-12-12): 전체 `swift test`가 통과했다. E2E 80개(19묶음)는 `browserctl` 하네스로 headless Chrome에서 건너뛴 것 없이 돌았다. 없어진 MCP 도구(`control_humanInput`, `page_screencast`)를 쓰던 E2E는 데몬 JSON-RPC를 직접 부른다. `check-mcp-tools.py`, `mcp-sessions-check.py`(정리 뒤 Chrome·데몬 0)도 통과했다. `automated-chrome-live-check.py`를 `--automated-cli browserctl`로 다시 돌려 BH-7.4a와 같은 결과를 얻었다: 두 격리 월드 공존, 탭 전환 뒤 월드 재생성, 호출당 p50 `page` 1.2 ms·`js` 0.5 ms·`click` 14.0 ms, 신호 1개(`navigator.webdriver`), 남은 프로세스 0.
 
 ### BH-7.5 TUI 타깃
 
-- [ ] 변경: 터미널 브라우저를 `browserctl tui`로 옮긴다. TerminalUI는 URL과 태그(`from: "0.2.2"` 이상)로 의존하고, 상대 경로를 커밋하지 않는다(로컬은 `TERMINAL_UI_PATH`).
+- [ ] 변경: 터미널 브라우저는 BH-7.4b에서 `browserctl tui`가 됐다. 남은 일은 TUI 타깃 정리다. TerminalUI는 URL과 태그(`from: "0.2.2"` 이상)로 의존하고, 상대 경로를 커밋하지 않는다(로컬은 `TERMINAL_UI_PATH`).
 - [ ] 단위: `ABTUITests`, PTY E2E(`StandaloneTUIEndToEndTests`, `TakeoverAndTUIEndToEndTests`).
 
 ### BH-7.6 외부 의존 제거 — 삭제됨(소유자 결정, 2026-12-12)

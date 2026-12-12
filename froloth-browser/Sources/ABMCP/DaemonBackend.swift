@@ -22,7 +22,7 @@ public struct DaemonBackend: MCPBackend {
             return try await connection.call(method, as: JSONValue.self)
         }
         if method == .daemonStop, result != nil {
-            // Answer only once the daemon and its browsers are gone, as `froloth-browser daemon stop` does.
+            // Answer only once the daemon and its browsers are gone, as `browserctl daemon stop` does.
             try await client.waitUntilStopped()
         }
         return Self.shape(result, of: method)

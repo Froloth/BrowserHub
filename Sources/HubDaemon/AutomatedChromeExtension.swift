@@ -6,8 +6,8 @@ internal import Darwin
 public import Foundation
 internal import Synchronization
 
-/// The automated Chrome engine inside the BrowserHub daemon. It serves the JSON-RPC connections of
-/// `froloth-browser`, its MCP server and its terminal browser, and puts their writes in the daemon's queue.
+/// The automated Chrome engine inside the BrowserHub daemon. It serves the JSON-RPC connections of the
+/// automated Chrome commands of `browserctl` and its terminal browser, and puts their writes in the daemon's queue.
 /// BrowserKit's daemon keeps the lock, the socket, the peer check and the lifetime. BrowserKit calls it from
 /// several threads; its mutable state is behind mutexes.
 public final class AutomatedChromeExtension: DaemonExtension, Sendable {
@@ -101,6 +101,19 @@ public final class AutomatedChromeExtension: DaemonExtension, Sendable {
 
     static func log(_ message: String) {
         FileHandle.standardError.write(Data("\(Date().ISO8601Format()) \(message)\n".utf8))
+    }
+}
+
+/// The error line for the first retired `froloth-browser` variable set in `environment`, or nil. The `browser` tool
+/// path checks it before it starts the daemon, which refuses these variables with no terminal to say why.
+public func retiredEnvironmentError(_ environment: [String: String]) -> String? {
+    do {
+        _ = try AppPaths.resolve(environment: environment, userHome: CurrentProcess.userHomeDirectory)
+        return nil
+    } catch where AppPaths.retiredEnvironment.contains(where: { environment[$0.name]?.isEmpty == false }) {
+        return "error: \(error.message)" + (error.hint.map { "\nhint: \($0)" } ?? "")
+    } catch {
+        return nil
     }
 }
 
