@@ -132,19 +132,21 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
   - 크기: 호스트 → Chrome 1 MiB(Chrome 한도, 넘으면 전송 전 `invalidRequest`), Chrome → 호스트 64 MiB(헤더 길이 검사), 확장은 64 MiB 넘는 응답을 오류로 바꾼다.
   - 디버깅 막대 취소(`canceled_by_user`): 그 탭 id를 `chrome.storage.session`에 두어 서비스 워커가 다시 시작해도 브라우저를 다시 열 때까지 다시 붙지 않고 `refused`로 거부한다. 디버거뿐 아니라 그 탭을 바꾸는 `navigate`·`back`·`forward`·`reload`·`select_tab`·`close_tab`도 Chrome에 요청하기 전에 거부하고, 다른 탭은 그대로 쓴다. 5분 유휴 뒤 분리. 프로필이 여럿이면 명령줄에서 `--profile <id>`로 고른다. MCP `browser` 스키마에는 `profile`이 없으므로(mac-cu와 같고, `check-mcp-tools.py`가 `session` 밖의 추가를 막는다) MCP로 쓸 때는 확장을 한 프로필에서만 연결해 둔다. 여러 프로필이 연결된 채 부르면 연결된 id 목록과 이 안내로 거부한다.
   - 설치: `scripts/install-extension.sh`가 릴리스 `browserctl`(eyebuild가 있으면 저장소 밖에서 빌드)을 `~/Library/Application Support/BrowserHub/bin/browserctl`에 설치하고, 확장 파일을 `~/Library/Application Support/BrowserHub/chrome-extension`에 복사하고 `<Chrome 데이터 폴더>/NativeMessagingHosts/dev.browserhub.host.json`을 쓴다. Chrome에 확장을 설치하거나 설정을 바꾸지 않는다. 사용자가 압축해제된 확장 프로그램 로드를 한 번 한다.
-- [x] 결과: Chrome에서 실제 마우스·키 입력, `await` JS(격리된 월드), 네트워크·응답 본문이 된다. 임시 프로필에서 확인했고, 사용자 Chrome은 소유자 설치 뒤 확인한다.
+- [x] Result. Trusted mouse and key input, isolated-world `await` JavaScript, network events and response bodies were verified in temporary Chrome profiles. The owner’s regular profile also passed the page and input checks below.
 - [x] 단위: 소켓 경로 검증, 호스트 메시지 크기 제한, 프로필별 소켓 이름. 2026-12-12 `swift test` 44개 통과(BH-4에서 14개 추가): 98바이트 통과·100바이트(`가`×33) 거부, 1 MiB·64 MiB 경계, 프로필 id 검증, 가짜 확장과 실제 Unix 소켓으로 왕복·초과 요청 거부·오류 종류 유지·다른 실행 파일 거부, 프로필 A 종료가 B 소켓을 지우지 않음·같은 프로필의 새 호스트 소켓을 이전 호스트가 지우지 않음, manifest의 키 → ID·이름·권한 5개, `background.js`의 허용 명령이 `CDPEngine`이 보내는 명령과 같음. `background.js`를 JavaScriptCore에서 가짜 `chrome` API로 실행해 hello, `Runtime.enable`·컨텍스트 없는 `Runtime.evaluate` 거부, 취소 뒤 재부착 없음, 5분 유휴 분리를 확인.
-- [ ] 자동화 신호: 사용자 Chrome에서 `signals.html` 신호 0개. 소유자 설치 뒤 관리 세션이 측정한다.
+- [x] Automation signals. On 2026-12-12 the owner loaded the unpacked extension in their regular Chrome profile. The installed Release build of `e677eee` ran `Tests/Fixtures/signals.html` over loopback HTTP and reported `SIGNALS 0`. All seven counters were zero (`webdriver`, `untrustedEvents`, `addedGlobals`, `changedConsole`, `attributeChanges`, `cdpTraces`, and `activationWithoutInput`).
   - 2026-12-12 임시 프로필 측정(`scripts/extension-live-check.py`): 전역 추가 0, `console` 변경 0, DOM 속성 변화 0, 신뢰되지 않은 이벤트 0, CDP 흔적 0, 입력 없는 사용자 활성화 0, 이벤트는 모두 `isTrusted: true`. `navigator.webdriver`는 `true`였지만 검사 장치 때문이다: Chrome 137 이후 브랜드 Chrome은 `--load-extension`을 무시하고, CDP `Extensions.loadUnpacked`(`--remote-debugging-pipe --enable-unsafe-extension-debugging`)로 올린 확장은 재시작하면 사라져서, 확장을 올린 그 세션에서 측정했다. 엔진이 건드리지 않은 새 탭에서도 `navigator.webdriver`가 `true`였다(대조군). 사용자 Chrome(압축해제된 확장 로드, 디버깅 플래그 없음)과의 차이는 이 플래그, 설치 경로(CDP 대 Chrome 화면), 프로필(빈 임시 프로필)이다. 디버깅 안내 막대는 두 경우 모두 나온다.
   - 같은 세션의 mac-cu 2.3.0 원본 `extension`(6965390 확장과 원본 호스트): `SIGNALS 7`(`navigator.webdriver` 1, 전역 `__mcuPage`·`__mcuNextId`, `data-mcu` 속성 변화 4건).
   - 이 측정은 `devtools`의 열린 질문에 대한 부분 답이기도 하다: 디버깅 포트가 아니라 파이프로 띄워도 `navigator.webdriver`가 `true`다.
 - [x] 실제: Chrome 프로필 두 개에 확장을 설치하고 각 프로필에서 `page`·`click`. 한 프로필이 다른 프로필의 소켓을 지우지 않는다. mac-cu 확장과 동시에 설치된 상태에서도 서로 응답하지 않는다.
   - 2026-12-12 `scripts/extension-live-check.py`(감시자: 마감 420초, 프로필마다 주 Chrome 1개, BrowserHub 호스트 2개, mac-cu 호스트 1개, 데몬 1개 예산; 사용자 프로필은 건드리지 않음): 두 프로필 각각 `page` → `fill` → `click` 뒤 값 `Ada Lovelace`, 가린 버튼은 `Element 3 is covered by span#overlay "overlay".`로 거부. `profile` 없이 부르면 두 id를 보여 주며 거부. 프로필 2의 Chrome을 닫으면 프로필 2 소켓만 사라지고 프로필 1 소켓은 같은 inode로 남아 동작하며, 다시 열어도 그대로. 프로필 1에 두 확장을 함께 올렸을 때 BrowserHub 호스트는 BrowserHub origin으로만, mac-cu 호스트는 mac-cu origin으로만 실행됐고, mac-cu 클라이언트를 BrowserHub 소켓에 붙이면 호스트가 거부하고, BrowserHub를 mac-cu 소켓 폴더로 돌리면 "does not answer"(mac-cu 소켓 이름은 프로필 id 형식이 아님). 정리 뒤 이 실행의 프로세스 0개.
-  - 디버깅 막대의 취소 버튼은 실제로 누르지 못했다(아래 "아직 증명하지 못한 것"). 동작은 단위 테스트로만 확인했다.
+  - In the owner’s regular Chrome profile, `browserctl` read the fixture, filled `Ada Lovelace`, clicked Go and refused the covered button. The owner clicked Cancel on Chrome’s debugging bar. The next `page` call was refused with “The user stopped BrowserHub in this tab”. The existing Chrome process and one native host remained. The two-profile and coexistence scenarios were verified in temporary profiles.
 - [x] 성능: `extension` `page` 지연을 mac-cu 2.3.0과 비교. 2026-12-12 같은 세션·같은 프로필, `Tests/Fixtures/page.html` `page` `tree:"full"` 30회(예열 3회), 각자 자기 탭을 앞에 둔 상태, 한 프로세스 유지(BrowserHub는 `browserctl --batch` → 데몬 → 호스트, 원본은 6965390 기준 빌드 → 원본 호스트). 지연 중앙값 원본 2.00·1.58·1.64 ms, BrowserHub 1.67·1.50·1.59 ms(−16%·−5%·−3%). 출력 6595자로 같다. 처음 구현(호출마다 소켓 연결·모든 소켓 시험)은 +35% 이상이어서 연결 유지와 소켓 시험 결과 재사용으로 고쳤다.
 - [x] main 통합(2026-12-12, `c17f75b` 병합): BH-3(`apple_events`)·BH-7(`automated_chrome`, `CommandLineRoute`, `browserctl daemon`)과 함께 동작하도록 충돌을 풀었다. `BrowserTool`은 네 엔진을 모두 갖고, 데몬은 `ExtensionEngines`를 만든다. `browserctl`은 명령 해석 전에 Chrome의 호스트 실행(확장 origin 또는 `--native-host`)을 먼저 본다. 확장 사용 문구는 `browser` 정의 크기 한도 안에 맞췄다(`check-mcp-tools.py` 250바이트 추가, 한도 256; 안내문 392자, 한도 400).
   - 설치 스크립트: 바꾸는 파일은 내용이 다르면 `<이름>.bak-<시각>`으로 남기고 이름 바꾸기로 교체해, 실행 중인 호스트는 자기 파일을 그대로 쓴다. 설치 경로에 따옴표·백슬래시·제어 문자(탭, 줄바꿈 등)가 있으면 manifest를 쓰기 전에 거부한다. `--uninstall`은 자기가 설치한 파일 4개만 지우고, 폴더는 비었을 때만 `rmdir`로 지운다(재귀 삭제 없음). 임시 폴더에서 사용자 파일·백업이 남고, 열린 파일 핸들이 이전 내용을 읽는 것을 확인했다. `extension-live-check.py`는 `--bin`으로 미리 빌드한 파일을 받아 그 실행의 임시 폴더에 설치하고 그 사본으로 검사한다.
   - 검사: 전체 `swift test` 825개·152개 스위트 통과(main 808개·148개 스위트 + BH-4 17개·4개 스위트; 취소한 탭의 변경 거부·다른 탭 정상·워커 재시작 뒤 유지를 가짜 `chrome` API로 확인하는 3개는 수정 전 `background.js`에서 2개가 실패한다), 건너뜀 0개, Swift 경고 0개. strict lint 335개 파일 위반 0개. `extension-live-check.py`(릴리스 빌드, 임시 프로필 2개) PASS: 두 프로필 `fill`·`click`·가린 클릭 거부, `webdriver` 밖의 신호 0개(원본 mac-cu 6개), 프로필 2 종료·재실행 뒤 프로필 1 소켓 inode 유지, 다른 클라이언트 거부, 남은 프로세스 0개. `page tree:full` 30회 중앙값 mac-cu 1.70·2.00·1.79 ms 대 BrowserHub 1.73·2.07·1.76 ms(최대 +3.4%, 한도 +20%), 출력 6595자로 같다. 사용자 Chrome·프로필과 설치된 `~/Library/Application Support/BrowserHub/bin/browserctl`은 건드리지 않았다.
+- [x] Follow-up integration check. The `e677eee` run passed 826 Swift tests in 152 suites, including the MCP version regression test. The Release live check passed in two temporary Chrome profiles. The worst median page latency ratio was 1.177 against the 1.20 limit, and the run left zero owned processes. The follow-up PR has the same Git tree as the tested revision apart from this migration plan.
+- [x] Owner review. The owner approved merging [PR #3](https://github.com/Froloth/BrowserHub/pull/3) and proceeding toward a BrowserHub release. The PR merged to `main` at `313b57a`.
 
 ## BH-5 BrowserHub.app (운영자 검토)
 
@@ -174,9 +176,6 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 
 ## 아직 증명하지 못한 것
 
-- P2는 `devtools`(BH-1)와 `extension`(BH-4, 임시 프로필, 위 검사 장치의 `navigator.webdriver` 제외)만 측정했다. `apple_events`는 BH-3에서 측정한다.
-- `extension`을 디버깅 플래그 없는 Chrome에서 측정한 신호(소유자의 실제 Chrome 설치 뒤 관리 세션이 측정)
-- 디버깅 막대에서 실제로 취소를 눌렀을 때의 동작(사용자 Chrome과 이름이 같은 검사용 Chrome을 데스크톱 자동화로 구별할 수 없어 누르지 못함)
 - `devtools`의 `navigator.webdriver` `true`가 `--remote-debugging-port` 때문인지(디버깅 포트 없이 띄운 Chrome과의 비교)
 - Codex에서 `browserctl mcp` 사용(BH-2, Codex CLI 없음)
 - BH-3 이후 PR의 실제·성능 항목(아직 측정 전)
@@ -187,7 +186,7 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 
 소유자 결정(2026-12-12):
 
-- 끝 상태: `Froloth/FrolothBrowser`를 보관(archive)하고, 로컬 체크아웃과 Paseo 워크스페이스를 없앤다. 실행 파일은 `browserctl` 하나만 남는다.
+- End state. The owner chose to delete the former FrolothBrowser GitHub repository. The local checkout and standalone binaries have been removed. GitHub deletion is pending. BrowserHub provides the `browserctl` executable.
 - 방식: 하위 폴더로 가져온 뒤 해체한다. `git subtree add --prefix=froloth-browser`(squash 없이)로 git 기록째 가져오고, 모듈별로 루트 패키지에 옮긴다.
 - Froloth 소유 패키지(`Froloth/TerminalUI`)에는 의존해도 된다. TerminalUI는 별도 저장소로 남는다. 그 밖의 외부 의존(SwiftNIO, Swift Argument Parser)은 해체 단계에서 없앤다. (BH-7.3 설계 뒤 소유자 결정으로 바뀌었다. 아래 참고.)
 - 가져온 코드는 GPL-3.0이다.
@@ -328,7 +327,7 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 
 Apple이 내는 Swift 패키지(SwiftNIO, Swift Argument Parser)는 외부 의존이 아니므로 없애지 않는다. 다른 문서의 참조가 깨지지 않게 번호는 다시 매기지 않는다.
 
-### BH-7.7 FrolothBrowser 보관 (운영자 확인)
+### BH-7.7 FrolothBrowser retirement
 
-- [ ] 변경: BrowserHub 릴리스(`browserctl`). FrolothBrowser README를 BrowserHub 안내로 바꾸는 마지막 커밋. 소유자 확인 뒤 `gh repo archive Froloth/FrolothBrowser`. 로컬 체크아웃과 Paseo 워크스페이스를 없애고, Froloth 작업 공간 안내(저장소 밖의 `AGENTS.md`)를 고친다.
-- [ ] 검증: `gh repo view Froloth/FrolothBrowser --json isArchived`가 `true`. Froloth 저장소 어디에도 FrolothBrowser 경로 의존이 없다. `~/.local/bin`의 `froloth-browser`가 BrowserHub 빌드로 바뀌었다.
+- [ ] Release BrowserHub (`browserctl`) and remove the former FrolothBrowser GitHub repository as directed by the owner.
+- [ ] Verify GitHub removal, confirm Froloth repositories have no dependency on the retired checkout, and verify the released `browserctl`.
