@@ -23,28 +23,28 @@ private final class FakeBackend: AutomatedChromeBackend {
         calls.withLock { $0.append(call) }
     }
 
-    func command(_ method: RPCMethod, _ params: [String: JSONValue]) async throws(ABError) -> JSONValue {
+    func command(_ method: RPCMethod, _ params: [String: JSONValue]) -> JSONValue {
         let keys = params.keys.sorted().map { "\($0)=\(params[$0]?.stringValue ?? "")" }.joined(separator: " ")
         record("\(method.rawValue) \(keys)")
         return method == .tabList ? tabs : .object([:])
     }
 
-    func openIfNeeded(session: SessionID) async throws(ABError) {
+    func openIfNeeded(session: SessionID) {
         record("open \(session.rawValue)")
     }
 
-    func admitPageWrite(session: SessionID) async throws(ABError) {
+    func admitPageWrite(session: SessionID) throws(ABError) {
         record("admit \(session.rawValue)")
-        if let refusal = refusal.withLock({ $0 }) { throw refusal }
+        if let error = refusal.withLock({ $0 }) { throw error }
     }
 
-    func pauseAtGate(session: SessionID) async throws(ABError) {
+    func pauseAtGate(session: SessionID) {
         record("gate \(session.rawValue)")
     }
 
     func pageCommand(
-        session: SessionID, checkingLease: Bool, method: String, params: JSONValue
-    ) async throws(ABError) -> JSONValue {
+        session _: SessionID, checkingLease: Bool, method: String, params: JSONValue
+    ) throws(ABError) -> JSONValue {
         try BrowserPage.validateHostedEngineCommand(method, params: params)
         record("cdp \(method)\(checkingLease ? " leased" : "")")
         switch method {
@@ -62,7 +62,7 @@ private final class FakeBackend: AutomatedChromeBackend {
         }
     }
 
-    func networkRecords(session: SessionID) async throws(ABError) -> [NetworkRecord] {
+    func networkRecords(session _: SessionID) -> [NetworkRecord] {
         var record = NetworkRecord(requestId: "r1", url: "https://example.com/", method: "GET", timestampMs: 0)
         record.status = 200
         record.resourceType = "Document"
@@ -146,14 +146,16 @@ private final class FakeBackend: AutomatedChromeBackend {
 
     @Test func aPersonInControlRefusesAWriteBeforeAnyInput() {
         let backend = FakeBackend()
-        backend.refusal.withLock { $0 = ABError(.humanRequired, "a person controls session work", hint: "wait for handback") }
+        backend.refusal.withLock { refusal in
+            refusal = ABError(.humanRequired, "a person controls session work", hint: "wait for handback")
+        }
         let engine = AutomatedChromeEngine(backend: backend)
         #expect {
             _ = try engine.engine(action: "click", args: ["session": "work"])
         } throws: { error in
-            guard let error = error as? BrowserError else { return false }
-            return error.kind == .refused && error.message.contains("[human_required]")
-                && error.message.contains("hint: wait for handback")
+            guard let refused = error as? BrowserError else { return false }
+            return refused.kind == .refused && refused.message.contains("[human_required]")
+                && refused.message.contains("hint: wait for handback")
         }
         #expect(!backend.calls.withLock { $0 }.contains { $0.hasPrefix("cdp Input") })
     }
@@ -177,7 +179,9 @@ private final class FakeBackend: AutomatedChromeBackend {
             owner: AutomatedChromeEngine(), backend: FakeBackend(), session: .default, writes: false)
         let rows = try transport.requests()
         #expect(rows.count == 1)
-        #expect(rows[0]["id"] as? String == "r1" && rows[0]["status"] as? Int == 200 && rows[0]["type"] as? String == "Document")
+        #expect(
+            rows[0]["id"] as? String == "r1" && rows[0]["status"] as? Int == 200
+                && rows[0]["type"] as? String == "Document")
     }
 
     @Test func onlyCDPEnginesCommandsInAnIsolatedWorldAreSent() {
