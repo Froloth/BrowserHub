@@ -97,6 +97,7 @@ struct TelemetryEndToEndTests {
             let newest = try cli.run("network", "list", "--limit", "1", "--url", "/api/")
             #expect(newest.stdout.split(separator: "\n").count == 1)
 
+            #expect(try cli.run("console", "capture", "on").stdout.hasPrefix("console capture on for t1"))
             let warning = try cli.run("console", "list", "--level", "warning")
             let page = server.url("/telemetry.html")
             #expect(warning.stdout.hasPrefix("[warning] careful (\(page):"), "\(warning.stdout)")
@@ -168,6 +169,7 @@ struct TelemetryEndToEndTests {
             #expect(events.first?.url == server.url("/telemetry.html"))
             #expect(events.last?.tab == (try TabID(parsing: "t2")))
 
+            #expect(try cli.run("console", "capture", "on", "--tab", "t1").status == 0)
             let console = try Self.events(in: try cli.run("events", "--kinds", "consoleAdded").stdout)
             #expect(console.contains { $0.console?.text == "telemetry ready 42" })
             let network = try cli.run("events", "--kinds", "networkRecorded")

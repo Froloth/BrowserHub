@@ -15,7 +15,9 @@ import Testing
         let reply = try await MCPServerTests.ask(MCPServerTests.server(), try MCPServerTests.request(1, "tools/list"))
         let listed = try #require(reply?["result"]?["tools"]?.arrayValue)
         let names = listed.compactMap { $0["name"]?.stringValue }
-        #expect(Array(names.suffix(4)) == Self.tools.map(\.1))
+        // Tools follow the append-only method order: `console_capture` came after the four actions.
+        #expect(Array(names.suffix(5).prefix(4)) == Self.tools.map(\.1))
+        #expect(names.last == "console_capture")
         for (method, name) in Self.tools {
             #expect(MCPToolCatalog.toolName(for: method) == name)
             #expect(MCPToolCatalog.method(forTool: name) == method)

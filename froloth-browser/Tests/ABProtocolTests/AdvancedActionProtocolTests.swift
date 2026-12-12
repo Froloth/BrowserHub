@@ -30,7 +30,9 @@ import Testing
 
     @Test func theNewMethodsCloseTheListAndBelongToEveryFamilyOfActions() {
         #expect(Self.advanced.map(\.rawValue) == ["page.hover", "page.select", "page.drag", "page.scroll"])
-        #expect(Array(RPCMethod.allCases.suffix(4)) == Self.advanced)
+        // Methods are only appended: `console.capture` came after the four actions.
+        #expect(Array(RPCMethod.allCases.suffix(5).prefix(4)) == Self.advanced)
+        #expect(RPCMethod.allCases.last == .consoleCapture)
         for method in Self.advanced {
             let descriptor = CommandCatalog.descriptor(for: method)
             #expect(descriptor.method == method)

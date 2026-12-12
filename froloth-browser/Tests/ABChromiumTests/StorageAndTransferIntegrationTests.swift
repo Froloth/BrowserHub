@@ -100,7 +100,8 @@ struct StorageAndTransferIntegrationTests {
             let shadowRef = try #require(
                 Self.ref(named: "Shadow file", in: snapshot.nodes), "\(SnapshotRenderer.text(snapshot))")
             _ = try await page.upload(target: .elementRef(shadowRef), files: [second])
-            #expect(try await page.eval(expression: "window.shadowOut()").value == .string("second.csv:5"))
+            let shadowOut = try await page.eval(expression: "window.shadowOut()", world: .main)
+            #expect(shadowOut.value == .string("second.csv:5"))
 
             let frameRef = try #require(
                 Self.ref(named: "Framed file", in: snapshot.nodes), "\(SnapshotRenderer.text(snapshot))")

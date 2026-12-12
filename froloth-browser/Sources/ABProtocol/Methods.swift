@@ -74,6 +74,7 @@ public enum RPCMethod: String, Sendable, CaseIterable {
     case pageSelect = "page.select"
     case pageDrag = "page.drag"
     case pageScroll = "page.scroll"
+    case consoleCapture = "console.capture"
 }
 
 public struct HelloParams: Sendable, Equatable, Codable {
@@ -107,12 +108,23 @@ public struct BrowserInfo: Sendable, Equatable, Codable {
     public var protocolVersion: String
     public var pid: Int32
     public var headless: Bool
+    /// What lets a site recognize this browser as automated. A browser driven over a debugging connection
+    /// always reports `navigator.webdriver`; a headless one also names `HeadlessChrome` in its user agent.
+    /// froloth-browser does not hide these signals; work that must not look automated belongs in the user's
+    /// own browser.
+    public var detectable: [String]?
 
-    public init(product: String, protocolVersion: String, pid: Int32, headless: Bool) {
+    public init(product: String, protocolVersion: String, pid: Int32, headless: Bool, detectable: [String]? = nil) {
         self.product = product
         self.protocolVersion = protocolVersion
         self.pid = pid
         self.headless = headless
+        self.detectable = detectable
+    }
+
+    /// The signals a page can read from a browser in this mode.
+    public static func automationSignals(headless: Bool) -> [String] {
+        headless ? ["navigator.webdriver", "HeadlessChrome user agent"] : ["navigator.webdriver"]
     }
 }
 

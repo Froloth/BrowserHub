@@ -38,6 +38,8 @@ public struct EvalOutcome: Sendable, Equatable, DialogReporting {
     public var generation: Int
     public var value: JSONValue
     public var dialog: PendingDialog?
+    /// Where the expression ran.
+    public var world: ScriptWorld = .isolated
 }
 
 /// The dialog a `dialog accept` or `dialog dismiss` answered and the page state afterwards.

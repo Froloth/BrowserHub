@@ -24,12 +24,9 @@ extension BrowserPage {
     /// throws: a screenshot does not fail because its rects are missing.
     func imageRects(before deadline: ContinuousClock.Instant) async -> [PageImageRect]? {
         let limit = min(deadline, clock.now + Self.imageRectsBudget)
-        guard let response = try? await sendWithDeadline(limit, what: "image rects", operation: { [self] in
-            try await self.send(
-                "Runtime.evaluate",
-                params: ["expression": .string(Self.imageRectsScript), "returnByValue": true],
-                sessionID: self.mainSessionID)
-        }), response["exceptionDetails"] == nil
+        guard let response = try? await evaluateInMainFrame(
+            Self.imageRectsScript, deadline: limit, what: "image rects"),
+            response["exceptionDetails"] == nil
         else { return nil }
         return Self.imageRects(from: Self.extractEvalValue(from: response["result"]))
     }

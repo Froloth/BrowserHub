@@ -3,7 +3,8 @@ public import ABCore
 internal import Foundation
 
 /// Network and console capture: `Network.*`, `Runtime.consoleAPICalled`, `Runtime.exceptionThrown`, and
-/// `Log.entryAdded` events of the tab's session land in bounded buffers of 500 entries each.
+/// `Log.entryAdded` events of the tab's session land in bounded buffers of 500 entries each. The `Runtime`
+/// events arrive only while console capture is on, because `Runtime.enable` is detectable by the page.
 extension BrowserPage {
     // MARK: - Public queries
 
@@ -35,6 +36,31 @@ extension BrowserPage {
         return (limit.map { Array(kept.suffix(max(0, $0))) } ?? kept, telemetry.console.droppedCount)
     }
 
+    /// Whether page console messages and exceptions are recorded (`setConsoleCapture`).
+    public var isCapturingConsole: Bool {
+        captureConsole
+    }
+
+    /// Turns page console and exception capture on or off for this tab and its out-of-process frames. On sends
+    /// `Runtime.enable`, which the page can detect. Returns whether the state changed.
+    @discardableResult
+    public func setConsoleCapture(_ enabled: Bool) async throws(ABError) -> Bool {
+        guard enabled != captureConsole else { return false }
+        captureConsole = enabled
+        guard attached else { return true }
+        let method = enabled ? "Runtime.enable" : "Runtime.disable"
+        do throws(ABError) {
+            _ = try await send(method, sessionID: mainSessionID)
+        } catch {
+            captureConsole = !enabled
+            throw error
+        }
+        for sessionID in oopifTargets.keys {
+            _ = try? await sendAllowingRemoteFailure(method, sessionID: sessionID)
+        }
+        return true
+    }
+
     public func clearConsoleEntries() async throws(ABError) -> Int {
         try await ensureAttached()
         return telemetry.console.removeAll()
@@ -42,7 +68,8 @@ extension BrowserPage {
 
     // MARK: - Attachment
 
-    /// Turns on the CDP domains that report requests and browser log entries. `Runtime` is already on.
+    /// Turns on the CDP domains that report requests and browser log entries. `Runtime` stays off unless
+    /// console capture is on.
     func enableTelemetryDomains() async throws(ABError) {
         _ = try await send("Network.enable", sessionID: mainSessionID)
         _ = try await send("Log.enable", sessionID: mainSessionID)

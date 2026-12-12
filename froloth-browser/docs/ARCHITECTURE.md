@@ -304,6 +304,14 @@ for cross-site iframes to catch overlays), retry until the deadline, dispatch tr
 coordinates with `isTrusted == true`, `Input.insertText` / `Input.dispatchKeyEvent`), wait for
 navigation/load settle, and report.
 
+Every page event an action causes comes from the browser. `<select>` options are chosen with the keyboard
+(a drop-down takes the option's label as type-ahead) or with clicks on list-box options, and the result is
+checked; HTML5 drag-and-drop of a `draggable` source runs the browser's own drag, intercepted with
+`Input.setInterceptDrags` and dropped with `Input.dispatchDragEvent`. No script creates or dispatches an
+event. `fill` refuses `date`, `time`, `month`, `week`, `datetime-local`, `color`, and `range` inputs,
+which have no trusted input that sets the value at once. `DOM.scrollIntoViewIfNeeded` has no script
+fallback.
+
 Every action result carries `{url, navigated, generation, domChanged}`. With `--snapshot` the result also
 carries the post-action snapshot, which saves a round trip.
 
@@ -412,6 +420,20 @@ one to one to catalog commands. It is implemented on the existing JSON-RPC codec
 Swift SDK and the protocol revision to pin are evaluated when Phase 3 starts (not measured).
 
 ### Security and isolation
+
+- Engine status: the dedicated Chrome is a work engine for agent-only tasks and the terminal browser, with
+  its exceptions stated. Sites can recognize it as automated: `navigator.webdriver` is `true`, and headless
+  Chrome reports `HeadlessChrome` in its user agent. `session open` lists these signals in
+  `browser.detectable` and in its text output; the MCP instructions and the `session.open` description say
+  the same. Nothing hides them. Work that must not look automated belongs to an engine of the user's own
+  browser.
+- What the engine leaves out: no `Runtime.enable` (page console capture is off until `console capture on`,
+  per tab, and is reset when the browser relaunches), no `--enable-automation`, no `userGesture`. Element
+  handles, ref resolution, actionability checks, page summaries, waits, and `eval` run in an isolated world
+  (`Page.createIsolatedWorld`); `eval --main-world` and `wait --fn … --main-world` run in the page's world
+  only on request, and `page.eval` answers with the `world` it used.
+- `connect` leaves the download settings of the user's browser unchanged, so a connected session does not
+  track downloads (`download list` and `wait --download` fail with `action_failed`).
 
 - Password fields are marked protected (fail-closed if DOM inspection fails): snapshots redact their
   values and masked child text, `get value`, `get attr … value`, and `get html` reject or strip password

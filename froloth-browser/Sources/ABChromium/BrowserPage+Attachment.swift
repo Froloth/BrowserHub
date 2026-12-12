@@ -65,7 +65,10 @@ extension BrowserPage {
 
         _ = try await send("Page.enable", sessionID: mainSessionID)
         _ = try await send("DOM.enable", sessionID: mainSessionID)
-        _ = try await send("Runtime.enable", sessionID: mainSessionID)
+        // `Runtime.enable` is detectable by the page, so it is sent only while console capture is on.
+        if captureConsole {
+            _ = try await send("Runtime.enable", sessionID: mainSessionID)
+        }
         try await enableTelemetryDomains()
         _ = try await send(
             "Target.setAutoAttach",
@@ -123,13 +126,8 @@ extension BrowserPage {
         guard !frameLoading.contains(mainFrameID), !currentURL.isEmpty, !isWaitingForHintedURL else {
             return false
         }
-        let ready = try? await sendWithDeadline(deadline, what: "initial readyState") { [self] in
-            try await self.send(
-                "Runtime.evaluate",
-                params: ["expression": "document.readyState", "returnByValue": true],
-                sessionID: self.mainSessionID
-            )
-        }
+        let ready = try? await evaluateInMainFrame(
+            "document.readyState", deadline: deadline, what: "initial readyState")
         return ready?["result"]?["value"]?.stringValue == "complete"
     }
 
@@ -146,8 +144,10 @@ extension BrowserPage {
         _ = try? await sendWithDeadline(initDeadline, what: "OOPIF DOM.enable") { [connection] in
             try await connection.send("DOM.enable", sessionID: sessionID)
         }
-        _ = try? await sendWithDeadline(initDeadline, what: "OOPIF Runtime.enable") { [connection] in
-            try await connection.send("Runtime.enable", sessionID: sessionID)
+        if captureConsole {
+            _ = try? await sendWithDeadline(initDeadline, what: "OOPIF Runtime.enable") { [connection] in
+                try await connection.send("Runtime.enable", sessionID: sessionID)
+            }
         }
         _ = try? await sendWithDeadline(initDeadline, what: "OOPIF Target.setAutoAttach") { [connection] in
             try await connection.send(
@@ -227,22 +227,17 @@ extension BrowserPage {
     // MARK: - Page summary
 
     func readPageSummary() async -> PageSummary {
-        let url = (try? await evalIsolatedOrMainString("location.href", sessionID: mainSessionID)) ?? currentURL
+        let url = (try? await mainFrameString("location.href")) ?? currentURL
         currentURL = url
-        let title = (try? await evalIsolatedOrMainString("document.title", sessionID: mainSessionID)) ?? ""
+        let title = (try? await mainFrameString("document.title")) ?? ""
         return PageSummary(url: url, title: title)
     }
 
     func liveSummaryIfAttached(timeout: Duration = .milliseconds(300)) async -> PageSummary? {
         guard attached else { return nil }
         let deadline = clock.now + timeout
-        let response = try? await sendWithDeadline(deadline, what: "tab summary") { [self] in
-            try await self.send(
-                "Runtime.evaluate",
-                params: ["expression": "({url: location.href, title: document.title})", "returnByValue": true],
-                sessionID: self.mainSessionID
-            )
-        }
+        let response = try? await evaluateInMainFrame(
+            "({url: location.href, title: document.title})", deadline: deadline, what: "tab summary")
         guard let response, let dict = response["result"]?["value"] else { return nil }
         let url = dict["url"]?.stringValue ?? currentURL
         let title = dict["title"]?.stringValue ?? ""
@@ -250,35 +245,6 @@ extension BrowserPage {
             currentURL = url
         }
         return PageSummary(url: url, title: title)
-    }
-
-    private func evalIsolatedOrMainString(_ expression: String, sessionID: String) async throws(ABError) -> String? {
-        let deadline = clock.now + .seconds(5)
-        let response = try await sendWithDeadline(deadline, what: "page summary") { [self] in
-            try await self.send(
-                "Runtime.evaluate",
-                params: ["expression": .string(expression), "returnByValue": true],
-                sessionID: sessionID
-            )
-        }
-        return response["result"]?["value"]?.stringValue
-    }
-
-    static func extractEvalValue(from object: JSONValue?) -> JSONValue {
-        guard let object else { return .null }
-        if object["type"]?.stringValue == "undefined" || object["subtype"]?.stringValue == "null" {
-            return .null
-        }
-        if let value = object["value"] {
-            return value
-        }
-        if let unserializable = object["unserializableValue"]?.stringValue {
-            return .string(unserializable)
-        }
-        if let description = object["description"]?.stringValue {
-            return .string(description)
-        }
-        return .null
     }
 
     // MARK: - Frame and world registry

@@ -161,14 +161,16 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 - 방식: 하위 폴더로 가져온 뒤 해체한다. `git subtree add --prefix=froloth-browser`(squash 없이)로 git 기록째 가져오고, 모듈별로 루트 패키지에 옮긴다.
 - Froloth 소유 패키지(`Froloth/TerminalUI`)에는 의존해도 된다. TerminalUI는 별도 저장소로 남는다. 그 밖의 외부 의존(SwiftNIO, Swift Argument Parser)은 해체 단계에서 없앤다.
 - 가져온 코드는 GPL-3.0이다.
-- 전용 Chrome(headless, 자체 프로필) 엔진의 지위는 `signals.html` 측정 뒤에 정한다. `browser` 도구 계약과 `froloth-browser` 호환 기간은 측정과 가져오기 뒤에 정한다.
+- 전용 Chrome(headless, 자체 프로필) 엔진의 지위(BH-7.1 측정 뒤 결정): **예외를 밝힌 작업 엔진**이다. 에이전트 전용 작업과 터미널 브라우저에 쓴다. 사이트가 자동화로 알아볼 수 있다는 사실(`navigator.webdriver`가 `true`, headless는 UA에 `HeadlessChrome`)을 문서와 도구 응답에 밝히고, 그 신호를 숨기는 위장은 만들지 않는다. 의심받으면 안 되는 작업은 사용자 브라우저 엔진(`apple_events`, `extension`)으로 한다.
+- `browser` 도구 계약과 `froloth-browser` 호환 기간은 가져오기 뒤에 정한다.
 
 ### 임시 예외와 종료 조건
 
 | 예외 | 범위 | 끝나는 조건 |
 | --- | --- | --- |
 | 외부 라이브러리: SwiftNIO(swift-atomics, swift-collections, swift-system 포함), Swift Argument Parser | `froloth-browser/Package.swift`만. 루트 패키지(BrowserKit, `browserctl`)는 의존하지 않는다 | BH-7.6에서 모두 Foundation·Darwin으로 바꾸고, `froloth-browser/Package.resolved`와 `THIRD_PARTY_NOTICES.md`의 임시 의존 절을 지운다 |
-| 핵심 원칙 위반 코드: 모든 attach의 `Runtime.enable`, 메인 월드 스크립트(`@eN` 해석, 동작 가능성 검사, `eval`, `wait --fn`), `<select>`·날짜 입력·드래그의 합성 이벤트, JS 스크롤 대체 경로 | `froloth-browser/` 안. `browserctl`은 이 코드를 부르지 않는다 | BH-7.2가 끝나야 BH-7.3에서 `browserctl`에 연결한다 |
+| 핵심 원칙 위반 코드: 모든 attach의 `Runtime.enable`, 메인 월드 스크립트(`@eN` 해석, 동작 가능성 검사, `eval`, `wait --fn`), `<select>`·날짜 입력·드래그의 합성 이벤트, JS 스크롤 대체 경로 | `froloth-browser/` 안 | BH-7.2에서 없앴다 |
+| 밝힌 예외(작업 엔진): `navigator.webdriver`·`HeadlessChrome` UA가 보인다. 사용자가 켤 때만 `Runtime.enable`(`console capture on`)과 메인 월드 실행(`eval --main-world`, `wait --fn … --main-world`)을 쓴다 | 전용 Chrome 엔진. 세션 응답 `browser.detectable`, `console.capture` 응답 `detectable`, `page.eval` 응답 `world`, MCP 안내문과 도구 설명에 표시한다 | 엔진 지위를 바꾸는 소유자 결정 |
 | 데몬 두 개(`froloth-browserd`, `browserctl daemon`)와 홈 두 개 | 해체 기간 | BH-7.3 |
 | 하위 패키지 설정: Swift 6 strict, macOS 15, Linux CI | `froloth-browser/` | 타깃을 루트 패키지로 옮길 때 루트 설정(macOS 26)을 따른다. Linux 지원은 거기서 끝난다 |
 | `froloth-browser/.github/workflows/ci.yml` | 하위 폴더에 있어 GitHub Actions가 실행하지 않는다 | 검증은 각 PR에서 로컬로 한다. 해체가 끝나면 이 파일을 지운다 |
@@ -198,9 +200,34 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 
 ### BH-7.2 원칙 위반 수정
 
-- [ ] 변경: `froloth-browser/Sources/ABChromium/`에서 `Runtime.enable`을 없애고(`BrowserPage+Attachment.swift`, `BrowserPage+Telemetry.swift`, `console`은 `devtools`처럼 거부), `@eN`·`text=`·`role=` 해석과 동작 가능성·`fill`·값 읽기 스크립트, 페이지 요약, 대기, `eval`을 격리된 월드로 옮긴다(`TargetResolver.swift`, `SelectorResolver.swift`, `PageInspector+HitTest.swift`, `PageWaiter.swift`, `BrowserPage.swift`). `<select>`·날짜 입력은 `Input.*` 키 입력으로 바꾸거나 거부하고, 드래그는 `Input.dispatchDragEvent`로 바꾸거나 거부하고, JS 스크롤 대체 경로를 없앤다(`ActionExecutor*.swift`). `connect`에서 사용자 Chrome의 다운로드 설정을 바꾸지 않는다. 자세한 위치는 `froloth-browser/docs/BROWSERHUB-INTEGRATION-INVENTORY.md` 9절에 있다.
-- [ ] 단위: 보낸 CDP 메서드 기록 테스트(`Runtime.enable` 없음, `contextId` 없는 `Runtime.evaluate`와 메인 월드 `callFunctionOn` 없음). 바뀐 계약에 맞춰 기존 테스트를 고치고 모두 통과.
-- [ ] 자동화 신호: 위 단계별 `signals.html` 측정에 `<select>`·날짜 입력·드래그가 있는 페이지를 더해 다시 잰다. 소유자가 허용한 신호(현재 `devtools` 예외는 `navigator.webdriver` 1개) 밖의 신호가 하나라도 있으면 실패다.
+- [x] 변경(`froloth-browser/` 안):
+  - `Runtime.enable`: 기본 attach와 OOPIF 초기화에서 보내지 않는다. 새 메서드 `console.capture`(CLI `console capture on|off`, MCP `console_capture`)로 탭마다 켤 때만 보내고, 응답에 `detectable: ["Runtime.enable"]`을 담는다. 켜면 Chrome이 그전에 쌓인 메시지도 보낸다. 브라우저를 다시 띄우면 꺼진다. `console list`는 꺼져 있을 때 `capturing: false`와 안내 문장을 낸다.
+  - 격리된 월드: `@eN`·`text=`·`role=` 해석(`DOM.resolveNode`에 `executionContextId`), 가림 검사, 포커스 프레임 찾기, 페이지 요약, readyState·텍스트·`--fn` 대기, 게이트 탐지, 이미지 위치, `eval`이 모두 `Page.createIsolatedWorld` 문맥에서 돈다. 메인 월드는 `page.eval`·`page.wait`의 `world: "main"`(CLI `--main-world`)으로만 쓰고, `page.eval` 응답의 `world`로 표시한다.
+  - 신뢰된 입력: `<select>`는 드롭다운이면 포커스 뒤 라벨을 키로 쳐서(type-ahead) 고르고, 목록 상자면 옵션 좌표를 클릭한다(두 번째부터 macOS는 Meta, 그 밖은 Control). 고른 뒤 상태를 확인하고 다르면 `action_failed`다. Chrome type-ahead가 1초 안의 키를 이어 붙이므로 같은 탭의 연속 선택 사이에 1.1초를 둔다. `fill`은 `date`·`time`·`month`·`week`·`datetime-local`·`color`·`range`를 거부하고 `type`·`press`를 안내한다. `draggable` 드래그는 `Input.setInterceptDrags`로 브라우저 자신의 드래그를 받아 `Input.dispatchDragEvent`(`dragEnter`·`dragOver`·`drop`)로 놓는다. 스크립트가 이벤트를 만들거나 보내는 곳이 없다. `DOM.scrollIntoViewIfNeeded`의 JS 대체 경로를 없앴다.
+  - `connect`: 사용자 브라우저의 다운로드 설정(`Browser.setDownloadBehavior`)을 바꾸지 않는다. 연결 세션의 `download list`·`wait --download`는 `action_failed`로 안내한다.
+  - 엔진 지위 표시: `session open` 응답 `browser.detectable`(직접 띄운 브라우저만, 연결한 브라우저는 비움)과 텍스트 출력, `session.open` 도구 설명, MCP 안내문, `froloth-browser/README.md`의 "What sites can detect", `froloth-browser/docs/ARCHITECTURE.md`.
+  - 계약: `schema-v1.json`을 다시 만들었다(새 메서드 `console.capture`, `page.eval`·`page.wait`의 `world` 인자, 설명 문장). 메서드는 끝에만 더했다.
+- [x] 단위: `CDPFootprintTests`(브라우저 없이 `ScriptedTransport`로 보낸 CDP 명령을 기록): 기본 attach와 `eval`에 `Runtime.enable`·`Page.addScriptToEvaluateOnNewDocument`·`Runtime.addBinding`이 없고, 모든 `Runtime.evaluate`에 격리 월드 `contextId`가 있다. `world: .main`만 `contextId` 없이 보내고 응답에 `main`이 나온다. `console capture`를 켤 때만 `Runtime.enable`, 끌 때 `Runtime.disable`을 보낸다. 바뀐 계약에 맞춰 기존 테스트를 고쳤다(console 테스트는 수집을 켬, 페이지 함수 `eval`은 메인 월드, connect 기대값에서 `Browser.setDownloadBehavior` 제거).
+- [x] 검사: 하위 패키지 `swiftlint lint --strict` 위반 0개, Swift 경고 0개. `swift test` 703개(Chrome 없이 도는 스위트 553개, `ABChromiumTests` 80개, `ABEndToEndTests` 70개). 마지막 전체 실행에서 702개가 통과했고 1개가 실패했다. 실패한 것은 PTY로 터미널 브라우저를 띄우는 E2E `aPersonSignsInThroughHalfBlocksAndTheSecretIsNeverEchoed`(47초 뒤 실패, 이슈 문장은 기록되지 않음)다. 이 테스트는 따로 두 번 돌렸을 때 두 번 모두 통과했고, `ABEndToEndTests`만 다시 돌렸을 때 70개가 모두 통과했다. 그 앞의 전체 실행에서는 다른 PTY 테스트(`aPersonAtTheTUISignsInAndTheSecretIsNeverEchoed`)가 한 번 실패했고, 따로 돌리면 통과했다. 부하에 따라 흔들리는 것으로 보지만 원인은 확인하지 않았다. 테스트 뒤 남은 Chrome은 0개다. 루트 패키지 `swift test`는 30개 모두 통과했다.
+- [x] 자동화 신호(2026-12-12, Chrome 159, 기본 headless와 임시 홈, 루프백 HTTP, 감시자 마감 300초·주 Chrome 2개 이하, 정리 뒤 Chrome·데몬·서버 0개): `signals.html`과, 같은 탐침에 `<select>` 드롭다운·`multiple` 목록 상자·`type="date"`·`draggable` 원본과 놓을 곳을 더하고 `drag*`·`drop` 이벤트도 세는 페이지(측정 때만 만든 사본으로, 저장소에는 넣지 않았다)를 쟀다. 모든 단계에서 SIGNALS는 1(`webdriver 1`)이었다. BH-7.1보다 늘지 않았다.
+
+  | 단계 | SIGNALS | 내역 |
+  | --- | --- | --- |
+  | `session open` | - | 출력: `sites can tell this browser is automated: navigator.webdriver, HeadlessChrome user agent` |
+  | `open`, `snapshot`, `click`, `fill`, `type` 뒤 | 1 | 모든 이벤트 `isTrusted: true`, 결과 `clicked with name "Ada Lovelace Jr"` |
+  | 가린 버튼 `click` | 1 | `element is obscured by another element`로 전송 전 거부 |
+  | `eval`(기본) | 1 | 응답 `"world":"isolated"`. `window.isolatedProbe = 1`을 써도 페이지 전역은 늘지 않았다(`addedGlobals 0`) |
+  | `eval --main-world` | 1 | 응답 `"world":"main"` |
+  | `console list`(수집 꺼짐) | - | 브라우저 로그(favicon 404)만 나오고, 수집이 꺼져 있다는 안내가 붙는다 |
+  | `select` 드롭다운 | 1 | `focusin`, `keydown`, `input`, `change`, `keyup` 모두 신뢰됨. 값 `b` |
+  | `select` 목록 상자 2개 | 1 | `mousedown`·`mouseup`·`input`·`change`·`click` 신뢰됨. 값 `ham,olive` |
+  | `fill` 날짜 | 1 | `fill does not set date inputs …`로 거부 |
+  | `drag` | 1 | `mousedown`, `dragstart`, `dragenter`, `dragover`, `drop`, `dragend`, `mouseup` 모두 신뢰됨. 결과 `dropped card trusted true` |
+  | `wait --fn`(기본 격리 월드) | - | 통과 |
+
+  - `cdpTraces`는 BH-7.1 때도 0이었으므로 이 수만으로는 `Runtime.enable`이 없다는 것을 보이지 못한다. 없다는 것은 `CDPFootprintTests`로 확인한다.
+  - 측정하지 않은 것: 창을 띄운(headed) 실행, 사용자 Chrome에 붙는 `connect`, 교차 프로세스 iframe 사이의 드래그(가로챔 없이 포인터만 움직인다), `console capture on` 상태의 신호 수.
+  - 확인하지 못한 가정: 다른 옵션 라벨이 같은 글자로 시작하면 type-ahead가 그 옵션에서 멈출 수 있다. 그때는 선택 뒤 확인에서 `action_failed`로 끝난다.
 
 ### BH-7.3 데몬 합치기
 

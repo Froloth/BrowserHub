@@ -56,6 +56,13 @@ public actor BrowserPage {
     var pendingOOPIFs: [String: PendingOOPIF] = [:]
     var nextOOPIFTaskID = 0
     var isolatedWorlds: [String: Int] = [:]
+    /// Whether page console messages and exceptions are recorded. It needs `Runtime.enable`, which pages can
+    /// detect, so it is off until `console capture on`.
+    var captureConsole = false
+    /// The drag data of the browser's last intercepted drag (`Input.dragIntercepted`), while a drag runs.
+    var interceptedDrag: JSONValue?
+    /// When the last `<select>` type-ahead of this tab ended.
+    var lastTypeAhead: ContinuousClock.Instant?
 
     var loadCounter = 0
     var withinDocumentCounter = 0
@@ -248,29 +255,27 @@ extension BrowserPage {
         return try await ActionExecutor.wait(spec, timeout: timeout, on: self)
     }
 
-    public func eval(expression: String, timeout: Duration = .seconds(10)) async throws(ABError) -> EvalOutcome {
+    /// Evaluates `expression` in the main frame's isolated world, or in the page's own world when `world` is
+    /// `.main`, which pages can detect.
+    public func eval(
+        expression: String, world: ScriptWorld = .isolated, timeout: Duration = .seconds(10)
+    ) async throws(ABError) -> EvalOutcome {
         try await ensureAttached()
         return try await runDialogAware { () async throws(ABError) -> EvalOutcome in
-            try await evaluate(expression, timeout: timeout)
+            try await evaluate(expression, world: world, timeout: timeout)
         } interrupted: { dialog in
             EvalOutcome(
-                tab: tabID.rawValue, url: currentURL, generation: refs.generation, value: .null, dialog: dialog)
+                tab: tabID.rawValue, url: currentURL, generation: refs.generation, value: .null, dialog: dialog,
+                world: world)
         }
     }
 
-    private func evaluate(_ expression: String, timeout: Duration) async throws(ABError) -> EvalOutcome {
+    private func evaluate(
+        _ expression: String, world: ScriptWorld, timeout: Duration
+    ) async throws(ABError) -> EvalOutcome {
         let deadline = clock.now + timeout
-        let response = try await sendWithDeadline(deadline, what: "eval") { [self] in
-            try await self.send(
-                "Runtime.evaluate",
-                params: [
-                    "expression": .string(expression),
-                    "returnByValue": true,
-                    "awaitPromise": true
-                ],
-                sessionID: self.mainSessionID
-            )
-        }
+        let response = try await evaluateInMainFrame(
+            expression, world: world, awaitPromise: true, deadline: deadline, what: "eval")
         if let exception = response["exceptionDetails"] {
             let message =
                 exception["exception"]?["description"]?.stringValue
@@ -280,7 +285,9 @@ extension BrowserPage {
         }
         let value = Self.extractEvalValue(from: response["result"])
         let summary = await readPageSummary()
-        return EvalOutcome(tab: tabID.rawValue, url: summary.url, generation: refs.generation, value: value)
+        return EvalOutcome(
+            tab: tabID.rawValue, url: summary.url, generation: refs.generation, value: value, dialog: nil,
+            world: world)
     }
 
     public func screenshot(

@@ -94,12 +94,8 @@ enum TargetResolver {
         else {
             throw staleRefError(refTarget.ref, generation: page.refs.generation)
         }
-        guard let resolved = try await page.sendAllowingRemoteFailure(
-            "DOM.resolveNode",
-            params: ["backendNodeId": .number(Double(refTarget.key.backendNodeID))],
-            sessionID: sessionID
-        ),
-            let objectID = resolved["object"]?["objectId"]?.stringValue
+        guard let objectID = try await page.isolatedObjectID(
+            backendNodeID: refTarget.key.backendNodeID, frameID: refTarget.key.document.frameID, sessionID: sessionID)
         else {
             throw staleRefError(refTarget.ref, generation: page.refs.generation)
         }

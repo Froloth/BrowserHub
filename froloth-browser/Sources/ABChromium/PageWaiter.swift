@@ -47,7 +47,9 @@ enum PageWaiter {
         if let target = spec.target, try await !targetMatches(target, state: spec.state, on: page) {
             return false
         }
-        if let predicateJS = spec.predicateJS, try await !predicateHolds(predicateJS, deadline: deadline, on: page) {
+        if let predicateJS = spec.predicateJS,
+            try await !predicateHolds(
+                predicateJS, world: spec.predicateWorld ?? .isolated, deadline: deadline, on: page) {
             return false
         }
         return true
@@ -58,14 +60,7 @@ enum PageWaiter {
         on page: isolated BrowserPage
     ) async throws(ABError) -> Bool {
         if page.isMainFrameLoading() { return false }
-        let mainSID = page.mainSessionID
-        let stateRes = try await page.sendWithDeadline(deadline, what: "wait") { [page, mainSID] in
-            try await page.send(
-                "Runtime.evaluate",
-                params: ["expression": "document.readyState", "returnByValue": true],
-                sessionID: mainSID
-            )
-        }
+        let stateRes = try await page.evaluateInMainFrame("document.readyState", deadline: deadline, what: "wait")
         return stateRes["result"]?["value"]?.stringValue == "complete"
     }
 
@@ -74,21 +69,9 @@ enum PageWaiter {
         deadline: ContinuousClock.Instant,
         on page: isolated BrowserPage
     ) async throws(ABError) -> Bool {
-        let contextID = try await page.isolatedContextID(frameID: page.mainFrameID, sessionID: page.mainSessionID)
-        let mainSID = page.mainSessionID
         let expression = "((document.body && document.body.innerText) || '').includes("
             + PageInspector.jsString(expectedText) + ")"
-        let res = try await page.sendWithDeadline(deadline, what: "wait") { [page, mainSID] in
-            try await page.send(
-                "Runtime.evaluate",
-                params: [
-                    "expression": .string(expression),
-                    "contextId": .number(Double(contextID)),
-                    "returnByValue": true
-                ],
-                sessionID: mainSID
-            )
-        }
+        let res = try await page.evaluateInMainFrame(expression, deadline: deadline, what: "wait")
         return res["result"]?["value"]?.boolValue == true
     }
 
@@ -128,21 +111,13 @@ enum PageWaiter {
 
     private static func predicateHolds(
         _ predicateJS: String,
+        world: ScriptWorld,
         deadline: ContinuousClock.Instant,
         on page: isolated BrowserPage
     ) async throws(ABError) -> Bool {
-        let mainSID = page.mainSessionID
-        let res = try await page.sendWithDeadline(deadline, what: "wait") { [page, mainSID] in
-            try await page.send(
-                "Runtime.evaluate",
-                params: [
-                    "expression": .string("Promise.resolve().then(() => (\(predicateJS))).then(Boolean)"),
-                    "returnByValue": true,
-                    "awaitPromise": true
-                ],
-                sessionID: mainSID
-            )
-        }
+        let res = try await page.evaluateInMainFrame(
+            "Promise.resolve().then(() => (\(predicateJS))).then(Boolean)", world: world, awaitPromise: true,
+            deadline: deadline, what: "wait")
         if let exception = res["exceptionDetails"] {
             let desc =
                 exception["exception"]?["description"]?.stringValue

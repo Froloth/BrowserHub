@@ -7,6 +7,7 @@ extension CommandCatalog {
         case .networkClear: tabCommand(.networkClear, "Forget the recorded network requests of a tab.")
         case .consoleList: consoleListDescriptor
         case .consoleClear: tabCommand(.consoleClear, "Forget the recorded console messages of a tab.")
+        case .consoleCapture: consoleCaptureDescriptor
         case .routeAdd: routeAddDescriptor
         case .routeList: tabCommand(.routeList, "List the request interception rules of a tab.", mutating: false)
         case .routeRemove: routeRemoveDescriptor
@@ -37,7 +38,8 @@ extension CommandCatalog {
             .pageForward, .pageReload, .tabList, .tabNew, .tabSwitch, .tabClose, .dialogStatus, .dialogAccept,
             .dialogDismiss, .cookieList, .cookieSet, .cookieDelete, .cookieClear, .storageList, .storageGet,
             .storageSet, .storageDelete, .storageClear, .downloadList, .downloadWait, .pageUpload, .pagePDF,
-            .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+            .networkList, .networkClear, .consoleList, .consoleClear, .consoleCapture,
+            .routeAdd, .routeList, .routeRemove, .routeClear,
             .sessionResume, .sessionRelaunch, .sessionConnect,
             .controlStatus, .controlRequestHuman, .controlTakeover, .controlHandback, .controlWaitHumanDone,
             .controlHumanInput, .pageScreencast, .networkHar, .traceStart, .traceStop, .recordStart, .recordStop,
@@ -67,8 +69,20 @@ extension CommandCatalog {
                 "showSensitive", .boolean, isRequired: false,
                 summary: "Show Authorization, Cookie, Set-Cookie, and API key headers instead of [REDACTED].")
         ])
+    private static let consoleCaptureDescriptor = CommandDescriptor(
+        method: .consoleCapture,
+        summary: "Turn page console and exception capture of a tab on or off. On enables the CDP Runtime domain, "
+            + "which pages can detect; it is off by default.",
+        isMutating: true,
+        parameters: [
+            sessionParameter,
+            tabParameter,
+            CommandParameter("enabled", .boolean, summary: "True turns capture on, false turns it off.")
+        ])
     private static let consoleListDescriptor = CommandDescriptor(
-        method: .consoleList, summary: "List the console messages and uncaught exceptions of a tab.",
+        method: .consoleList,
+        summary: "List the console messages and uncaught exceptions of a tab. Page messages are recorded only "
+            + "while `console.capture` is on; browser log entries always are.",
         isMutating: false,
         parameters: [
             sessionParameter,

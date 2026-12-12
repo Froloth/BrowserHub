@@ -54,16 +54,18 @@ extension PageInspector {
 
     /// Whether the hit node is the target or a part of it; nil when either node cannot be resolved.
     ///
-    /// Both nodes are resolved into the main world first: a `css=` target lives in the isolated world,
-    /// and CDP refuses to pass a handle of one world to a function of another.
+    /// Both nodes are resolved into the isolated world of the target's frame: CDP refuses to pass a handle
+    /// of one world to a function of another.
     static func hit(
         _ hitBackendID: Int,
         belongsTo element: BrowserPage.ResolvedElement,
         on page: isolated BrowserPage
     ) async throws(ABError) -> Bool? {
         let sessionID = element.sessionID
-        guard let hitObjectID = try await mainWorldObjectID(hitBackendID, sessionID: sessionID, on: page),
-            let targetObjectID = try await mainWorldObjectID(element.backendNodeID, sessionID: sessionID, on: page)
+        guard let hitObjectID = try await page.isolatedObjectID(
+            backendNodeID: hitBackendID, frameID: element.frameID, sessionID: sessionID),
+            let targetObjectID = try await page.isolatedObjectID(
+                backendNodeID: element.backendNodeID, frameID: element.frameID, sessionID: sessionID)
         else {
             return nil
         }
@@ -78,32 +80,9 @@ extension PageInspector {
         return matches.boolValue == true
     }
 
-    private static func mainWorldObjectID(
-        _ backendNodeID: Int,
-        sessionID: String,
-        on page: isolated BrowserPage
-    ) async throws(ABError) -> String? {
-        let resolved = try await page.sendAllowingRemoteFailure(
-            "DOM.resolveNode",
-            params: ["backendNodeId": .number(Double(backendNodeID))],
-            sessionID: sessionID
-        )
-        return resolved?["object"]?["objectId"]?.stringValue
-    }
-
-    private static let fallbackScrollScript = """
-        function() {
-          if (typeof this.scrollIntoViewIfNeeded === 'function') {
-            this.scrollIntoViewIfNeeded(true);
-          } else if (typeof this.scrollIntoView === 'function') {
-            this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
-          }
-          return true;
-        }
-        """
-
-    /// Scrolls `backendNodeID` into view, falling back to synchronous DOM layout scrolling when CDP
-    /// `DOM.scrollIntoViewIfNeeded` stalls on an occluded background tab or fails remotely.
+    /// Scrolls `backendNodeID` into view with CDP `DOM.scrollIntoViewIfNeeded`. A call that stalls (on an
+    /// occluded background tab) or fails remotely is not replaced by a page script: the actionability
+    /// check that follows reports a target that stayed out of view.
     static func scrollNodeIntoView(
         backendNodeID: Int,
         sessionID: String,
@@ -119,23 +98,10 @@ extension PageInspector {
                     sessionID: sessionID
                 )
             }
-            return
         } catch {
             if error.code == .browserCrashed || page.openDialog != nil {
                 throw error
             }
-        }
-        guard let objectID = try await mainWorldObjectID(backendNodeID, sessionID: sessionID, on: page) else {
-            return
-        }
-        let params: JSONValue = [
-            "objectId": .string(objectID),
-            "functionDeclaration": .string(fallbackScrollScript),
-            "returnByValue": true
-        ]
-        _ = try await page.sendWithDeadline(deadline, what: "fallback scrollIntoView") {
-            try await page.sendAllowingRemoteFailure("Runtime.callFunctionOn", params: params, sessionID: sessionID)
-                ?? .null
         }
     }
 }

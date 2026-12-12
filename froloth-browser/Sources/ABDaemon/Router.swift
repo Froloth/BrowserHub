@@ -72,7 +72,8 @@ struct Router: Sendable {
             .storageList, .storageGet, .storageSet, .storageDelete, .storageClear, .downloadList, .downloadWait,
             .pageUpload, .pagePDF:
             return try await routeBrowserState(method, request)
-        case .networkList, .networkClear, .consoleList, .consoleClear, .routeAdd, .routeList, .routeRemove, .routeClear,
+        case .networkList, .networkClear, .consoleList, .consoleClear, .consoleCapture,
+            .routeAdd, .routeList, .routeRemove, .routeClear,
             .emulateViewport, .emulateUserAgent, .emulateReset, .eventsList, .eventsSubscribe,
             .networkHar, .traceStart, .traceStop, .recordStart, .recordStop, .recordStatus:
             return try await routeTelemetry(method, request)

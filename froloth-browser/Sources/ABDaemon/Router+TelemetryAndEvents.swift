@@ -6,7 +6,7 @@ internal import ABProtocol
 extension Router {
     func routeTelemetry(_ method: RPCMethod, _ request: RPCRequest) async throws(ABError) -> Reply {
         switch method {
-        case .networkList, .networkClear, .consoleList, .consoleClear:
+        case .networkList, .networkClear, .consoleList, .consoleClear, .consoleCapture:
             return try await routeCapture(method, request)
         case .routeAdd, .routeList, .routeRemove, .routeClear:
             return try await routeInterception(method, request)
@@ -53,7 +53,18 @@ extension Router {
             try Self.validateLimit(params.limit)
             let result = try await withPage(of: params.session, tab: params.tab) { page async throws(ABError) in
                 let listed = try await page.consoleEntries(level: params.level, limit: params.limit)
-                return ConsoleListResult(tab: page.tabID, entries: listed.entries, dropped: listed.dropped)
+                return ConsoleListResult(
+                    tab: page.tabID, entries: listed.entries, dropped: listed.dropped,
+                    capturing: await page.isCapturingConsole)
+            }
+            return try reply(request, result)
+        case .consoleCapture:
+            let params = try decode(ConsoleCaptureParams.self, from: request)
+            let result = try await withPage(of: params.session, tab: params.tab) { page async throws(ABError) in
+                let changed = try await page.setConsoleCapture(params.enabled)
+                return ConsoleCaptureResult(
+                    tab: page.tabID, capturing: params.enabled, changed: changed,
+                    detectable: params.enabled ? ["Runtime.enable"] : [])
             }
             return try reply(request, result)
         default:

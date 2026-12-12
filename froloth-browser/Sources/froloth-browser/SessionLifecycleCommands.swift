@@ -74,7 +74,7 @@ extension SessionCommand {
     }
 
     static func restoredText(_ verb: String, _ result: SessionRestoreResult) -> String {
-        var lines = ["\(verb) \(describe(result.session))"]
+        var lines = ["\(verb) \(describe(result.session))" + detectableNote(result.session)]
         if let cookies = result.cookies {
             lines.append("\(cookies) cookie(s) carried over")
         }

@@ -50,7 +50,8 @@ import Testing
             #expect(opened.session.browser.pid == 0)
             #expect(opened.session.browser.product == "FakeChrome/1.0")
             #expect(opened.session.browser.headless)
-            #expect(endpoint.methods == ["Browser.getVersion", "Browser.setDownloadBehavior"])
+            // The user's browser keeps its download settings: nothing but the version is asked for.
+            #expect(endpoint.methods == ["Browser.getVersion"])
             // No pid file: the janitor of a later daemon must never signal a browser it did not start.
             #expect(!FileManager.default.fileExists(atPath: home + "/sessions/ext/browser.json"))
             #expect(await manager.list().map(\.id.rawValue) == ["ext"])

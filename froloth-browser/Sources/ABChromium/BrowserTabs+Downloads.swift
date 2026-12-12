@@ -10,6 +10,7 @@ extension BrowserTabs {
     /// Every download in start order, or only those of `tab`.
     public func downloadList(tab: TabID?) async throws(ABError) -> [DownloadRecord] {
         try await ensureInitialized()
+        try await requireDownloadTracking()
         var result: [DownloadRecord] = []
         for entry in await downloads.snapshot() {
             var record = entry.record
@@ -29,6 +30,7 @@ extension BrowserTabs {
         saveAs: String?
     ) async throws(ABError) -> DownloadRecord {
         try await ensureInitialized()
+        try await requireDownloadTracking()
         let deadline = clock.now + timeout
         while true {
             if let finished = await nextFinishedDownload(tab: tab) {
@@ -73,5 +75,14 @@ extension BrowserTabs {
             }
         }
         return nil
+    }
+
+    private func requireDownloadTracking() async throws(ABError) {
+        guard await downloads.isEnabled else {
+            throw ABError(
+                .actionFailed, "downloads are not tracked in a session connected to a running browser",
+                hint: "a connected browser keeps its own download settings; "
+                    + "use a session froloth-browser starts to wait for downloads")
+        }
     }
 }

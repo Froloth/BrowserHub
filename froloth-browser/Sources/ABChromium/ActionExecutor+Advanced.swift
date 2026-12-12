@@ -10,35 +10,6 @@ extension ActionExecutor {
         var sessionID: String
     }
 
-    private static let selectOptionsScript = """
-        function(values) {
-          if ((this.tagName || '').toUpperCase() !== 'SELECT') return { kind: 'not-select' };
-          if (values.length > 1 && !this.multiple) return { kind: 'not-multiple' };
-          const options = Array.from(this.options || []);
-          const trimmed = (text) => (text || '').trim();
-          const chosen = [];
-          for (let index = 0; index < values.length; index += 1) {
-            const value = values[index];
-            const match = options.find((option) => option.value === value)
-              || options.find((option) => trimmed(option.label) === value)
-              || options.find((option) => trimmed(option.textContent) === value);
-            if (!match) return { kind: 'missing', index: index };
-            const group = match.parentElement;
-            const groupDisabled = Boolean(group && group.tagName === 'OPTGROUP' && group.disabled);
-            if (match.disabled || groupDisabled) return { kind: 'disabled', index: index };
-            chosen.push(match);
-          }
-          if (this.multiple) {
-            for (const option of options) option.selected = chosen.includes(option);
-          } else {
-            this.selectedIndex = options.indexOf(chosen[0]);
-          }
-          this.dispatchEvent(new Event('input', { bubbles: true }));
-          this.dispatchEvent(new Event('change', { bubbles: true }));
-          return { kind: 'done' };
-        }
-        """
-
     /// Resolves once no scroll event arrived for 80 ms, or after half a second.
     private static let scrollIdleScript = """
         new Promise((resolve) => {
@@ -75,7 +46,7 @@ extension ActionExecutor {
             }
             try await movePointer(to: point, sessionID: element.sessionID, on: page)
         case .selectOptions(let values):
-            try await selectOptions(values, in: state.element(for: "selectOptions"), on: page)
+            try await chooseOptions(.values(values), in: state.element(for: "selectOptions"), on: page)
         case let .resolveDestination(target, expectedGeneration):
             state.destinationSpec = TargetResolver.TargetSpec(target: target, expectedGeneration: expectedGeneration)
         case .requireDestinationActionable:
@@ -107,40 +78,6 @@ extension ActionExecutor {
             params["buttons"] = .number(Double(buttons))
         }
         _ = try await page.send("Input.dispatchMouseEvent", params: .object(params), sessionID: sessionID)
-    }
-
-    // MARK: - Select
-
-    /// Selects the options of a `<select>` that match `values` by value, label or text, and reports the
-    /// change to the page as a person's choice would. No message quotes a value.
-    private static func selectOptions(
-        _ values: [String],
-        in element: BrowserPage.ResolvedElement,
-        on page: isolated BrowserPage
-    ) async throws(ABError) {
-        let outcome = try await PageInspector.callElementFunction(
-            element.objectID, selectOptionsScript, arguments: [.array(values.map(JSONValue.string))],
-            sessionID: element.sessionID, on: page)
-        let position = (outcome["index"]?.intValue ?? 0) + 1
-        switch outcome["kind"]?.stringValue {
-        case "done":
-            return
-        case "not-select":
-            throw ABError(
-                .actionFailed, "the target is not a select element", hint: "use `fill` for text fields")
-        case "not-multiple":
-            throw ABError(
-                .actionFailed, "the select element takes one option, but \(values.count) values were given",
-                hint: "pass one value, or target a select with the multiple attribute")
-        case "missing":
-            throw ABError(
-                .actionFailed, "no option matches value \(position) of \(values.count)",
-                hint: "select with an option value or label")
-        case "disabled":
-            throw ABError(.actionFailed, "the option for value \(position) of \(values.count) is disabled")
-        default:
-            throw ABError(.engineError, "the select script returned an unexpected result")
-        }
     }
 
     // MARK: - Wheel

@@ -209,11 +209,11 @@ extension Router {
         let outcome = try await withPage(
             of: params.session, tab: params.tab, timeout: timeout
         ) { page async throws(ABError) in
-            try await page.eval(expression: params.expression, timeout: timeout)
+            try await page.eval(expression: params.expression, world: params.world ?? .isolated, timeout: timeout)
         }
         return PageEvalResult(
             tab: outcome.tab, url: outcome.url, generation: outcome.generation, value: outcome.value,
-            dialog: outcome.dialog)
+            dialog: outcome.dialog, world: outcome.world)
     }
 
     private func pageScreenshot(_ params: PageScreenshotParams) async throws(ABError) -> PageScreenshotResult {
