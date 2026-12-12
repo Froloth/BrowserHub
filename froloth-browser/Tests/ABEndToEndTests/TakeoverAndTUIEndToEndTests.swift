@@ -261,6 +261,7 @@ struct TUIEndToEndTests {
         #expect(try cli.run("open", server.url("/login")).status == 0)
         let tui = try TUITerminal(cli: cli)
         defer { if tui.process.isRunning { tui.process.terminate() } }
+        tui.secrets = [Self.secret]
 
         try await tui.waitFor("[e4] button \"Continue\"")
         try tui.type("t")
@@ -281,11 +282,16 @@ struct TUIEndToEndTests {
         try await tui.waitFor(nil)
         #expect(tui.process.terminationStatus == 0)
         // The page took the text: only the right password reaches the dashboard. Quitting handed back.
-        #expect(try cli.run("wait", "--for", "human-done").stdout == "the agent already controls default\n")
-        #expect(try cli.run("get", "text", "css=#welcome").stdout == "Welcome, agent@example.test\n")
+        let done = try cli.run("wait", "--for", "human-done")
+        #expect(
+            done.stdout == "the agent already controls default\n",
+            "status \(done.status), stderr: \(done.stderr)\ndaemon log:\n\(cli.daemonLogTail(lines: 40))")
+        let welcome = try cli.run("get", "text", "css=#welcome")
+        #expect(
+            welcome.stdout == "Welcome, agent@example.test\n", "status \(welcome.status), stderr: \(welcome.stderr)")
         // No byte the terminal received and no event carries the secret, whole or in part.
         let events = try cli.run("events").stdout
-        #expect(events.contains("human typed 28 chars into @e2 [redacted]"))
+        #expect(events.contains("human typed 28 chars into @e2 [redacted]"), "events: \(events.suffix(2000))")
         let written = try #require(String(bytes: tui.output, encoding: .utf8))
         for surface in [written, events, masked, sent, signedIn] {
             #expect(!surface.contains("correct-horse") && !surface.contains("battery-staple"))
