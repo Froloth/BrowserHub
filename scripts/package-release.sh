@@ -14,9 +14,8 @@ readonly BUILD_PURPOSE="release-pkg"
 readonly DIST_PURPOSE="release-dist"
 readonly STAGING_PURPOSE="release-staging"
 
-# The engine folder holds the sources, README and schema; the BrowserHub root package builds them (BH-7.3).
+# The BrowserHub root holds the package, the sources and the schema; the commands' README is under docs (BH-7.5b).
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-package_root="$(cd "$repo_root/.." && pwd)"
 version=""
 output=""
 keep_build=0
@@ -62,11 +61,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cd "$package_root"
+cd "$repo_root"
 eyebuild swift "$BUILD_PURPOSE" -- build -c release --product browserctl
 bin_dir="$(eyebuild swift "$BUILD_PURPOSE" -- build -c release --show-bin-path | tail -1)"
 [[ -x "$bin_dir/browserctl" ]] || fail "missing release binary $bin_dir/browserctl"
-[[ ! -e "$package_root/.build" && ! -e "$repo_root/.build" ]] || fail "a .build directory appeared inside the repository"
+[[ ! -e "$repo_root/.build" ]] || fail "a .build directory appeared inside the repository"
 
 # The packed binary must print exactly the frozen schema.
 "$bin_dir/browserctl" schema | cmp -s - "$schema" \
@@ -75,7 +74,7 @@ bin_dir="$(eyebuild swift "$BUILD_PURPOSE" -- build -c release --show-bin-path |
 package="$staging/$name"
 mkdir -p "$package"
 install -m 0755 "$bin_dir/browserctl" "$package/"
-install -m 0644 "$repo_root/README.md" "$schema" "$package/"
+install -m 0644 "$repo_root/docs/automated-chrome/README.md" "$schema" "$package/"
 
 if [[ -z "$output" ]]; then
     output="$(eyebuild dir "$DIST_PURPOSE")"

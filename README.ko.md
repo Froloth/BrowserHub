@@ -66,7 +66,7 @@ claude mcp add browserhub -- "$PWD/.build/debug/browserctl" mcp
 
 ## 자동화 Chrome 명령
 
-[FrolothBrowser](https://github.com/Froloth/FrolothBrowser)는 git 기록과 함께 `froloth-browser/`에 들어 있고, BH-7.4b부터 그 명령이 `browserctl`의 최상위 명령입니다. `automated_chrome` 엔진과 같은 세션별 headless Chrome을 같은 데몬과 쓰기 대기열로 다루고, `browser` 도구에 없는 기능을 더합니다. `snapshot`의 @eN 참조, HAR, 트레이스, 기록과 재생, 대화 상자, 다운로드, 사람에게 넘기기(`request-human`, `takeover`), 이름 있는 프로필입니다. `froloth-browser` 실행 파일은 없어졌고, 호환용 이름도 없습니다.
+[FrolothBrowser](https://github.com/Froloth/FrolothBrowser)는 git 기록과 함께 들어왔고(BH-7.1, BH-7.5b부터 소스는 루트 `Sources/`·`Tests/`에 있습니다), BH-7.4b부터 그 명령이 `browserctl`의 최상위 명령입니다. `automated_chrome` 엔진과 같은 세션별 headless Chrome을 같은 데몬과 쓰기 대기열로 다루고, `browser` 도구에 없는 기능을 더합니다. `snapshot`의 @eN 참조, HAR, 트레이스, 기록과 재생, 대화 상자, 다운로드, 사람에게 넘기기(`request-human`, `takeover`), 이름 있는 프로필입니다. `froloth-browser` 실행 파일은 없어졌고, 호환용 이름도 없습니다.
 
 ```sh
 .build/debug/browserctl open https://example.org
@@ -77,7 +77,7 @@ claude mcp add browserhub -- "$PWD/.build/debug/browserctl" mcp
 
 요소 번호는 `browserctl browser page`의 것이고, @eN 참조는 `browserctl snapshot`의 것입니다. `browserctl click 3`이나 `browserctl browser click @e3`처럼 둘을 섞으면 맞는 호출을 알려 주며 거부합니다. `browserctl tabs`처럼 `browser` 동작을 최상위에 쓴 경우도 같습니다. `browserctl daemon`은 데몬을 실행하고, `browserctl daemon status`와 `browserctl daemon stop`은 데몬을 확인하고 멈춥니다.
 
-사이트는 이 Chrome이 자동화됐다는 것을 알 수 있습니다(`navigator.webdriver`, `HeadlessChrome`). 이 명령들은 Apple의 SwiftNIO와 Swift Argument Parser에 의존합니다([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 참고). 환경 변수는 `BROWSERHUB_`로 시작합니다. `BROWSERHUB_SESSION`, `BROWSERHUB_AUTOMATED_CHROME`(띄울 Chrome), `BROWSERHUB_ALLOW_DOMAINS`, `BROWSERHUB_DENY_DOMAINS`, `BROWSERHUB_NO_EVAL`, `BROWSERHUB_SEARCH_URL`, `BROWSERHUB_CFT_MANIFEST_URL`입니다. 예전 `FROLOTH_BROWSER_*` 이름은 읽지 않고, 설정돼 있으면 새 이름을 알려 주는 오류로 끝납니다. 예전 `froloth-browser` 홈의 이름 있는 프로필은 데몬이 시작할 때 BrowserHub 홈으로 복사하고, 예전 폴더는 그대로 둡니다.
+사이트는 이 Chrome이 자동화됐다는 것을 알 수 있습니다(`navigator.webdriver`, `HeadlessChrome`). 이 명령들은 Apple의 SwiftNIO와 Swift Argument Parser에 의존합니다([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 참고). 환경 변수는 `BROWSERHUB_`로 시작합니다. `BROWSERHUB_SESSION`, `BROWSERHUB_AUTOMATED_CHROME`(띄울 Chrome), `BROWSERHUB_ALLOW_DOMAINS`, `BROWSERHUB_DENY_DOMAINS`, `BROWSERHUB_NO_EVAL`, `BROWSERHUB_SEARCH_URL`, `BROWSERHUB_CFT_MANIFEST_URL`입니다. 예전 `FROLOTH_BROWSER_*` 이름은 읽지 않고, 설정돼 있으면 새 이름을 알려 주는 오류로 끝납니다. 예전 `froloth-browser` 홈의 이름 있는 프로필은 데몬이 시작할 때 BrowserHub 홈으로 복사하고, 예전 폴더는 그대로 둡니다. 전체 명령, 스키마, 구조와 결정 기록은 [docs/automated-chrome/](docs/automated-chrome/README.md)에 있습니다.
 
 ## 종료 코드
 

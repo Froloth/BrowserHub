@@ -2,9 +2,9 @@
 import Foundation
 import PackageDescription
 
-// The automated Chrome engine (`froloth-browser/`, imported in BH-7.1) builds as part of this package from
-// BH-7.3 on: its targets keep their folders and their Swift 6 strict settings. Apple's Swift packages and the
-// Froloth-owned TerminalUI are its only dependencies.
+// The automated Chrome engine (imported from FrolothBrowser in BH-7.1) builds as part of this package from
+// BH-7.3 on, and its folders sit in the root `Sources/` and `Tests/` from BH-7.5b on. Its targets keep their Swift 6
+// strict settings. Apple's Swift packages and the Froloth-owned TerminalUI are its only dependencies.
 let strict: [SwiftSetting] = [
     .treatAllWarnings(as: .error),
     .enableUpcomingFeature("ExistentialAny"),
@@ -24,12 +24,12 @@ let terminalUIDependency: Package.Dependency = {
     return .package(url: "https://github.com/Froloth/TerminalUI.git", from: "0.2.2")
 }()
 
-/// A target of the imported engine: its folder under `froloth-browser/` and the strict settings.
+/// A target of the imported engine, in its default folder, with the strict settings.
 func engineTarget(_ name: String, _ dependencies: [Target.Dependency] = []) -> Target {
-    .target(name: name, dependencies: dependencies, path: "froloth-browser/Sources/\(name)", swiftSettings: strict)
+    .target(name: name, dependencies: dependencies, swiftSettings: strict)
 }
 func engineTests(_ name: String, _ dependencies: [Target.Dependency]) -> Target {
-    .testTarget(name: name, dependencies: dependencies, path: "froloth-browser/Tests/\(name)", swiftSettings: strict)
+    .testTarget(name: name, dependencies: dependencies, swiftSettings: strict)
 }
 
 let package = Package(
@@ -95,15 +95,13 @@ let package = Package(
                 terminalUILib, terminalDriverLib,
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
-            path: "froloth-browser/Sources/AutomatedChromeCLI",
             swiftSettings: strict
         ),
 
         // Test support of the engine.
         engineTarget("ABFixtureServer", [nioCore, nioPosix, nioHTTP1]),
         .executableTarget(
-            name: "ab-fake-browser", dependencies: ["ABCore"], path: "froloth-browser/Sources/ab-fake-browser",
-            swiftSettings: strict),
+            name: "ab-fake-browser", dependencies: ["ABCore"], swiftSettings: strict),
 
         engineTests("ABCoreTests", ["ABCore"]),
         engineTests("ABProtocolTests", ["ABCore", "ABProtocol"]),

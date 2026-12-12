@@ -37,7 +37,7 @@ for tool in eyebuild perl; do
 done
 
 # The BrowserHub root package builds browserctl (BH-7.4b).
-cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 TMPDIR="$(eyebuild dir latency-tmp)"
 export TMPDIR
 

@@ -1,8 +1,8 @@
 public import TerminalUI
 
-/// The locked `editorial-amber` tokens of `.design-env/tokens.json` (Warm Graphite + Signal Amber, dark
-/// scheme) as terminal colors. Amber is the one signal color: the focused element, the active link or
-/// control, the active select option, the focus-mode fold and the lease a person holds.
+/// The locked `editorial-amber` tokens of `docs/automated-chrome/tui-design/.design-env/tokens.json` (Warm
+/// Graphite + Signal Amber, dark scheme) as terminal colors. Amber is the one signal color: the focused element,
+/// the active link or control, the active select option, the focus-mode fold and the lease a person holds.
 public enum TUITheme {
     /// `color.dark.accent` `#E5A024`.
     public static let accent = Color.rgb(red: 229, green: 160, blue: 36)

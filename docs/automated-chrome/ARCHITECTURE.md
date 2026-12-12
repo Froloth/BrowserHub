@@ -615,7 +615,7 @@ browserctl (exe) ──▶ AutomatedChromeCLI ──▶ ABClient ──▶ ABPro
 
 ### Package settings
 
-Since BH-7.3 the targets are built by the BrowserHub root `Package.swift` from `froloth-browser/Sources`.
+Since BH-7.3 the targets are built by the BrowserHub root `Package.swift`; since BH-7.5b they sit in the root `Sources/` and `Tests/`.
 Swift tools 6.2, language mode 6, macOS 26. Every engine target and `HubDaemon`, including tests, uses
 `treatAllWarnings(as: .error)`, `ExistentialAny`, `InternalImportsByDefault` and `MemberImportVisibility`.
 

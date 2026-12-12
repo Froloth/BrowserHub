@@ -1,4 +1,4 @@
-# Automated Chrome commands (`froloth-browser/`)
+# Automated Chrome commands
 
 The top-level commands of `browserctl`, imported from FrolothBrowser: a Swift command-line browser for AI
 agents and people. It drives a real Chrome over the DevTools
@@ -7,7 +7,7 @@ person for logins, 2FA, and CAPTCHAs instead of trying to get past them.
 
 ## Status
 
-Phases 1–4 are complete, covering headless/headed Chromium driving over CDP, a standalone terminal browser and takeover console (`tui [url]`: reader, semantic and pixel views, Kitty or half-block graphics) on `TerminalUI`/`TerminalDriver`, an MCP stdio bridge (removed in BH-7.4b), HAR/trace export, redacted recording/replay, and a canonical schema freeze (v1, now v2). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the milestone table.
+Phases 1–4 are complete, covering headless/headed Chromium driving over CDP, a standalone terminal browser and takeover console (`tui [url]`: reader, semantic and pixel views, Kitty or half-block graphics) on `TerminalUI`/`TerminalDriver`, an MCP stdio bridge (removed in BH-7.4b), HAR/trace export, redacted recording/replay, and a canonical schema freeze (v1, now v2). See [ARCHITECTURE.md](ARCHITECTURE.md) for the milestone table.
 
 | Area | Commands |
 | --- | --- |
@@ -21,7 +21,7 @@ Phases 1–4 are complete, covering headless/headed Chromium driving over CDP, a
 
 Every command takes `--session <name>` (default `$BROWSERHUB_SESSION`, then `default`) and `--json`.
 Since BH-7.4b they are `browserctl <command>`; the `froloth-browser` executable and its `mcp` command are gone.
-The `browser` tool's actions are `browserctl browser <action>`; see the [BrowserHub README](../README.md) for
+The `browser` tool's actions are `browserctl browser <action>`; see the [BrowserHub README](../../README.md) for
 the two exit-code tables and the refusal of calls that mix `@eN` refs with element numbers.
 
 ## Build and install
@@ -37,7 +37,7 @@ export TMPDIR="$(eyebuild dir tmp)"
 eyebuild swift dev -- build
 AB="$(eyebuild swift dev -- build --show-bin-path | tail -1)/browserctl"
 
-# Release tarball and SHA-256 manifest (see docs/adr/0008-distribution-and-binary-name.md)
+# Release tarball and SHA-256 manifest (see docs/automated-chrome/adr/0008-distribution-and-binary-name.md)
 scripts/package-release.sh [--version X.Y.Z] [--output DIR] [--keep-build]
 ```
 
@@ -122,7 +122,7 @@ Within that, these commands add no further traces by default:
 - Logins, 2FA, and CAPTCHAs are never bypassed. When a page shows an auth or CAPTCHA gate, the agent's
   command fails with `human_required` (exit code 7) and the session waits for a person.
 
-Takeover levels (see [ADR 0004](docs/adr/0004-terminal-first-human-takeover.md)):
+Takeover levels (see [ADR 0004](adr/0004-terminal-first-human-takeover.md)):
 
 | Level | How | State kept | State in this repository |
 | --- | --- | --- | --- |
@@ -217,7 +217,7 @@ against the current directory and must not contain `..`. Default paths are under
 
 `browserctl schema` prints the frozen v2 contract: `schemaVersion`, `protocolVersion`, exit codes,
 error codes, the JSON envelope, and every daemon method with its parameters. The output is canonical JSON
-(sorted keys, two-space indent) and must match [`Tests/Fixtures/schema-v2.json`](Tests/Fixtures/schema-v2.json)
+(sorted keys, two-space indent) and must match [`Tests/Fixtures/schema-v2.json`](../../Tests/Fixtures/schema-v2.json)
 byte for byte. Within schema v2, fields and commands are only added.
 
 Version 2 (BH-7.5) is version 1 without the MCP tools of the removed `froloth-browser mcp`: the top-level
@@ -229,7 +229,7 @@ parameters, exit codes, error codes, the envelope (`"v": 1`) and `protocolVersio
 
 ```bash
 TMPDIR="$(eyebuild dir tmp)" eyebuild swift dev -- test
-swiftlint lint --strict --config .swiftlint.yml
+swiftlint lint --strict --quiet
 ```
 
 | Layer | What | How |
@@ -244,14 +244,16 @@ Tests that need Chrome are skipped when no Chromium-family browser is installed.
 
 ## Documents
 
-- [docs/VISION.md](docs/VISION.md): goals and requirements
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): architecture, milestones, and measurements
-- [docs/adr/](docs/adr/): decision records, including [0007](docs/adr/0007-second-engine-evaluation.md)
-  (second engine) and [0008](docs/adr/0008-distribution-and-binary-name.md) (distribution and binary name)
-- [AGENTS.md](AGENTS.md): engineering and build/test rules
+- [VISION.md](VISION.md): goals and requirements
+- [ARCHITECTURE.md](ARCHITECTURE.md): architecture, milestones, and measurements
+- [adr/](adr/): decision records, including [0007](adr/0007-second-engine-evaluation.md)
+  (second engine) and [0008](adr/0008-distribution-and-binary-name.md) (distribution and binary name)
+- [tui-design/](tui-design/): the terminal browser's design tokens (`DESIGN.md`, `PRODUCT.md`, `.design-env/`)
+  and drafts
+- [AGENTS.md](../../AGENTS.md): engineering and build/test rules
 
 ## License
 
-This package is part of [BrowserHub](../README.md) and is distributed under the GNU General Public
-License v3.0; see [LICENSE](LICENSE). Its temporary third-party dependencies (SwiftNIO and Swift Argument
-Parser, Apache-2.0) are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+These commands are part of [BrowserHub](../../README.md) and are distributed under the GNU General Public
+License v3.0; see [LICENSE](../../LICENSE). Its temporary third-party dependencies (SwiftNIO and Swift Argument
+Parser, Apache-2.0) are listed in [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md).

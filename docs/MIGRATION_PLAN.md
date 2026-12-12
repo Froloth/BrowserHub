@@ -189,7 +189,7 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 
 | 예외 | 범위 | 끝나는 조건 |
 | --- | --- | --- |
-| Apple Swift 패키지: SwiftNIO(swift-atomics, swift-collections, swift-system 포함), Swift Argument Parser | BH-7.3부터 루트 `Package.swift`(`froloth-browser/Sources`의 타깃, `HubDaemon`, `browserctl`). BrowserKit은 의존하지 않는다 | 예외가 아니게 됐다: 소유자가 Apple 패키지를 허용했다(2026-12-12). 제3자 패키지는 계속 금지한다 |
+| Apple Swift 패키지: SwiftNIO(swift-atomics, swift-collections, swift-system 포함), Swift Argument Parser | BH-7.3부터 루트 `Package.swift`(엔진 타깃(BH-7.5b부터 루트 `Sources/`), `HubDaemon`, `browserctl`). BrowserKit은 의존하지 않는다 | 예외가 아니게 됐다: 소유자가 Apple 패키지를 허용했다(2026-12-12). 제3자 패키지는 계속 금지한다 |
 | 핵심 원칙 위반 코드: 모든 attach의 `Runtime.enable`, 메인 월드 스크립트(`@eN` 해석, 동작 가능성 검사, `eval`, `wait --fn`), `<select>`·날짜 입력·드래그의 합성 이벤트, JS 스크롤 대체 경로 | `froloth-browser/` 안 | BH-7.2에서 없앴다 |
 | 밝힌 예외(작업 엔진): `navigator.webdriver`·`HeadlessChrome` UA가 보인다. 사용자가 켤 때만 `Runtime.enable`(`console capture on`)과 메인 월드 실행(`eval --main-world`, `wait --fn … --main-world`)을 쓴다 | 전용 Chrome 엔진. 세션 응답 `browser.detectable`, `console.capture` 응답 `detectable`, `page.eval` 응답 `world`, MCP 안내문과 도구 설명에 표시한다 | 엔진 지위를 바꾸는 소유자 결정 |
 | 데몬 두 개(`froloth-browserd`, `browserctl daemon`)와 홈 두 개 | 해체 기간 | BH-7.3에서 끝났다. 예전 홈은 프로필을 복사해 온 원본으로만 남는다 |
@@ -298,8 +298,9 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 
 ### BH-7.5b `froloth-browser/` 폴더를 루트 구조로
 
-- [ ] 변경: `froloth-browser/Sources/*`와 `Tests/*`를 루트 `Sources/`·`Tests/`로(고정 파일은 `Tests/Fixtures`에 합친다. 겹치는 이름은 없다), `docs/`를 루트 `docs/`의 하위 폴더로, `scripts/`를 루트 `scripts/`로 옮긴다. `.swiftlint.yml`은 루트로, `SwiftLintTests`·`PurityTests`의 경로 계산과 `Package.swift`의 `engineTarget` 경로를 고친다. 중복 `LICENSE`·`CLAUDE.md`·`.gitignore`는 루트 것으로 합친다. TUI 디자인 자료(`.design-env`, `DESIGN.md`, `PRODUCT.md`, `.agents/skills/froloth-browser-design`)의 자리를 정한다.
-- [ ] 단위: 전체 `swift test`와 strict lint가 옮기기 전과 같은 수로 통과한다.
+- [x] 변경: `froloth-browser/Sources/*`와 `Tests/*`를 루트 `Sources/`·`Tests/`로 옮겼다(고정 파일 4개는 `Tests/Fixtures`에 합쳤다. 겹치는 이름은 없었다). `Package.swift`의 엔진 타깃은 기본 경로를 쓰므로 `path:`를 지웠다. 문서(`ARCHITECTURE.md`, `VISION.md`, `adr/`, 조사 문서 2개, 엔진 README)는 `docs/automated-chrome/`로, 스크립트 2개는 루트 `scripts/`로 옮기고 경로 계산을 고쳤다(`package-release.sh`는 `docs/automated-chrome/README.md`를 묶는다). TUI 디자인 자료(`.design-env`, `DESIGN.md`, `PRODUCT.md`, `docs/design` 초안)는 design-workbench 프로젝트 하나로 `docs/automated-chrome/tui-design/`에 모았고, 스킬은 루트 `.agents/skills/froloth-browser-design/`로 옮겨 경로를 고쳤다(`design-workbench sync-check --project docs/automated-chrome/tui-design` 통과). `LICENSE`(루트와 같은 내용)와 `CLAUDE.md`(`@AGENTS.md`뿐)는 지우고, 엔진 `AGENTS.md`는 루트 `AGENTS.md`의 "Automated Chrome engine" 절로, `.gitignore`는 루트 것으로 합쳤다. `froloth-browser/` 폴더는 없어졌다.
+- [x] lint 범위: 루트 `.swiftlint.yml`은 `Sources`·`Tests`에서 BrowserKit(`Sources/BrowserKit`, `Sources/browserctl`, `Tests/BrowserKitTests`, Swift 5 모드)과 `HubDaemon`·`HubDaemonTests`를 뺀다. 옮기기 전 lint 파일 329개와 같은 329개다. `HubDaemon`·`HubDaemonTests`는 BH-7.3 이후 루트에서 `--config froloth-browser/.swiftlint.yml Sources/HubDaemon Tests/HubDaemonTests`로 검사했다고 여겼으나, 그 명령은 설정 폴더 밖 경로라 "No lintable files found"로 아무 파일도 검사하지 않았다(`--quiet`가 이 줄을 숨겼다). 지금 규칙으로 31개 위반이 있다(`async_without_await`, `unneeded_throws_rethrows`, 줄 길이 등). 고치는 일은 이 PR 밖이다. `PurityTests`의 금지 표식 검사는 루트 `Package.swift`와 BrowserKit을 뺀 `Sources`·`Tests`의 모든 폴더(`HubDaemon` 포함)를 본다.
+- [x] 단위(2026-12-12): 전체 `swift test` 807개·148개 스위트 통과, 건너뜀 0개, Swift 경고 0개. 옮기기 전(BH-7.5 마지막 전체 실행)과 실행 묶음 9개의 수가 모두 같다(15/2, 99/16, 213/27, 70/14, 70/20, 61/14, 172/32, 80/19, 27/4). strict lint 329개 파일 위반 0개, `check-mcp-tools.py` PASS(228바이트 추가, 한도 256), 테스트 뒤 남은 headless Chrome 0개. 두 스크립트는 `bash -n`만 확인했다(릴리스는 하지 않는다).
 
 ### BH-7.6 외부 의존 제거 — 삭제됨(소유자 결정, 2026-12-12)
 
