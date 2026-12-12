@@ -108,6 +108,7 @@ BH-0 ─ BH-1 ─ BH-2 ─┬─ BH-3 ─┐
 - [ ] 단위: 스크립트 생성과 따옴표 처리, 설정 꺼짐 판정.
 - [ ] 자동화 신호: Chrome과 Safari에서 `signals.html` 신호 0개(입력은 macOS 입력 이벤트 또는 동등한 신뢰 경로).
 - [ ] 실제: Chrome과 Safari 각각 `tabs` → `page` → `fill` → 값 확인. 설정이 꺼진 브라우저에서는 탭 조작만 되고 `page`는 안내와 함께 거부.
+  - 설정 꺼짐(2026-12-12): Chrome Guest 창(설정이 꺼진 상태로 시작)에서 live-10과 live-14 두 번 모두 `tabs`는 되고 `page`는 켜는 방법을 알리며 거부했다. Guest 창을 쓴 뒤 Chrome이 `--new-window` 요청에 AppleScript 창 목록에 없는 창(1024×822)을 띄워 이후 검사 창을 열 수 없었으므로, 이후 실행에서 Guest 검사는 `--guest-check`를 줄 때만 한다. Safari 설정은 전역 설정이라 사용자 설정을 바꾸지 않고는 검사할 수 없다.
 - [ ] 성능: BH-1 기준과 같은 페이지로 `page` 지연을 mac-cu 2.3.0 `apple_events`와 비교, 20% 초과 증가 시 실패.
 
 ## BH-4 `extension` 엔진과 네이티브 호스트 (운영자 검토)

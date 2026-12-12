@@ -5,7 +5,7 @@ mac-cu 6965390 apple_events engine (scripts/build-mac-cu-baseline.sh, BASELINE_E
 For each browser it opens its own test window (never touching the user's windows and tabs), brings it forward, and runs
 tabs -> page -> fill -> value -> click -> covered click -> signals.html counts with BrowserHub and then with the baseline,
 each on a fresh document. It then checks that a window of the other browser over the test window refuses the click,
-that a Chrome Guest window (where "Allow JavaScript from Apple Events" starts off) lists tabs but refuses page, and it
+that (with --guest-check only) a Chrome Guest window (where "Allow JavaScript from Apple Events" starts off) lists tabs but refuses page, and it
 times `page` on Tests/Fixtures/page.html for both tools.
 
 A watchdog thread enforces a deadline and an exact process budget (one main Chrome and one Safari, two Chromes only
@@ -17,7 +17,10 @@ It starts only after the desktop has had no input for --idle seconds, and before
 step it checks that its test window is still the browser's front window (and, for input, that the browser is the front
 app); if a person took over, it stops.
 Usage: scripts/apple-events-live-check.py --baseline /tmp/bh3-baseline/mac-cu-baseline [--runs 30] [--deadline 420]
-       [--only chrome|safari]
+       [--only chrome|safari] [--guest-check]
+Before it starts and after it ends it also counts Chrome's and Safari's on-screen windows from the window server (sizes
+only), which sees windows AppleScript misses. The Guest check is off by default: after a Guest window, Chrome answered
+--new-window with a window AppleScript does not list (live-14, live-15).
 """
 import argparse, json, os, re, signal, statistics, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -67,11 +70,26 @@ def open_windows():
     return out
 
 
+SCREEN_WINDOWS = None  # compiled scripts/screen-windows.swift
+
+
+def screen_windows():
+    """Sizes of Chrome's and Safari's on-screen windows from the window server (owner and size only, no title). It also
+    sees windows AppleScript does not list, such as Chrome's profile picker."""
+    global SCREEN_WINDOWS
+    if SCREEN_WINDOWS is None:
+        folder = Path(tempfile.mkdtemp(prefix="bh-ae-tools."))
+        subprocess.run(["swiftc", "-O", "-o", str(folder / "screen-windows"), str(ROOT / "scripts/screen-windows.swift")],
+                       check=True, capture_output=True)
+        SCREEN_WINDOWS = str(folder / "screen-windows")
+    return json.loads(subprocess.run([SCREEN_WINDOWS], capture_output=True, text=True, check=True).stdout)
+
+
 def require_empty_browsers():
-    windows = open_windows()
-    if any(windows.values()):
-        raise SystemExit(f"Not started: the user's browser windows are open ({windows}). Close or minimize every Chrome and "
-                         "Safari window first; the check then opens and closes only its own windows.")
+    windows, screen = open_windows(), screen_windows()
+    if any(windows.values()) or any(screen.values()):
+        raise SystemExit(f"Not started: browser windows are open (AppleScript {windows}, on screen {screen}). Close or "
+                         "minimize every Chrome and Safari window first; the check then opens and closes only its own windows.")
 
 
 current = {}  # the test window the next step must act on: {"bundle", "wid"}
@@ -381,6 +399,9 @@ def main():
     ap.add_argument("--runs", type=int, default=30)
     ap.add_argument("--deadline", type=float, default=420)
     ap.add_argument("--only")
+    ap.add_argument("--guest-check", action="store_true",
+                    help="also open a Chrome Guest window to check the setting-off path (after it Chrome may show its profile "
+                         "picker instead of new windows, so it is off by default)")
     ap.add_argument("--idle", type=float, default=60, help="seconds without input before starting")
     ap.add_argument("--wait", type=float, default=1800, help="longest wait for an idle desktop")
     a = ap.parse_args()
@@ -451,8 +472,11 @@ def main():
             if key == "chrome":
                 guest_tool = bh
         # Last: after a Guest window Chrome may not open a new window (live-14), so nothing opens one after it.
-        if "chrome" in results:
+        if a.guest_check and "chrome" in results:
+            before = screen_windows()
             results["chrome"]["setting off (Guest window)"] = guest_setting_off(guest_tool, guest)
+            time.sleep(1.0)
+            results["chrome"]["on-screen windows around the Guest check"] = {"before": before, "after": screen_windows()}
     except Exception as e:
         error = f"{type(e).__name__}: {e}"
     finally:
@@ -474,6 +498,10 @@ def main():
         except Exception:
             pass
         left = {"test windows": len(opened), "Chrome": count("Google Chrome"), "Safari": count("Safari")}
+        try:
+            left["on-screen windows (sizes)"] = screen_windows()
+        except Exception as e:
+            left["on-screen windows (sizes)"] = f"not counted: {e}"
     print(json.dumps({"results": results, "after": left, "failure": failure, "error": error, "stalls": stalls, "steps": steps},
                      ensure_ascii=False, indent=1))
     sys.exit(1 if error or failure else 0)
