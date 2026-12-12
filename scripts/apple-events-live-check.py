@@ -192,6 +192,11 @@ def stall_report(where):
         subprocess.run(["ps", "-o", "pid=,stat=,%cpu=,etime=", "-p", pid], capture_output=True, text=True).stdout.strip() for pid in pids]
     helpers = subprocess.run(["pgrep", "-f", "Google Chrome Helper"], capture_output=True, text=True).stdout.split()
     report["Chrome helper processes"] = len(helpers)
+    # Renderer helpers' state and CPU only; which tab each one serves is not read.
+    renderers = subprocess.run(["pgrep", "-f", "--", "--type=renderer"], capture_output=True, text=True).stdout.split()
+    report["Chrome renderers (stat %cpu), busiest first"] = sorted(
+        (subprocess.run(["ps", "-o", "stat=,%cpu=", "-p", pid], capture_output=True, text=True).stdout.split() for pid in renderers),
+        key=lambda r: -float(r[1]) if len(r) == 2 else 0)[:8]
     if current and AX_DIALOG and pids:
         x1, y1, x2, y2 = (int(v) for v in BOUNDS.strip("{}").split(","))
         try:
@@ -271,6 +276,16 @@ def scenario(tool, bundle, out):
     try:
         tabs, err = tool.call({"action": "tabs"})
         out["tabs"] = "front tab listed" if tabs and re.search(r"^1\.1 \* BrowserHub signals — ", tabs, re.M) else f"FAIL {err or 'test tab not first'}"
+        if bundle == "com.google.Chrome":
+            # Plain JavaScript in the test tab (Chrome runs it in its isolated world), straight through osascript: tells
+            # whether JavaScript in the tab runs at all, apart from the page script and the tool.
+            t = time.perf_counter()
+            try:
+                out["1+1 in the test tab"] = osa(f'tell application id "{bundle}" to execute active tab of (first window whose id is {wid}) javascript "1+1"', timeout=25)
+            except (RuntimeError, subprocess.TimeoutExpired) as e:
+                out["1+1 in the test tab"] = f"FAIL {e}"
+                stall_report("1+1 in the test tab")
+            out["1+1 ms"] = round((time.perf_counter() - t) * 1000)
         t = time.perf_counter(); page = read(tool); out["page ms"] = round((time.perf_counter() - t) * 1000, 1)
         name, go, covered = element(page, "input[text]"), element(page, 'button "Go"'), element(page, 'button "Covered"')
         time.sleep(0.6)
