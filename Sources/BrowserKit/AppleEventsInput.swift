@@ -35,6 +35,7 @@ struct ScreenTarget: Equatable {
     /// The screen point of `page`'s point. The web area's width and height must give the same page zoom (within 1%),
     /// and there must be no pinch zoom; otherwise BrowserHub cannot be sure of the point and refuses.
     func screenPoint(_ page: PageViewport) throws -> CGPoint {
+        // viewportFits(page, webArea) states the same width/height rule for locate.
         let zoomX = webArea.width / page.width, zoomY = webArea.height / page.height
         guard abs(page.scale - 1) < 0.001 else {
             throw BrowserError(.refused, "The page is pinch-zoomed, so BrowserHub cannot place the pointer exactly. Reset the zoom first.")
@@ -109,8 +110,9 @@ struct KeyStroke: Equatable {
             self.init(modifiers: modifiers, flags: flags, code: code, text: nil)
         } else if name.count == 1, let stroke = KeyStroke(character: Character(name)) {
             let shift = stroke.flags.contains(.maskShift) && !flags.contains(.maskShift)
+            // With cmd or ctrl the key types no text: macOS reads the shortcut from the key code, as from a keyboard.
             self.init(modifiers: modifiers + (shift ? [56] : []), flags: flags.union(stroke.flags), code: stroke.code,
-                      text: flags.contains(.maskCommand) || flags.contains(.maskControl) ? name.lowercased() : stroke.text)
+                      text: flags.contains(.maskCommand) || flags.contains(.maskControl) ? nil : stroke.text)
         } else {
             throw BrowserError(.invalidRequest, "Unknown key \"\(name)\". Use Enter, Tab, Escape, Backspace, Delete, Space, ArrowUp/Down/Left/Right, PageUp, PageDown, Home, End, F1–F12, or one character.")
         }
@@ -176,6 +178,9 @@ protocol AppleDesktop: AnyObject {
     func checkTyping(_ text: String) throws
     /// The selection of the focused text field of `pid`, by accessibility; nil when it cannot tell.
     func focusedTextSelection(pid: pid_t) -> TextSelection?
+    /// Sets the selection of the focused text field of `pid` to its whole text by accessibility, as assistive software
+    /// does; false when accessibility refuses.
+    func selectFocusedText(pid: pid_t) -> Bool
     /// Posts `combination` to the front app, which must be `pid`.
     func key(_ combination: String, pid: pid_t) throws
     func type(_ text: String, pid: pid_t) throws
@@ -198,6 +203,12 @@ private func axElements(_ value: CFTypeRef?) -> [AXUIElement] { value as? [AXUIE
 private func axElement(_ value: CFTypeRef?) -> AXUIElement? {
     value.flatMap { CFGetTypeID($0) == AXUIElementGetTypeID() ? ($0 as! AXUIElement) : nil }
 }
+/// Whether a web area's width and height give the same page zoom for `page`'s viewport (within 1%).
+func viewportFits(_ page: PageViewport, _ area: CGRect) -> Bool {
+    let zoomX = area.width / page.width, zoomY = area.height / page.height
+    return zoomX > 0 && abs(zoomX - zoomY) <= 0.01 * zoomX
+}
+
 /// A page URL as BrowserHub compares it: no fragment, percent-decoded.
 func comparableURL(_ text: String) -> String {
     let base = text.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? text
@@ -288,6 +299,11 @@ final class MacDesktop: AppleDesktop {
             }
             guard let area = matches.first else { continue }
             guard matches.count == 1 else { throw BrowserError(.refused, "The page is shown more than once in its window, so BrowserHub cannot tell where to click.") }
+            if !viewportFits(page, area) {
+                // Diagnosis: frames only (no title, URL or text) of the window and of every top-level web area in it.
+                let all = webAreas(in: window).compactMap(axFrame).map { "\(Int($0.minX)),\(Int($0.minY)) \(Int($0.width))×\(Int($0.height))" }
+                throw BrowserError(.refused, "The page's viewport (\(Int(page.width))×\(Int(page.height))) does not match its place on screen (\(Int(area.width))×\(Int(area.height))), so BrowserHub cannot place the pointer exactly. [window \(Int(frame.minX)),\(Int(frame.minY)) \(Int(frame.width))×\(Int(frame.height)); web areas \(all.count): \(all.joined(separator: "; "))]")
+            }
             guard let number = windowNumber(pid: pid, frame: frame) else {
                 throw BrowserError(.refused, "The browser window is not on screen (minimized, hidden or in another Space). Show it.")
             }
@@ -343,10 +359,14 @@ final class MacDesktop: AppleDesktop {
                              name: property(kTISPropertyLocalizedName) as? String ?? "an input method")
     }
 
+    /// Key events come from the HID system state, as a keyboard's do, so the event carries the keyboard type that
+    /// macOS uses to turn a key code into the shortcut's character (menu key equivalents such as cmd+a).
+    private let keySource = CGEventSource(stateID: .hidSystemState)
+
     private func send(_ stroke: KeyStroke, pid: pid_t) throws {
         guard frontmostPID() == pid else { throw BrowserError(.refused, "The browser is not the front app, so BrowserHub sent no key.") }
         for planned in keyEvents(stroke) {
-            let event = CGEvent(keyboardEventSource: nil, virtualKey: planned.code, keyDown: planned.type != .keyUp)
+            let event = CGEvent(keyboardEventSource: keySource, virtualKey: planned.code, keyDown: planned.type != .keyUp)
             event?.type = planned.type
             event?.flags = planned.flags
             if planned.type != .flagsChanged, let text = stroke.text {
@@ -354,6 +374,16 @@ final class MacDesktop: AppleDesktop {
             }
             try post(event); usleep(8_000)
         }
+    }
+
+    func selectFocusedText(pid: pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 2)
+        guard let field = axElement(axAttribute(app, kAXFocusedUIElementAttribute)),
+              let characters = axAttribute(field, kAXNumberOfCharactersAttribute) as? Int else { return false }
+        var range = CFRange(location: 0, length: characters)
+        guard let value = AXValueCreate(.cfRange, &range) else { return false }
+        return AXUIElementSetAttributeValue(field, kAXSelectedTextRangeAttribute as CFString, value) == .success
     }
 
     func focusedTextSelection(pid: pid_t) -> TextSelection? {

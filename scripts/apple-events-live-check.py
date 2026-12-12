@@ -367,7 +367,8 @@ def timing(tool, runs):
         tool.call({"action": "page", "tree": "full"})
     times, sizes = [], set()
     for _ in range(runs):
-        t = time.perf_counter(); text, err = tool.call({"action": "page", "tree": "full"}); times.append((time.perf_counter() - t) * 1000)
+        # The tool's own time (steps' ms): the check's osascript guard before each call is not part of it.
+        text, err = tool.call({"action": "page", "tree": "full"}); times.append(steps[-1]["ms"])
         assert text, err
         sizes.add(len(text))
         time.sleep(0.1)  # a short pause between runs, outside the timed call
@@ -420,7 +421,7 @@ def main():
     threading.Thread(target=watchdog, daemon=True).start()
     asn = subprocess.run(["lsappinfo", "front"], capture_output=True, text=True).stdout.strip()
     front = re.search(r'"([^"]+)"', subprocess.run(["lsappinfo", "info", "-only", "bundleid", asn], capture_output=True, text=True).stdout).group(1)
-    results, tools, error = {}, [], None
+    results, tools, error, guest_tool = {}, [], None, None
     try:
         for key, (bundle, _) in BROWSERS.items():
             if a.only and a.only != key:
@@ -442,11 +443,16 @@ def main():
                 r["page timing mac-cu 6965390"] = timing(base, a.runs)
                 time.sleep(3)
                 r["page timing browserhub"] = timing(bh, a.runs)
+                ours, theirs = r["page timing browserhub"]["median ms"], r["page timing mac-cu 6965390"]["median ms"]
+                r["page timing verdict"] = f"{'PASS' if ours <= theirs * 1.2 else 'FAIL'}: median {ours} ms vs {theirs} ms ({(ours / theirs - 1) * 100:+.0f}%, limit +20%)"
             finally:
                 close_window(bundle, wid)
             r["covered by another window"] = covered_by_other(bh, bundle, other)
             if key == "chrome":
-                r["setting off (Guest window)"] = guest_setting_off(bh, guest)
+                guest_tool = bh
+        # Last: after a Guest window Chrome may not open a new window (live-14), so nothing opens one after it.
+        if "chrome" in results:
+            results["chrome"]["setting off (Guest window)"] = guest_setting_off(guest_tool, guest)
     except Exception as e:
         error = f"{type(e).__name__}: {e}"
     finally:

@@ -357,7 +357,7 @@ public final class AppleEventsEngine: BrowserEngine {
         }
         let pid = try running()
         try desktop.key("cmd+a", pid: pid)
-        let disagreement = try checkSelectedAll(number, pid: pid).map { " (cmd+a selection: \($0))" } ?? ""
+        let disagreement = try checkSelectedAll(number, pid: pid).map { " (\($0))" } ?? ""
         if text.isEmpty { try desktop.key("Backspace", pid: pid) } else { try desktop.type(text, pid: pid) }
         guard let value = try onElement(number, appleValueBody) as? String else { return "filled" + disagreement }
         return (value == text ? "filled" : "typed; the field now shows \"\(value.prefix(80))\"") + disagreement
@@ -366,28 +366,38 @@ public final class AppleEventsEngine: BrowserEngine {
     /// Refuses, before typing, a field whose text cmd+a did not select: typing would add to the old text. The browser
     /// may handle cmd+a after it was posted, so the selection is read again for up to `selectionWait` seconds. Chrome
     /// reads it both by accessibility and in its isolated world, and the isolated world decides when it answers; Safari
-    /// reads it by accessibility only (its scripts run in the page's main world). Returns both answers, for diagnosis,
-    /// when they disagree; a refusal always names them.
+    /// reads it by accessibility only (its scripts run in the page's main world). When cmd+a selected nothing, the
+    /// selection is set to the whole text by accessibility, as assistive software does, and read again. Returns a note
+    /// for the result when accessibility made the selection or the two answers disagree; a refusal names the answers.
     private func checkSelectedAll(_ number: Int, pid: pid_t) throws -> String? {
-        let deadline = Date().addingTimeInterval(selectionWait)
         var ax: TextSelection?, page: TextSelection?
         func answers() -> String {
             "accessibility " + (ax.map(String.init(describing:)) ?? "no answer")
                 + (browser.safari ? "" : ", page " + (page.map(String.init(describing:)) ?? "no answer"))
         }
-        while true {
-            ax = desktop.focusedTextSelection(pid: pid)
-            page = browser.safari ? nil : (try onElement(number, appleSelectionBody) as? [Any]).flatMap(pageSelection)
-            if (page ?? ax)?.whole == true {
-                return ax != nil && page != nil && ax?.whole != page?.whole ? answers() : nil
+        func readUntilSelected() throws -> Bool {
+            let deadline = Date().addingTimeInterval(selectionWait)
+            while true {
+                ax = desktop.focusedTextSelection(pid: pid)
+                page = browser.safari ? nil : (try onElement(number, appleSelectionBody) as? [Any]).flatMap(pageSelection)
+                if (page ?? ax)?.whole == true { return true }
+                if Date() >= deadline { return false }
+                Thread.sleep(forTimeInterval: 0.1)
             }
-            if Date() >= deadline { break }
-            Thread.sleep(forTimeInterval: 0.1)
         }
-        if ax == nil && page == nil {
-            throw BrowserError(.refused, "BrowserHub could not confirm that cmd+a selected the text of element \(number), so it typed nothing (\(answers())).")
+        var notes: [String] = []
+        if try !readUntilSelected() {
+            guard ax != nil || page != nil else {
+                throw BrowserError(.refused, "BrowserHub could not confirm that cmd+a selected the text of element \(number), so it typed nothing (\(answers())).")
+            }
+            let afterKey = answers()
+            guard desktop.selectFocusedText(pid: pid), try readUntilSelected() else {
+                throw BrowserError(.refused, "Neither cmd+a nor accessibility selected the whole text of element \(number), so BrowserHub typed nothing (typing would add to the old text; selection as start+length/characters after cmd+a: \(afterKey); after accessibility: \(answers())).")
+            }
+            notes.append("cmd+a selected nothing (\(afterKey)); accessibility selected the text")
         }
-        throw BrowserError(.refused, "cmd+a did not select the whole text of element \(number), so BrowserHub typed nothing (typing would add to the old text; selection as start+length/characters: \(answers())).")
+        if ax != nil && page != nil && ax?.whole != page?.whole { notes.append("selection: \(answers())") }
+        return notes.isEmpty ? nil : notes.joined(separator: "; ")
     }
 
     private func pageSelection(_ value: [Any]) -> TextSelection? {

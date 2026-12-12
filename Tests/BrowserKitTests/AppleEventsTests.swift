@@ -72,6 +72,8 @@ private final class FakeDesktop: AppleDesktop {
     var accessibilityShowsCaret = false
     /// cmd+a takes effect only after this many selection reads (a browser that handles the key late).
     var selectAllAfterReads = 0
+    /// Whether setting the selection by accessibility works.
+    var accessibilitySelects = false
     /// Runs in the page when the pointer arrives (a page that reacts to hover).
     var hover = ""
     let target = ScreenTarget(pid: 42, window: CGRect(x: 0, y: 0, width: 1000, height: 800), windowNumber: 7,
@@ -90,7 +92,8 @@ private final class FakeDesktop: AppleDesktop {
     func move(to point: CGPoint) throws { events.append("move \(Int(point.x)),\(Int(point.y))"); tab.page(hover) }
     func click(at point: CGPoint, in target: ScreenTarget) throws {
         events.append("click \(Int(point.x)),\(Int(point.y))")
-        tab.page("focused = at(\(point.x), \(point.y - 100)); void 0")
+        // A click puts the caret after the text, as in a browser.
+        tab.page("focused = at(\(point.x), \(point.y - 100)); if (focused && focused.value !== undefined) focused.selectionStart = focused.selectionEnd = focused.value.length; void 0")
     }
     func checkTyping(_ text: String) throws { try checkInputSource(asciiCapable: inputSourceIsASCII, name: "2-Set Korean") }
     func key(_ combination: String, pid: pid_t) throws {
@@ -108,6 +111,11 @@ private final class FakeDesktop: AppleDesktop {
     private var pendingSelectAll = 0
     private func selectAll() {
         tab.page("if (focused) { focused.selected = true; focused.selectionStart = 0; focused.selectionEnd = focused.value.length; } void 0")
+    }
+    func selectFocusedText(pid: pid_t) -> Bool {
+        events.append("select by accessibility")
+        if accessibilitySelects { selectAll() }
+        return accessibilitySelects
     }
     func focusedTextSelection(pid: pid_t) -> TextSelection? {
         if pendingSelectAll > 0 { pendingSelectAll -= 1; if pendingSelectAll == 0 { selectAll() } }
@@ -345,8 +353,8 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         tab.page("nodes[0].value = 'old'; void 0")
         _ = try e.pageData(textLimit: 100)
         desktop.selectAllWorks = false
-        expectError(.refused, containing: "did not select the whole text") { _ = try e.fill(0, "new") }
-        #expect(desktop.events.last == "key cmd+a", "nothing typed after the failed selection")
+        expectError(.refused, containing: "Neither cmd+a nor accessibility selected the whole text") { _ = try e.fill(0, "new") }
+        #expect(desktop.events.suffix(2) == ["key cmd+a", "select by accessibility"], "nothing typed after the failed selection")
         #expect(tab.page("nodes[0].value") as? String == "old")
     }
     @Test func withoutAccessibilityChromeReadsTheSelectionInItsIsolatedWorldAndSafariRefuses() throws {
@@ -362,6 +370,16 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         expectError(.refused, containing: "could not confirm") { _ = try safari.fill(0, "new") }
         #expect(!safariDesktop.events.contains { $0.hasPrefix("type") })
     }
+    @Test func whenCmdADoesNotSelectAccessibilitySelectsTheTextAndTheResultSaysSo() throws {
+        let (e, tab, desktop) = engine()
+        tab.page("nodes[0].value = 'old'; void 0")
+        _ = try e.pageData(textLimit: 100)
+        desktop.selectAllWorks = false
+        desktop.accessibilitySelects = true
+        #expect(try e.fill(0, "new") == "filled (cmd+a selected nothing (accessibility 3+0/3, page 3+0/3); accessibility selected the text)")
+        #expect(tab.page("nodes[0].value") as? String == "new")
+        #expect(desktop.events.suffix(3) == ["key cmd+a", "select by accessibility", "type new"])
+    }
     @Test func aSelectionThatArrivesLateIsReadAgain() throws {
         let (e, tab, desktop) = engine(safari: true)
         tab.page("nodes[0].value = 'old'; void 0")
@@ -375,12 +393,12 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         tab.page("nodes[0].value = 'old'; void 0")
         _ = try e.pageData(textLimit: 100)
         desktop.accessibilityShowsCaret = true
-        #expect(try e.fill(0, "new") == "filled (cmd+a selection: accessibility 3+0/3, page 0+3/3)")
+        #expect(try e.fill(0, "new") == "filled (selection: accessibility 3+0/3, page 0+3/3)")
         let (refusing, refusingTab, refusingDesktop) = engine()
         refusingTab.page("nodes[0].value = 'old'; void 0")
         _ = try refusing.pageData(textLimit: 100)
         refusingDesktop.selectAllWorks = false
-        expectError(.refused, containing: "selection as start+length/characters: accessibility 3+0/3, page ") { _ = try refusing.fill(0, "new") }
+        expectError(.refused, containing: "after cmd+a: accessibility 3+0/3, page 3+0/3; after accessibility: ") { _ = try refusing.fill(0, "new") }
     }
 
     @Test func fillRefusalsComeBeforeAnyInput() throws {
@@ -439,7 +457,7 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
     }
 
     @Test func keyCombinationsBecomeUSKeysWithModifiers() throws {
-        #expect(try KeyStroke("cmd+a") == KeyStroke(modifiers: [55], flags: .maskCommand, code: 0, text: "a"))
+        #expect(try KeyStroke("cmd+a") == KeyStroke(modifiers: [55], flags: .maskCommand, code: 0, text: nil), "no text with cmd: the key code makes the shortcut")
         #expect(try KeyStroke("Enter") == KeyStroke(modifiers: [], flags: [], code: 36, text: nil))
         #expect(try KeyStroke("shift+Tab").modifiers == [56])
         #expect(try KeyStroke("ArrowDown").code == 125)
