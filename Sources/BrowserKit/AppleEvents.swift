@@ -83,15 +83,46 @@ protocol AppleEventsChannel: AnyObject {
     func javascript(_ source: String) throws -> String
 }
 
-/// NSAppleScript, one call at a time. It runs on the caller's thread, so a daemon with a busy main thread can use it.
+/// One thread with a running run loop that runs every AppleScript of the process, one at a time, as osascript runs
+/// them on its main thread. The daemon's main thread waits in accept(), so it cannot be that thread; a client's own
+/// thread has no run loop (live-18: Chrome answered osascript at once while an AppleEvent sent from a client thread got
+/// no answer for 20 seconds).
+final class AppleScriptThread: Thread {
+    static let shared: AppleScriptThread = {
+        let t = AppleScriptThread(); t.name = "BrowserHub AppleScript"; t.start(); t.ready.wait(); return t
+    }()
+    private let ready = DispatchSemaphore(value: 0)
+    private var loop: CFRunLoop?
+
+    override func main() {
+        loop = CFRunLoopGetCurrent()
+        // A source keeps the run loop running while there is no work.
+        var context = CFRunLoopSourceContext()
+        CFRunLoopAddSource(loop, CFRunLoopSourceCreate(nil, 0, &context), .defaultMode)
+        ready.signal()
+        while true { CFRunLoopRunInMode(.defaultMode, 1e9, false) }
+    }
+
+    /// Runs `work` on this thread and waits for it.
+    func sync<T>(_ work: @escaping () -> T) -> T {
+        if Thread.current === self { return work() }
+        var result: T?
+        let done = DispatchSemaphore(value: 0)
+        CFRunLoopPerformBlock(loop, CFRunLoopMode.defaultMode.rawValue) { result = work(); done.signal() }
+        CFRunLoopWakeUp(loop)
+        done.wait()
+        return result!
+    }
+}
+
+/// NSAppleScript, one call at a time, on the AppleScript thread.
 final class AppleScriptChannel: AppleEventsChannel {
     let browser: AppleBrowser
-    private static let lock = NSLock()
     init(_ browser: AppleBrowser) { self.browser = browser }
 
     private func run(_ body: String, javascript: Bool) throws -> String {
         let source = "with timeout of 20 seconds\ntell application id \(appleScriptString(browser.bundleID))\n\(body)\nend tell\nend timeout"
-        let (out, error): (String, NSDictionary?) = Self.lock.withLock {
+        let (out, error): (String, NSDictionary?) = AppleScriptThread.shared.sync {
             var error: NSDictionary?
             let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
             return (result?.stringValue ?? "", error)

@@ -236,13 +236,26 @@ def tab_loading():
         return f"not read: {e}"
 
 
-def one_plus_one():
-    """1+1 in the test tab straight through osascript, with its time."""
+def front_window():
+    """Chrome's `id of front window` (the ID only, no title) and whether it is the test window."""
+    if not current or current["bundle"] != "com.google.Chrome":
+        return "not read (Chrome only)"
+    try:
+        wid = osa('tell application id "com.google.Chrome" to id of front window', timeout=10)
+        return {"id": wid, "is the test window": wid == current["wid"]}
+    except (RuntimeError, subprocess.TimeoutExpired) as e:
+        return f"not read: {e}"
+
+
+def one_plus_one(front=False):
+    """1+1 straight through osascript, with its time: in the test window's tab (by its ID), or with front=True in
+    `active tab of front window`, the target the tools use. 1+1 runs in Chrome's isolated world and leaves nothing."""
     if not current or current["bundle"] != "com.google.Chrome":
         return "not sent (Chrome only)"
+    target = "active tab of front window" if front else f'active tab of (first window whose id is {current["wid"]})'
     t = time.perf_counter()
     try:
-        answer = osa(f'tell application id "com.google.Chrome" to execute active tab of (first window whose id is {current["wid"]}) javascript "1+1"', timeout=25)
+        answer = osa(f'tell application id "com.google.Chrome" to execute {target} javascript "1+1"', timeout=25)
     except (RuntimeError, subprocess.TimeoutExpired) as e:
         answer = f"FAIL {e}"
     return {"answer": answer, "ms": round((time.perf_counter() - t) * 1000)}
@@ -276,11 +289,13 @@ def stall_report(where, tool=None):
     if tool is not None:
         report["path"] = PATHS.get(tool.name, "?")
         # Is Chrome answering others right after the stall? Then only the tool's own sending was stuck.
-        report["1+1 by osascript right after"] = one_plus_one()
+        report["front window right after"] = front_window()
+        report["1+1 by osascript right after (test window by ID)"] = one_plus_one()
+        report["1+1 by osascript right after (active tab of front window)"] = one_plus_one(front=True)
         report["osascript path"] = PATHS["osascript"]
         lock = HOME / "daemon.lock" if HOME else None
         pid = lock.read_text().strip() if tool.name == "browserhub" and lock and lock.exists() else tool.p.pid
-        report["sample (2 s)"] = sample_process(pid, tool.name.replace(" ", "-"))
+        report["sample (2 s, after)"] = sample_process(pid, tool.name.replace(" ", "-"))
         report["tab loading after"] = tab_loading()
     stalls.append(report)
 
@@ -315,7 +330,8 @@ class Lines:
             # Before this tool's first page: the tab's loading state, and 1+1 through osascript as a warm-up (live-14 and
             # live-16, which had it, did not stall).
             self.paged = True
-            steps.append({"call": f"{self.name} before first page", "tab loading": tab_loading(), "1+1": one_plus_one()})
+            steps.append({"call": f"{self.name} before first page", "tab loading": tab_loading(), "front window": front_window(),
+                          "1+1": one_plus_one()})
         if current:
             try:
                 front = osa(f'tell application id "{current["bundle"]}" to id of window 1')
@@ -326,11 +342,25 @@ class Lines:
                 raise TakenOver(f"window 1 of {current['bundle']} is {front}, not the test window {current['wid']}")
             if args.get("action") in INPUT and front_bundle() != current["bundle"]:
                 raise TakenOver(f"{front_bundle()} is the front app")
+        if args.get("action") == "page":
+            before = {"front window before": front_window()}
+        else:
+            before = {}
+        # A call still running after 8 s is sampled while it waits (this run's own process only).
+        in_flight = {}
+        lock = HOME / "daemon.lock" if HOME else None
+        pid = (lock.read_text().strip() if self.name == "browserhub" and lock and lock.exists() else self.p.pid)
+        timer = threading.Timer(8, lambda: in_flight.update(sample=sample_process(pid, self.name.replace(" ", "-") + "-in-flight")))
+        timer.daemon = True
         t = time.perf_counter()
+        timer.start()
         self.p.stdin.write(json.dumps(args) + "\n"); self.p.stdin.flush()
         r = json.loads(self.p.stdout.readline())
+        timer.cancel()
         err = r.get("error")
-        steps.append({"call": where, "ms": round((time.perf_counter() - t) * 1000), **({"error": err} if err else {})})
+        steps.append({"call": where, "ms": round((time.perf_counter() - t) * 1000), **({"error": err} if err else {}),
+                      **({"front window before": before["front window before"]} if err and before else {}),
+                      **({"sample (2 s, in flight at 8 s)": in_flight["sample"]} if in_flight else {})})
         if err and STALLED.search(err):
             stall_report(where, self)
         return (r.get("text"), err)

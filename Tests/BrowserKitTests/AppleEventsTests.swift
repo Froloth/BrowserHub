@@ -438,6 +438,16 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         }
         expectError(.refused, containing: "Nothing on screen") { try checkUncovered(nil, target: target) }
     }
+    @Test func everyAppleScriptRunsOnOneThreadWithARunLoop() throws {
+        let threads = (0..<4).map { _ in
+            DispatchQueue.global().sync { AppleScriptThread.shared.sync { (Thread.current, CFRunLoopGetCurrent() === CFRunLoopGetCurrent()) } }
+        }
+        #expect(threads.allSatisfy { $0.0 === AppleScriptThread.shared && $0.1 })
+        #expect(!Thread.isMainThread || threads.allSatisfy { $0.0 !== Thread.main })
+        var error: NSDictionary?
+        let answer = AppleScriptThread.shared.sync { NSAppleScript(source: "return \"a\" & \"b\"")?.executeAndReturnError(&error).stringValue }
+        #expect(answer == "ab" && error == nil)
+    }
     @Test func modifiersAreFlagsChangedEventsHeldAcrossTheKey() throws {
         #expect(keyEvents(try KeyStroke("cmd+a")) == [
             KeyEvent(type: .flagsChanged, code: 55, flags: .maskCommand), KeyEvent(type: .keyDown, code: 0, flags: .maskCommand),
