@@ -37,6 +37,14 @@ class TakenOver(RuntimeError):
     pass
 
 
+class UserWindowsChanged(RuntimeError):
+    pass
+
+
+# Set while a short-lived second Chrome process hands a request to the running Chrome (the watchdog allows two).
+LAUNCHING = threading.Event()
+
+
 def idle_seconds():
     out = subprocess.run(["ioreg", "-c", "IOHIDSystem"], capture_output=True, text=True).stdout
     return int(re.search(r'"HIDIdleTime" = (\d+)', out).group(1)) / 1e9
@@ -84,15 +92,58 @@ def count(name):
 opened = []  # (bundle id, window id) of every window this run opened
 
 
+def window_states(bundle):
+    """{window id: minimized} of the app's windows, read without any title, URL or tab."""
+    if not count({"com.google.Chrome": "Google Chrome", "com.apple.Safari": "Safari"}[bundle]):
+        return {}
+    flag = "miniaturized" if bundle == "com.apple.Safari" else "minimized"
+    out = osa(f'tell application id "{bundle}"\nset out to ""\nrepeat with w in windows\n'
+              f'set out to out & (id of w) & ":" & ({flag} of w) & ","\nend repeat\nout\nend tell')
+    return {i: m == "true" for i, m in (pair.split(":") for pair in out.split(",") if pair)}
+
+
+def check_user_windows(bundle, before):
+    """The user's windows (those open before the test window) keep their number and minimized state."""
+    after = window_states(bundle)
+    changed = {i: (m, after.get(i)) for i, m in before.items() if after.get(i) != m}
+    if changed:
+        raise UserWindowsChanged(f"{bundle}: the user's windows changed (id: (before, after) minimized) {changed}; "
+                                 "the check stopped and left them as they are")
+
+
 def open_window(bundle, url):
-    # Activate first: activation raises the app's last key window, so the test window must be made after it.
-    osa(f'tell application id "{bundle}" to activate')
-    time.sleep(1.0)
+    before = window_states(bundle)
     if bundle == "com.apple.Safari":
+        # Activate first: activation raises the app's last key window, so the test window must be made after it.
+        osa(f'tell application id "{bundle}" to activate')
+        time.sleep(1.0)
         wid = osa(f'tell application id "{bundle}"\nmake new document with properties {{URL:"{url}"}}\nid of front window\nend tell')
+        if wid in before:
+            raise UserWindowsChanged(f"Safari answered with an existing window {wid}")
     else:
-        wid = osa(f'tell application id "{bundle}"\nset w to make new window\nset URL of active tab of w to "{url}"\nid of w\nend tell')
+        # A second Chrome process hands --new-window to the running Chrome, which always makes a new window: no tab
+        # joins a minimized user window and none is restored. The new window is the one ID that was not there before.
+        LAUNCHING.set()
+        try:
+            subprocess.run(["open", "-na", "Google Chrome", "--args", "--new-window", url], check=True, timeout=20)
+            new = set()
+            for _ in range(40):
+                time.sleep(0.25)
+                new = set(window_states(bundle)) - set(before)
+                if new and count("Google Chrome") == 1:
+                    break
+        finally:
+            LAUNCHING.clear()
+        if len(new) != 1:
+            for w in new:
+                opened.append((bundle, w))
+            raise RuntimeError(f"expected one new Chrome window, found {len(new)}")
+        wid = new.pop()
     opened.append((bundle, wid))
+    check_user_windows(bundle, before)
+    if bundle == "com.google.Chrome" and front_bundle() != bundle:
+        osa(f'tell application id "{bundle}" to activate')  # raises the key window, which is now the test window
+        time.sleep(0.5)
     osa(f'tell application id "{bundle}" to set bounds of (first window whose id is {wid}) to {BOUNDS}')
     time.sleep(1.5)
     if osa(f'tell application id "{bundle}" to id of window 1') != wid:
@@ -289,7 +340,7 @@ def main():
     budget = {"Google Chrome": count("Google Chrome"), "Safari": count("Safari")}
     if budget != {"Google Chrome": 1, "Safari": 1}:
         sys.exit(f"Expected one running Chrome and one Safari, found {budget}.")
-    failure, me, done, guest = [], os.getpid(), threading.Event(), threading.Event()
+    failure, me, done, guest = [], os.getpid(), threading.Event(), LAUNCHING
 
     def watchdog():
         start = time.monotonic()
