@@ -21,8 +21,8 @@ scripts/install-extension.sh        # 릴리스 browserctl 설치, 확장 복사
 그다음 BrowserHub가 쓸 Chrome 프로필에서 한 번만: `chrome://extensions` → 개발자 모드 켜기 → 압축해제된 확장 프로그램 로드 → `~/Library/Application Support/BrowserHub/chrome-extension`. 스크립트는 `browserctl`을 `~/Library/Application Support/BrowserHub/bin/browserctl`에 설치합니다. MCP 서버는 스크립트가 보여 주는 대로 그 파일로 등록합니다(호스트는 그 실행 파일만 받습니다). 바꾸는 파일은 `<이름>.bak-<시각>`으로 남깁니다. 스크립트는 Chrome 설정을 바꾸지 않고, `--uninstall`로 자기 파일을 지웁니다.
 
 ```sh
-"~/Library/Application Support/BrowserHub/bin/browserctl" browser --engine extension tabs
-"~/Library/Application Support/BrowserHub/bin/browserctl" browser --engine extension page
+"$HOME/Library/Application Support/BrowserHub/bin/browserctl" browser --engine extension tabs
+"$HOME/Library/Application Support/BrowserHub/bin/browserctl" browser --engine extension page
 ```
 
 BrowserHub가 탭에서 처음 동작하면 Chrome이 BrowserHub가 브라우저를 디버깅 중이라는 안내 막대를 보여 줍니다. 그 막대에서 취소하면 브라우저를 다시 열 때까지 그 탭에서 멈추고 다시 붙지 않습니다. 5분 동안 쓰지 않으면 분리합니다. 여러 Chrome 프로필에 확장이 있으면 프로필마다 소켓이 따로 있고, 명령줄에서는 `--profile <id>`로 하나를 고릅니다(오류 문구에 목록이 나옵니다). MCP `browser` 도구에는 프로필 인자가 없으므로, MCP로 쓸 때는 확장을 한 프로필에서만 연결해 둡니다. 페이지 스크립트는 격리된 월드에서만 실행하고 입력은 CDP `Input.*`으로만 보내며 `Runtime.enable`을 보내지 않습니다. 임시 프로필로 한 로컬 점검(`Tests/Fixtures/signals.html`)에서 확장은 전역 객체, console 변경, DOM 속성, 신뢰되지 않은 이벤트, CDP 흔적을 남기지 않았습니다. 그 점검에서 `navigator.webdriver`가 `true`였던 것은 점검이 확장을 싣는 방식 때문이고, 보통 방법으로 연 Chrome에서의 측정은 아직 하지 않았습니다.

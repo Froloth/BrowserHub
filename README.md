@@ -21,8 +21,8 @@ scripts/install-extension.sh        # installs a release browserctl, copies the 
 Then, once, in the Chrome profile BrowserHub should use: `chrome://extensions` → Developer mode on → Load unpacked → `~/Library/Application Support/BrowserHub/chrome-extension`. The script installs `browserctl` as `~/Library/Application Support/BrowserHub/bin/browserctl`; register the MCP server with that file, as the script prints (the host serves only that executable). A file it replaces is kept as `<name>.bak-<time>`. The script changes no Chrome setting; `--uninstall` removes its files.
 
 ```sh
-"~/Library/Application Support/BrowserHub/bin/browserctl" browser --engine extension tabs
-"~/Library/Application Support/BrowserHub/bin/browserctl" browser --engine extension page
+"$HOME/Library/Application Support/BrowserHub/bin/browserctl" browser --engine extension tabs
+"$HOME/Library/Application Support/BrowserHub/bin/browserctl" browser --engine extension page
 ```
 
 When BrowserHub first works in a tab, Chrome shows a bar saying that BrowserHub is debugging the browser. Cancel on that bar stops BrowserHub in that tab for the rest of the browser session; BrowserHub does not attach there again. After 5 idle minutes it detaches. With the extension in more than one Chrome profile, each profile has its own socket; on the command line name one with `--profile <id>` (the error lists them). The MCP `browser` tool has no profile argument, so for MCP keep the extension connected in one profile. Page scripts run only in an isolated world, input goes only through CDP `Input.*`, and `Runtime.enable` is never sent. In the local check with temporary profiles (`Tests/Fixtures/signals.html`) the extension added no globals, console changes, DOM attributes, untrusted events or CDP traces; `navigator.webdriver` was `true` there because of how the check loads the extension, and the measurement in a normally started Chrome is still to be done.
