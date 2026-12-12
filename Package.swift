@@ -87,12 +87,11 @@ let package = Package(
         engineTarget("ABChromium", ["ABCore", "ABCDP", "ABSystem", "ABTransport", nioPosix]),
         engineTarget("ABDaemon", ["ABCore", "ABProtocol", "ABSystem", "ABTransport", "ABChromium", nioCore, nioPosix]),
         engineTarget("ABClient", ["ABCore", "ABProtocol", "ABSystem", "ABTransport", "BrowserKit", nioCore, nioPosix]),
-        engineTarget("ABMCP", ["ABCore", "ABProtocol", "ABClient", "ABSystem"]),
         // The automated Chrome commands at the top level of browserctl (BH-7.4b).
         .target(
             name: "AutomatedChromeCLI",
             dependencies: [
-                "ABChromium", "ABClient", "ABCore", "ABMCP", "ABProtocol", "ABSystem", "ABTUI", nioPosix,
+                "ABChromium", "ABClient", "ABCore", "ABProtocol", "ABSystem", "ABTUI", nioPosix,
                 terminalUILib, terminalDriverLib,
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
@@ -113,7 +112,6 @@ let package = Package(
         engineTests(
             "ABDaemonTests",
             ["ABCore", "ABCDP", "ABProtocol", "ABDaemon", "ABSystem", "ABTransport", nioCore, nioPosix]),
-        engineTests("ABMCPTests", ["ABCore", "ABProtocol", "ABClient", "ABDaemon", "ABMCP", "ABSystem", nioPosix]),
         engineTests("ABChromiumTests", ["ABCore", "ABCDP", "ABChromium", "ABSystem", "ABFixtureServer", nioPosix]),
         engineTests(
             "ABEndToEndTests",

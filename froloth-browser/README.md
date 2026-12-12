@@ -7,7 +7,7 @@ person for logins, 2FA, and CAPTCHAs instead of trying to get past them.
 
 ## Status
 
-Phases 1–4 are complete, covering headless/headed Chromium driving over CDP, a standalone terminal browser and takeover console (`tui [url]`: reader, semantic and pixel views, Kitty or half-block graphics) on `TerminalUI`/`TerminalDriver`, MCP stdio bridge, HAR/trace export, redacted recording/replay, and canonical schema v1 freeze. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the milestone table.
+Phases 1–4 are complete, covering headless/headed Chromium driving over CDP, a standalone terminal browser and takeover console (`tui [url]`: reader, semantic and pixel views, Kitty or half-block graphics) on `TerminalUI`/`TerminalDriver`, an MCP stdio bridge (removed in BH-7.4b), HAR/trace export, redacted recording/replay, and a canonical schema freeze (v1, now v2). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the milestone table.
 
 | Area | Commands |
 | --- | --- |
@@ -215,13 +215,15 @@ against the current directory and must not contain `..`. Default paths are under
 
 ## Schema
 
-`browserctl schema` prints the frozen v1 contract: `schemaVersion`, `protocolVersion`, exit codes,
-error codes, the JSON envelope, every daemon method with its parameters, and the MCP tools of the retired
-`froloth-browser mcp` (kept so the frozen bytes do not change; see BH-7.4b in
-[the migration plan](../docs/MIGRATION_PLAN.md)). The output
-is canonical JSON (sorted keys, two-space indent) and must match
-[`Tests/Fixtures/schema-v1.json`](Tests/Fixtures/schema-v1.json) byte for byte. Within schema v1, fields
-and commands are only added.
+`browserctl schema` prints the frozen v2 contract: `schemaVersion`, `protocolVersion`, exit codes,
+error codes, the JSON envelope, and every daemon method with its parameters. The output is canonical JSON
+(sorted keys, two-space indent) and must match [`Tests/Fixtures/schema-v2.json`](Tests/Fixtures/schema-v2.json)
+byte for byte. Within schema v2, fields and commands are only added.
+
+Version 2 (BH-7.5) is version 1 without the MCP tools of the removed `froloth-browser mcp`: the top-level
+`mcpTools` list (71 tools) and each command's `mcpTool` name are gone, and `schemaVersion` is 2. Commands,
+parameters, exit codes, error codes, the envelope (`"v": 1`) and `protocolVersion` did not change.
+`schema-v1.json` was removed with it; there is no compatibility period.
 
 ## Testing
 

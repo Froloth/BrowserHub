@@ -1,0 +1,2479 @@
+{
+  "commands": [
+    {
+      "method": "hello",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "integer",
+          "name": "protocolVersion",
+          "required": true,
+          "summary": "Protocol version the client speaks."
+        },
+        {
+          "kind": "string",
+          "name": "clientBuild",
+          "required": true,
+          "summary": "Build identity of the client."
+        },
+        {
+          "kind": "string",
+          "name": "agent",
+          "required": false,
+          "summary": "Agent behind the client, such as Claude Code or Codex. Names it in the write queue."
+        },
+        {
+          "kind": "string",
+          "name": "agentSession",
+          "required": false,
+          "summary": "That agent's session ID."
+        },
+        {
+          "kind": "string",
+          "name": "project",
+          "required": false,
+          "summary": "Project folder name of the agent session."
+        }
+      ],
+      "summary": "Start a connection and compare versions."
+    },
+    {
+      "method": "daemon.status",
+      "mutating": false,
+      "parameters": [],
+      "summary": "Show whether the daemon is running."
+    },
+    {
+      "method": "daemon.stop",
+      "mutating": true,
+      "parameters": [],
+      "summary": "Close every session and stop the daemon."
+    },
+    {
+      "method": "session.open",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "profile",
+          "required": false,
+          "summary": "Named profile that outlives the session. Without it the profile is deleted on close."
+        },
+        {
+          "kind": "stringList",
+          "name": "allowDomains",
+          "required": false,
+          "summary": "Hosts the session may open (example.com or *.example.com); others are blocked."
+        },
+        {
+          "kind": "stringList",
+          "name": "denyDomains",
+          "required": false,
+          "summary": "Hosts the session may never open; deny rules win over allow rules."
+        },
+        {
+          "kind": "boolean",
+          "name": "allowEval",
+          "required": false,
+          "summary": "False blocks eval and wait --fn page scripts."
+        },
+        {
+          "kind": "boolean",
+          "name": "headless",
+          "required": false,
+          "summary": "False shows a browser window. A new session runs headless."
+        }
+      ],
+      "summary": "Start the session's browser, or reuse it. It is a dedicated Chrome that sites can recognize as automated (navigator.webdriver is true; headless reports HeadlessChrome in its user agent)."
+    },
+    {
+      "method": "session.list",
+      "mutating": false,
+      "parameters": [],
+      "summary": "List live sessions."
+    },
+    {
+      "method": "session.close",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        }
+      ],
+      "summary": "Close the session and its browser."
+    },
+    {
+      "method": "session.resume",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "boolean",
+          "name": "headless",
+          "required": false,
+          "summary": "Browser mode to resume in. Defaults to the recorded mode."
+        }
+      ],
+      "summary": "Reopen a session from its journal: profile, policy, mode, and tabs."
+    },
+    {
+      "method": "session.relaunch",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "boolean",
+          "name": "headless",
+          "required": false,
+          "summary": "Browser mode to relaunch in. Defaults to the current mode."
+        }
+      ],
+      "summary": "Restart the session's browser on the same profile, keeping cookies and tabs."
+    },
+    {
+      "method": "session.connect",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "endpoint",
+          "required": true,
+          "summary": "DevTools endpoint on this machine: ws://127.0.0.1:<port>/devtools/browser/<id>, http://127.0.0.1:<port>, or 127.0.0.1:<port>."
+        },
+        {
+          "kind": "stringList",
+          "name": "allowDomains",
+          "required": false,
+          "summary": "Hosts the session may open (example.com or *.example.com); others are blocked."
+        },
+        {
+          "kind": "stringList",
+          "name": "denyDomains",
+          "required": false,
+          "summary": "Hosts the session may never open; deny rules win over allow rules."
+        },
+        {
+          "kind": "boolean",
+          "name": "allowEval",
+          "required": false,
+          "summary": "False blocks eval and wait --fn page scripts."
+        }
+      ],
+      "summary": "Attach the session to a browser started elsewhere with --remote-debugging-port."
+    },
+    {
+      "method": "page.open",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "url",
+          "required": true,
+          "summary": "URL to open (http, https, or about:blank)."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Navigate a tab to a URL."
+    },
+    {
+      "method": "page.snapshot",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "mode",
+          "required": false,
+          "summary": "Snapshot mode: interactive, full, or text."
+        },
+        {
+          "kind": "string",
+          "name": "scope",
+          "required": false,
+          "summary": "Element or frame ref (@eN or @fN) whose subtree is the whole snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "depth",
+          "required": false,
+          "summary": "Levels of the tree to keep, from 1; deeper nodes are counted, not shown."
+        },
+        {
+          "kind": "boolean",
+          "name": "viewport",
+          "required": false,
+          "summary": "Keep only content inside the viewport."
+        },
+        {
+          "kind": "boolean",
+          "name": "diff",
+          "required": false,
+          "summary": "Show only what changed since the previous snapshot of the same mode."
+        },
+        {
+          "kind": "integer",
+          "name": "maxTokens",
+          "required": false,
+          "summary": "Size budget for the text form, at 4 bytes per token; the rest is counted, not shown."
+        }
+      ],
+      "summary": "Capture the semantic accessibility tree with element refs."
+    },
+    {
+      "method": "page.click",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": true,
+          "summary": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "string",
+          "name": "button",
+          "required": false,
+          "summary": "Mouse button: left, middle, or right."
+        },
+        {
+          "kind": "boolean",
+          "name": "doubleClick",
+          "required": false,
+          "summary": "Perform a double click."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Click an element."
+    },
+    {
+      "method": "page.fill",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": true,
+          "summary": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "string",
+          "name": "value",
+          "required": true,
+          "summary": "Text value or option to fill."
+        },
+        {
+          "kind": "string",
+          "name": "secretEnv",
+          "required": false,
+          "summary": "Environment variable name the secret came from, kept as a placeholder in recordings."
+        },
+        {
+          "kind": "boolean",
+          "name": "secret",
+          "required": false,
+          "summary": "True when the value is secret and must stay redacted in recordings."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Clear and fill an editable element or select option."
+    },
+    {
+      "method": "page.type",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": true,
+          "summary": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "string",
+          "name": "text",
+          "required": true,
+          "summary": "Text to type."
+        },
+        {
+          "kind": "boolean",
+          "name": "secret",
+          "required": false,
+          "summary": "True when the typed text is secret and must stay redacted in recordings."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Type text into an element one character at a time."
+    },
+    {
+      "method": "page.press",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "key",
+          "required": true,
+          "summary": "Key name or combination, such as Enter or Shift+Tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": false,
+          "summary": "Optional @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"] to focus first."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Press a key or key combination."
+    },
+    {
+      "method": "page.wait",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": false,
+          "summary": "Optional @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "string",
+          "name": "state",
+          "required": false,
+          "summary": "Expected target state: visible, attached, hidden, or detached."
+        },
+        {
+          "kind": "string",
+          "name": "text",
+          "required": false,
+          "summary": "Text substring to wait for in the page."
+        },
+        {
+          "kind": "string",
+          "name": "url",
+          "required": false,
+          "summary": "URL substring to wait for."
+        },
+        {
+          "kind": "boolean",
+          "name": "load",
+          "required": false,
+          "summary": "Wait for document load completion."
+        },
+        {
+          "kind": "string",
+          "name": "fn",
+          "required": false,
+          "summary": "JavaScript predicate expression returning truthy when done; runs in the isolated world."
+        },
+        {
+          "kind": "string",
+          "name": "world",
+          "required": false,
+          "summary": "Where the script runs: isolated (default, invisible to the page) or main (shares the page's globals; pages can detect it)."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Wait for an element state, text, URL, load, or predicate."
+    },
+    {
+      "method": "page.eval",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "expression",
+          "required": true,
+          "summary": "JavaScript expression to evaluate."
+        },
+        {
+          "kind": "string",
+          "name": "world",
+          "required": false,
+          "summary": "Where the script runs: isolated (default, invisible to the page) or main (shares the page's globals; pages can detect it)."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Evaluate a JavaScript expression in the page's isolated world: it sees the DOM, not page variables."
+    },
+    {
+      "method": "page.screenshot",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "outputPath",
+          "required": false,
+          "summary": "Destination PNG file path."
+        },
+        {
+          "kind": "boolean",
+          "name": "fullPage",
+          "required": false,
+          "summary": "Capture beyond the viewport."
+        },
+        {
+          "kind": "boolean",
+          "name": "inline",
+          "required": false,
+          "summary": "Return base64 image data inline instead of a file path."
+        }
+      ],
+      "summary": "Capture a PNG screenshot of the page."
+    },
+    {
+      "method": "page.get",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "property",
+          "required": true,
+          "summary": "Property name: url, title, text, value, html, attr, or count."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": false,
+          "summary": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "string",
+          "name": "attribute",
+          "required": false,
+          "summary": "Attribute name when property is attr."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        }
+      ],
+      "summary": "Read a property of the page or an element."
+    },
+    {
+      "method": "page.back",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Navigate back in session history."
+    },
+    {
+      "method": "page.forward",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Navigate forward in session history."
+    },
+    {
+      "method": "page.reload",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Reload the current page."
+    },
+    {
+      "method": "tab.list",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        }
+      ],
+      "summary": "List open tabs in the session."
+    },
+    {
+      "method": "tab.new",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "url",
+          "required": false,
+          "summary": "Optional URL to open (http, https, or about:blank)."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Open a new tab and make it active."
+    },
+    {
+      "method": "tab.switch",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": true,
+          "summary": "Tab identifier to make active, such as t2."
+        }
+      ],
+      "summary": "Switch the active tab in the session."
+    },
+    {
+      "method": "tab.close",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        }
+      ],
+      "summary": "Close a tab in the session."
+    },
+    {
+      "method": "dialog.status",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        }
+      ],
+      "summary": "Show the JavaScript dialog that blocks a tab, if any."
+    },
+    {
+      "method": "dialog.accept",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "text",
+          "required": false,
+          "summary": "Answer to a prompt() dialog."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Accept the open JavaScript dialog."
+    },
+    {
+      "method": "dialog.dismiss",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        }
+      ],
+      "summary": "Dismiss the open JavaScript dialog."
+    },
+    {
+      "method": "cookie.list",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "domain",
+          "required": false,
+          "summary": "Keep only cookies of this host and its subdomains."
+        },
+        {
+          "kind": "boolean",
+          "name": "showValues",
+          "required": false,
+          "summary": "Show cookie values instead of [REDACTED]."
+        }
+      ],
+      "summary": "List browser cookies; values stay redacted unless asked for."
+    },
+    {
+      "method": "cookie.set",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "name",
+          "required": true,
+          "summary": "Cookie name."
+        },
+        {
+          "kind": "string",
+          "name": "value",
+          "required": true,
+          "summary": "Cookie value."
+        },
+        {
+          "kind": "string",
+          "name": "url",
+          "required": false,
+          "summary": "URL the cookie belongs to. Defaults to the tab's URL."
+        },
+        {
+          "kind": "string",
+          "name": "domain",
+          "required": false,
+          "summary": "Cookie domain, instead of a URL."
+        },
+        {
+          "kind": "string",
+          "name": "path",
+          "required": false,
+          "summary": "Cookie path."
+        },
+        {
+          "kind": "boolean",
+          "name": "secure",
+          "required": false,
+          "summary": "Send only over HTTPS."
+        },
+        {
+          "kind": "boolean",
+          "name": "httpOnly",
+          "required": false,
+          "summary": "Hide the cookie from page scripts."
+        },
+        {
+          "kind": "string",
+          "name": "sameSite",
+          "required": false,
+          "summary": "SameSite: Strict, Lax, or None."
+        }
+      ],
+      "summary": "Set a cookie."
+    },
+    {
+      "method": "cookie.delete",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "name",
+          "required": true,
+          "summary": "Cookie name."
+        },
+        {
+          "kind": "string",
+          "name": "url",
+          "required": false,
+          "summary": "URL the cookie belongs to. Defaults to the tab's URL."
+        },
+        {
+          "kind": "string",
+          "name": "domain",
+          "required": false,
+          "summary": "Cookie domain, instead of a URL."
+        },
+        {
+          "kind": "string",
+          "name": "path",
+          "required": false,
+          "summary": "Cookie path."
+        }
+      ],
+      "summary": "Delete cookies by name."
+    },
+    {
+      "method": "cookie.clear",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        }
+      ],
+      "summary": "Delete every browser cookie of the session."
+    },
+    {
+      "method": "storage.list",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "boolean",
+          "name": "sessionStorage",
+          "required": false,
+          "summary": "Use sessionStorage instead of localStorage."
+        }
+      ],
+      "summary": "List the Web Storage entries of the tab's origin."
+    },
+    {
+      "method": "storage.get",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "boolean",
+          "name": "sessionStorage",
+          "required": false,
+          "summary": "Use sessionStorage instead of localStorage."
+        },
+        {
+          "kind": "string",
+          "name": "key",
+          "required": true,
+          "summary": "Storage key."
+        }
+      ],
+      "summary": "Read one Web Storage value."
+    },
+    {
+      "method": "storage.set",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "boolean",
+          "name": "sessionStorage",
+          "required": false,
+          "summary": "Use sessionStorage instead of localStorage."
+        },
+        {
+          "kind": "string",
+          "name": "key",
+          "required": true,
+          "summary": "Storage key."
+        },
+        {
+          "kind": "string",
+          "name": "value",
+          "required": true,
+          "summary": "Value to store."
+        }
+      ],
+      "summary": "Write one Web Storage value."
+    },
+    {
+      "method": "storage.delete",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "boolean",
+          "name": "sessionStorage",
+          "required": false,
+          "summary": "Use sessionStorage instead of localStorage."
+        },
+        {
+          "kind": "string",
+          "name": "key",
+          "required": true,
+          "summary": "Storage key."
+        }
+      ],
+      "summary": "Remove one Web Storage key."
+    },
+    {
+      "method": "storage.clear",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "boolean",
+          "name": "sessionStorage",
+          "required": false,
+          "summary": "Use sessionStorage instead of localStorage."
+        }
+      ],
+      "summary": "Remove every Web Storage entry of the tab's origin."
+    },
+    {
+      "method": "download.list",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        }
+      ],
+      "summary": "List the downloads of the session."
+    },
+    {
+      "method": "download.wait",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        },
+        {
+          "kind": "string",
+          "name": "saveAs",
+          "required": false,
+          "summary": "Absolute path the finished file is moved to."
+        }
+      ],
+      "summary": "Wait for the next download to finish."
+    },
+    {
+      "method": "page.upload",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": true,
+          "summary": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "stringList",
+          "name": "files",
+          "required": true,
+          "summary": "Absolute paths of readable regular files."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Set the files of a file input."
+    },
+    {
+      "method": "page.pdf",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "outputPath",
+          "required": false,
+          "summary": "Destination PDF file path."
+        },
+        {
+          "kind": "boolean",
+          "name": "landscape",
+          "required": false,
+          "summary": "Use landscape orientation."
+        },
+        {
+          "kind": "boolean",
+          "name": "background",
+          "required": false,
+          "summary": "Print background graphics."
+        },
+        {
+          "kind": "boolean",
+          "name": "inline",
+          "required": false,
+          "summary": "Also return the PDF bytes in base64."
+        }
+      ],
+      "summary": "Print the page to a PDF file."
+    },
+    {
+      "method": "network.list",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "integer",
+          "name": "status",
+          "required": false,
+          "summary": "Keep only this HTTP status."
+        },
+        {
+          "kind": "string",
+          "name": "url",
+          "required": false,
+          "summary": "Keep only URLs that contain this text."
+        },
+        {
+          "kind": "integer",
+          "name": "limit",
+          "required": false,
+          "summary": "Keep only the newest entries, from 1 to 500."
+        },
+        {
+          "kind": "boolean",
+          "name": "showSensitive",
+          "required": false,
+          "summary": "Show Authorization, Cookie, Set-Cookie, and API key headers instead of [REDACTED]."
+        }
+      ],
+      "summary": "List the network requests a tab made; credential headers stay redacted."
+    },
+    {
+      "method": "network.clear",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        }
+      ],
+      "summary": "Forget the recorded network requests of a tab."
+    },
+    {
+      "method": "console.list",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "level",
+          "required": false,
+          "summary": "Keep only this level: debug, log, info, warning, or error."
+        },
+        {
+          "kind": "integer",
+          "name": "limit",
+          "required": false,
+          "summary": "Keep only the newest entries, from 1 to 500."
+        }
+      ],
+      "summary": "List the console messages and uncaught exceptions of a tab. Page messages are recorded only while `console.capture` is on; browser log entries always are."
+    },
+    {
+      "method": "console.clear",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        }
+      ],
+      "summary": "Forget the recorded console messages of a tab."
+    },
+    {
+      "method": "route.add",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "pattern",
+          "required": true,
+          "summary": "URL glob; * matches any text, the rest matches itself."
+        },
+        {
+          "kind": "string",
+          "name": "action",
+          "required": true,
+          "summary": "What to do: block, mock, or continue."
+        },
+        {
+          "kind": "integer",
+          "name": "status",
+          "required": false,
+          "summary": "Mock response status (default 200)."
+        },
+        {
+          "kind": "string",
+          "name": "body",
+          "required": false,
+          "summary": "Mock response body."
+        },
+        {
+          "kind": "string",
+          "name": "contentType",
+          "required": false,
+          "summary": "Mock response content type."
+        },
+        {
+          "kind": "stringList",
+          "name": "headers",
+          "required": false,
+          "summary": "Mock response headers as Name:Value."
+        }
+      ],
+      "summary": "Intercept the tab's requests whose URL matches a glob."
+    },
+    {
+      "method": "route.list",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        }
+      ],
+      "summary": "List the request interception rules of a tab."
+    },
+    {
+      "method": "route.remove",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "id",
+          "required": true,
+          "summary": "Rule id, such as r1."
+        }
+      ],
+      "summary": "Remove one request interception rule."
+    },
+    {
+      "method": "route.clear",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        }
+      ],
+      "summary": "Remove every request interception rule of a tab."
+    },
+    {
+      "method": "emulate.viewport",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "integer",
+          "name": "width",
+          "required": true,
+          "summary": "Width in CSS pixels."
+        },
+        {
+          "kind": "integer",
+          "name": "height",
+          "required": true,
+          "summary": "Height in CSS pixels."
+        },
+        {
+          "kind": "number",
+          "name": "scale",
+          "required": false,
+          "summary": "Device scale factor (default 1)."
+        },
+        {
+          "kind": "boolean",
+          "name": "mobile",
+          "required": false,
+          "summary": "Emulate a mobile device."
+        }
+      ],
+      "summary": "Override the viewport size of a tab."
+    },
+    {
+      "method": "emulate.ua",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "userAgent",
+          "required": true,
+          "summary": "User agent string."
+        }
+      ],
+      "summary": "Override the user agent of a tab."
+    },
+    {
+      "method": "emulate.reset",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        }
+      ],
+      "summary": "Remove the viewport and user agent overrides of a tab."
+    },
+    {
+      "method": "events.list",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "integer",
+          "name": "since",
+          "required": false,
+          "summary": "Only events with a larger seq."
+        },
+        {
+          "kind": "integer",
+          "name": "limit",
+          "required": false,
+          "summary": "Return at most this many events."
+        },
+        {
+          "kind": "stringList",
+          "name": "kinds",
+          "required": false,
+          "summary": "Event kinds to keep, such as navigated or consoleAdded."
+        }
+      ],
+      "summary": "List the recent events of a session."
+    },
+    {
+      "method": "events.subscribe",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "integer",
+          "name": "since",
+          "required": false,
+          "summary": "Replay retained events with a larger seq first."
+        },
+        {
+          "kind": "stringList",
+          "name": "kinds",
+          "required": false,
+          "summary": "Event kinds to keep, such as navigated or consoleAdded."
+        },
+        {
+          "kind": "integer",
+          "name": "maxEvents",
+          "required": false,
+          "summary": "End after this many events."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "End after this many milliseconds."
+        }
+      ],
+      "summary": "Stream the events of a session as NDJSON on this connection."
+    },
+    {
+      "method": "control.status",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "owner",
+          "required": false,
+          "summary": "Owner token of the person in control: 1 to 64 letters, digits, dot, underscore, or hyphen."
+        }
+      ],
+      "summary": "Show who controls the session: the agent or a person."
+    },
+    {
+      "method": "control.requestHuman",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "reason",
+          "required": false,
+          "summary": "Why a person is needed."
+        }
+      ],
+      "summary": "Ask a person to take control of the session."
+    },
+    {
+      "method": "control.takeover",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "owner",
+          "required": false,
+          "summary": "Owner token of the person in control: 1 to 64 letters, digits, dot, underscore, or hyphen."
+        },
+        {
+          "kind": "boolean",
+          "name": "headed",
+          "required": false,
+          "summary": "Relaunch a headless session with a browser window first."
+        }
+      ],
+      "summary": "Give control of the session to a person."
+    },
+    {
+      "method": "control.handback",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "owner",
+          "required": false,
+          "summary": "Owner token of the person in control: 1 to 64 letters, digits, dot, underscore, or hyphen."
+        },
+        {
+          "kind": "boolean",
+          "name": "force",
+          "required": false,
+          "summary": "Release the lease whoever holds it, to recover one left behind."
+        }
+      ],
+      "summary": "Return control of the session to the agent and clear element refs."
+    },
+    {
+      "method": "control.waitHumanDone",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Wait until the agent controls the session again."
+    },
+    {
+      "method": "control.humanInput",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "owner",
+          "required": true,
+          "summary": "Owner token given at takeover."
+        },
+        {
+          "kind": "string",
+          "name": "action",
+          "required": true,
+          "summary": "click, fill, type, press, navigate, back, forward, reload, tabSwitch, mouseClick, mouseScroll, select, insertText, mouseMove, or mouseDrag."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": false,
+          "summary": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "string",
+          "name": "text",
+          "required": false,
+          "summary": "Text for fill, type, and insertText. Never logged or broadcast."
+        },
+        {
+          "kind": "string",
+          "name": "key",
+          "required": false,
+          "summary": "Key name or combination for press."
+        },
+        {
+          "kind": "string",
+          "name": "url",
+          "required": false,
+          "summary": "URL for navigate."
+        },
+        {
+          "kind": "number",
+          "name": "x",
+          "required": false,
+          "summary": "Viewport X coordinate in CSS pixels for mouseClick, mouseScroll, mouseMove, and mouseDrag."
+        },
+        {
+          "kind": "number",
+          "name": "y",
+          "required": false,
+          "summary": "Viewport Y coordinate in CSS pixels for mouseClick, mouseScroll, mouseMove, and mouseDrag."
+        },
+        {
+          "kind": "number",
+          "name": "deltaY",
+          "required": false,
+          "summary": "Vertical wheel delta in CSS pixels for mouseScroll."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        },
+        {
+          "kind": "stringList",
+          "name": "values",
+          "required": false,
+          "summary": "Option values or labels for select. Never logged or broadcast."
+        },
+        {
+          "kind": "string",
+          "name": "button",
+          "required": false,
+          "summary": "Mouse button for mouseClick: left, middle, or right."
+        },
+        {
+          "kind": "integer",
+          "name": "clickCount",
+          "required": false,
+          "summary": "Number of clicks for mouseClick: 1 or 2."
+        },
+        {
+          "kind": "number",
+          "name": "toX",
+          "required": false,
+          "summary": "Viewport X coordinate in CSS pixels where mouseDrag ends."
+        },
+        {
+          "kind": "number",
+          "name": "toY",
+          "required": false,
+          "summary": "Viewport Y coordinate in CSS pixels where mouseDrag ends."
+        }
+      ],
+      "summary": "Run one action of the person who holds the control lease."
+    },
+    {
+      "method": "page.screencast",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "action",
+          "required": true,
+          "summary": "Screencast action: start, stop, or frame."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "integer",
+          "name": "maxWidth",
+          "required": false,
+          "summary": "Maximum frame width in pixels."
+        },
+        {
+          "kind": "integer",
+          "name": "maxHeight",
+          "required": false,
+          "summary": "Maximum frame height in pixels."
+        },
+        {
+          "kind": "integer",
+          "name": "quality",
+          "required": false,
+          "summary": "JPEG/PNG quality hint from 1 to 100."
+        }
+      ],
+      "summary": "Control pixel screencast streaming for a tab and read the latest frame."
+    },
+    {
+      "method": "network.har",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "path",
+          "required": false,
+          "summary": "Output HAR 1.2 file path. Defaults to the session artifacts directory."
+        },
+        {
+          "kind": "boolean",
+          "name": "showSensitive",
+          "required": false,
+          "summary": "Include credential headers and cookies instead of [REDACTED]."
+        }
+      ],
+      "summary": "Export recorded network activity of a tab as HAR 1.2 JSON."
+    },
+    {
+      "method": "trace.start",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "stringList",
+          "name": "categories",
+          "required": false,
+          "summary": "Chromium trace categories to record."
+        }
+      ],
+      "summary": "Start recording a Chromium trace for the session."
+    },
+    {
+      "method": "trace.stop",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "path",
+          "required": false,
+          "summary": "Output trace JSON file path. Defaults to the session artifacts directory."
+        }
+      ],
+      "summary": "Stop Chromium tracing and write the trace JSON file."
+    },
+    {
+      "method": "record.start",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        }
+      ],
+      "summary": "Start recording agent actions in the session."
+    },
+    {
+      "method": "record.stop",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "path",
+          "required": false,
+          "summary": "Output recording JSON file path. Defaults to the session artifacts directory."
+        }
+      ],
+      "summary": "Stop action recording and write the replayable recording file."
+    },
+    {
+      "method": "record.status",
+      "mutating": false,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        }
+      ],
+      "summary": "Show whether action recording is active and how many steps are recorded."
+    },
+    {
+      "method": "page.hover",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": true,
+          "summary": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Move the pointer over an element."
+    },
+    {
+      "method": "page.select",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": true,
+          "summary": "Target @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "stringList",
+          "name": "values",
+          "required": true,
+          "summary": "Option values or labels to select; more than one needs a multiple select."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Select options of a select element by value or label."
+    },
+    {
+      "method": "page.drag",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "source",
+          "required": true,
+          "summary": "Element to drag: @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "string",
+          "name": "destination",
+          "required": true,
+          "summary": "Element to drop on: @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"]."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Drag one element onto another."
+    },
+    {
+      "method": "page.scroll",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "string",
+          "name": "target",
+          "required": false,
+          "summary": "Optional @eN ref, css=<selector>, text=<text>, or role=<role>[name=\"…\"] to scroll over. Not together with x and y."
+        },
+        {
+          "kind": "number",
+          "name": "x",
+          "required": false,
+          "summary": "Viewport X coordinate in CSS pixels. Needs y; defaults to the viewport center."
+        },
+        {
+          "kind": "number",
+          "name": "y",
+          "required": false,
+          "summary": "Viewport Y coordinate in CSS pixels. Needs x; defaults to the viewport center."
+        },
+        {
+          "kind": "number",
+          "name": "deltaX",
+          "required": false,
+          "summary": "Horizontal wheel delta in CSS pixels. Defaults to 0."
+        },
+        {
+          "kind": "number",
+          "name": "deltaY",
+          "required": false,
+          "summary": "Vertical wheel delta in CSS pixels. Defaults to 400 when deltaX is not given either."
+        },
+        {
+          "kind": "integer",
+          "name": "expectedGeneration",
+          "required": false,
+          "summary": "Expected snapshot generation."
+        },
+        {
+          "kind": "boolean",
+          "name": "includeSnapshot",
+          "required": false,
+          "summary": "Include the post-action snapshot."
+        },
+        {
+          "kind": "integer",
+          "name": "timeoutMs",
+          "required": false,
+          "summary": "Timeout in milliseconds."
+        }
+      ],
+      "summary": "Turn the mouse wheel over an element, a viewport point, or the page."
+    },
+    {
+      "method": "console.capture",
+      "mutating": true,
+      "parameters": [
+        {
+          "kind": "string",
+          "name": "session",
+          "required": true,
+          "summary": "Session name."
+        },
+        {
+          "kind": "string",
+          "name": "tab",
+          "required": false,
+          "summary": "Target tab identifier, such as t1. Defaults to the active tab."
+        },
+        {
+          "kind": "boolean",
+          "name": "enabled",
+          "required": true,
+          "summary": "True turns capture on, false turns it off."
+        }
+      ],
+      "summary": "Turn page console and exception capture of a tab on or off. On enables the CDP Runtime domain, which pages can detect; it is off by default."
+    }
+  ],
+  "envelope": {
+    "errorFields": [
+      "code",
+      "message",
+      "hint",
+      "retryable",
+      "details"
+    ],
+    "fields": [
+      "v",
+      "ok",
+      "command",
+      "data",
+      "error"
+    ],
+    "v": 1
+  },
+  "errorCodes": [
+    {
+      "code": "action_failed",
+      "exitCode": 1
+    },
+    {
+      "code": "internal_error",
+      "exitCode": 1
+    },
+    {
+      "code": "invalid_arguments",
+      "exitCode": 2
+    },
+    {
+      "code": "timeout",
+      "exitCode": 3
+    },
+    {
+      "code": "stale_ref",
+      "exitCode": 4
+    },
+    {
+      "code": "target_not_found",
+      "exitCode": 4
+    },
+    {
+      "code": "navigation_failed",
+      "exitCode": 5
+    },
+    {
+      "code": "policy_blocked",
+      "exitCode": 6
+    },
+    {
+      "code": "human_required",
+      "exitCode": 7
+    },
+    {
+      "code": "session_not_found",
+      "exitCode": 8
+    },
+    {
+      "code": "profile_in_use",
+      "exitCode": 8
+    },
+    {
+      "code": "browser_crashed",
+      "exitCode": 9
+    },
+    {
+      "code": "browser_not_found",
+      "exitCode": 9
+    },
+    {
+      "code": "engine_error",
+      "exitCode": 9
+    },
+    {
+      "code": "daemon_unreachable",
+      "exitCode": 10
+    },
+    {
+      "code": "protocol_mismatch",
+      "exitCode": 10
+    },
+    {
+      "code": "interrupted",
+      "exitCode": 130
+    },
+    {
+      "code": "busy",
+      "exitCode": 8
+    }
+  ],
+  "exitCodes": [
+    {
+      "code": 0,
+      "name": "success"
+    },
+    {
+      "code": 1,
+      "name": "actionFailed"
+    },
+    {
+      "code": 2,
+      "name": "usage"
+    },
+    {
+      "code": 3,
+      "name": "timeout"
+    },
+    {
+      "code": 4,
+      "name": "targetNotFound"
+    },
+    {
+      "code": 5,
+      "name": "navigation"
+    },
+    {
+      "code": 6,
+      "name": "policyBlocked"
+    },
+    {
+      "code": 7,
+      "name": "humanRequired"
+    },
+    {
+      "code": 8,
+      "name": "session"
+    },
+    {
+      "code": 9,
+      "name": "browser"
+    },
+    {
+      "code": 10,
+      "name": "daemon"
+    },
+    {
+      "code": 130,
+      "name": "interrupted"
+    }
+  ],
+  "protocolVersion": 1,
+  "schemaVersion": 2
+}

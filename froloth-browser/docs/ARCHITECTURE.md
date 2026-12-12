@@ -435,8 +435,8 @@ from it. Planned: MCP tool schemas and generated documentation from the same tab
 
 `froloth-browser mcp`, a stdio MCP server with one tool per catalog command, was removed in BH-7.4b.
 `browserctl mcp` serves BrowserHub's single `browser` tool, whose `automated_chrome` engine runs in the
-daemon on the same sessions. `ABMCP` stays as a library only because `browserctl schema` still prints its
-tool catalog in the frozen schema v1.
+daemon on the same sessions. `ABMCP` was removed in BH-7.5 together with the MCP tool catalog of the schema
+(schema v2, `Tests/Fixtures/schema-v2.json`).
 
 ### Security and isolation
 
@@ -571,7 +571,7 @@ the same flow.
 ```
 browserctl (exe) ──▶ AutomatedChromeCLI ──▶ ABClient ──▶ ABProtocol ──▶ ABCore
         │                 ├──▶ ArgumentParser, ABSystem, ABTransport, ABChromium (install), TerminalDriver
-        │                 └──▶ ABTUI (──▶ TerminalUI), ABMCP (schema only) ──▶ ABProtocol, ABCore
+        │                 └──▶ ABTUI (──▶ TerminalUI)
         └──▶ HubDaemon ──▶ BrowserKit (daemon, FIFO queue, command-line routing; no NIO)
                 └──▶ ABDaemon ──▶ ABChromium ──▶ ABCDP ──▶ ABTransport ──▶ NIO
                                 └──▶ ABProtocol, ABSystem, ABTransport
@@ -590,7 +590,6 @@ browserctl (exe) ──▶ AutomatedChromeCLI ──▶ ABClient ──▶ ABPro
 | `ABFixtureServer` | Test support | Local HTTP server (`NIOHTTP1`) and fixture pages. |
 | `ab-fake-browser` | Test support | An executable that answers on the DevTools pipe like a browser (`Browser.getVersion`, `Browser.close`, an empty result for anything else). Daemon and session tests run with it where no browser can start. |
 | `ABTUI` | Pure views | Browser TUI views, `@Bindable` stores, and semantic/pixel takeover helpers built on standalone `TerminalUI`. Imports only `Foundation`, `Observation`, `Synchronization`, `ABCore`, `ABProtocol`, and `TerminalUI`. |
-| `ABMCP` | Boundary (Phase 3) | Stdio MCP server generated from `CommandCatalog`, driving the `browserctl` daemon through `ABClient`. |
 
 `ABTransport` was added during M1.0: three targets need the same NIO framing code.
 

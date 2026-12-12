@@ -194,7 +194,8 @@ struct LoginAndCommandsEndToEndTests {
             #expect(await CLI.waitUntilGone(pid: Int(firstPID), within: .seconds(10)) != nil)
 
             // Reopen the same persistent profile: cookie keeps the session signed in.
-            #expect(try cli.run("session", "open", "--profile", "work").status == 0)
+            let reopened = try cli.run("session", "open", "--profile", "work")
+            #expect(reopened.status == 0, "stderr: \(reopened.stderr)")
             #expect(try cli.run("open", server.url("/dashboard")).status == 0)
             #expect(try cli.run("get", "text", "css=#welcome").stdout == "Welcome, agent@example.test\n")
 

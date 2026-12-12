@@ -3,7 +3,7 @@ import ABProtocol
 import Foundation
 import Testing
 
-/// `Tests/Fixtures/schema-v1.json` is the frozen v1 contract. These checks fail when the catalog, the exit
+/// `Tests/Fixtures/schema-v2.json` is the frozen v2 contract. These checks fail when the catalog, the exit
 /// codes, the error codes, or the protocol version drift from it; `browserctl schema` must print the
 /// fixture byte for byte (checked end to end).
 @Suite struct SchemaFreezeTests {
@@ -11,7 +11,7 @@ import Testing
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("Fixtures/schema-v1.json")
+            .appendingPathComponent("Fixtures/schema-v2.json")
     }
 
     private static func load() throws -> FrozenSchema {
@@ -30,7 +30,7 @@ import Testing
 
     @Test func versionsAndEnvelopeMatchTheFrozenSchema() throws {
         let schema = try Self.load()
-        #expect(schema.schemaVersion == 1)
+        #expect(schema.schemaVersion == 2)
         #expect(schema.protocolVersion == ProtocolVersion.current)
         #expect(schema.envelope.v == CLIEnvelope.schemaVersion)
         #expect(schema.envelope.fields == ["v", "ok", "command", "data", "error"])
@@ -60,27 +60,14 @@ import Testing
         }
     }
 
-    @Test func mcpToolsMirrorTheCatalogCommands() throws {
-        let schema = try Self.load()
-        let toolNames = schema.mcpTools.compactMap { $0["name"]?.stringValue }
-        #expect(toolNames == schema.commands.compactMap(\.mcpTool))
-        for command in schema.commands {
-            let expected = String(command.method.map { $0 == "." ? "_" : $0 })
-            let isTool = command.method != RPCMethod.hello.rawValue
-                && command.method != RPCMethod.eventsSubscribe.rawValue
-            #expect(command.mcpTool == (isTool ? expected : nil), "\(command.method)")
-        }
-        for tool in schema.mcpTools {
-            #expect(tool["inputSchema"]?["additionalProperties"] == false)
-        }
-    }
-
     @Test func theFixtureIsCanonicalJSONWithATrailingLineBreak() throws {
         let data = try Data(contentsOf: Self.fixtureURL)
         let text = try #require(String(bytes: data, encoding: .utf8))
         #expect(text.hasSuffix("}\n"))
         #expect(!text.hasSuffix("\n\n"))
         #expect(!text.contains("\" :"))
+        // Version 2 has no MCP tools: `browserctl mcp` serves only BrowserHub's `browser` tool.
+        #expect(!text.contains("\"mcpTool"))
         // No home-directory path may leak into the contract.
         #expect(!text.contains("/" + "Users" + "/"))
     }
@@ -113,11 +100,10 @@ private struct FrozenCommand: Decodable {
     var method: String
     var summary: String
     var mutating: Bool
-    var mcpTool: String?
     var parameters: [FrozenParameter]
 }
 
-/// The decoded `schema-v1.json`.
+/// The decoded `schema-v2.json`.
 private struct FrozenSchema: Decodable {
     var schemaVersion: Int
     var protocolVersion: Int
@@ -125,5 +111,4 @@ private struct FrozenSchema: Decodable {
     var exitCodes: [FrozenExitCode]
     var errorCodes: [FrozenErrorCode]
     var commands: [FrozenCommand]
-    var mcpTools: [JSONValue]
 }

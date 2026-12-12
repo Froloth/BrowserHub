@@ -20,6 +20,10 @@ enum ProfileMigration {
         case .free(let held): lock = held
         case .heldByRetiredDaemon:
             return ["not copying \(pending.count) profile(s) from \(retiredHome): a froloth-browserd still runs there"]
+        case .unknown(let error):
+            return [
+                "not copying \(pending.count) profile(s) from \(retiredHome): cannot check its daemon lock: \(error)"
+            ]
         }
         defer { withExtendedLifetime(lock) {} }
         return pending.map { name in
@@ -41,25 +45,36 @@ enum ProfileMigration {
         let manager = FileManager.default
         guard !manager.fileExists(atPath: paths.profileDirectory(profile)) else { return }
         guard manager.fileExists(atPath: retiredHome + "/profiles/" + profile.rawValue) else { return }
-        for line in copyProfiles(from: retiredHome, to: paths.profilesDirectory) { Daemon.log(line) }
+        let lines = copyProfiles(from: retiredHome, to: paths.profilesDirectory)
+        for line in lines { Daemon.log(line) }
         guard !manager.fileExists(atPath: paths.profileDirectory(profile)) else { return }
         throw ABError(
             .profileInUse,
             "profile \(profile.rawValue) is still only in the retired froloth-browser home \(retiredHome)",
             hint: "stop the old froloth-browserd (froloth-browser daemon stop from the old build, or quit it), "
-                + "then retry; the profile is copied on the next try")
+                + "then retry; the profile is copied on the next try",
+            details: ["copy": .array(lines.map(JSONValue.string))])
     }
 
     private enum RetiredLock {
         case free(FileLock?)
         case heldByRetiredDaemon
+        /// The lock could not be opened or tried; nothing is copied, and the error says why.
+        case unknown(SystemError)
     }
 
+    /// Tries the retired daemon's lock. Right after this process released a lock on that file itself, the try can
+    /// still find it held for a moment while another thread spawns a child: macOS copies the descriptor table into
+    /// the child until its exec closes them. The refusal then asks to retry, which succeeds.
     private static func retiredDaemonLock(_ retiredHome: String) -> RetiredLock {
         let path = AppPaths.retiredInstanceLockPath(home: retiredHome)
         // No lock file: no froloth-browserd ever ran there, so none runs now.
         guard FileManager.default.fileExists(atPath: path) else { return .free(nil) }
-        guard let held = try? FileLock.tryAcquire(path: path) else { return .heldByRetiredDaemon }
-        return .free(held)
+        do {
+            guard let held = try FileLock.tryAcquire(path: path) else { return .heldByRetiredDaemon }
+            return .free(held)
+        } catch {
+            return .unknown(error)
+        }
     }
 }

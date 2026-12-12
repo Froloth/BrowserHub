@@ -1,17 +1,17 @@
 import ABCore
-import ABMCP
 import ABProtocol
 import ArgumentParser
 import Foundation
 
-/// `browserctl schema`: the frozen v1 contract of the CLI, the daemon methods, and the MCP tools.
+/// `browserctl schema`: the frozen v2 contract of the automated Chrome commands and the daemon methods.
 ///
 /// The text form is canonical JSON (sorted keys, two-space indent, one trailing line break) and is
-/// committed as `Tests/Fixtures/schema-v1.json`; a change to it is a contract change.
+/// committed as `Tests/Fixtures/schema-v2.json`; a change to it is a contract change. Version 2 (BH-7.5) is
+/// version 1 without the MCP tools of the removed `froloth-browser mcp` (`mcpTools` and each command's `mcpTool`).
 struct SchemaCommand: ABCommand {
     static let configuration = CommandConfiguration(
         commandName: "schema",
-        abstract: "Emit the canonical CLI and MCP schema JSON document."
+        abstract: "Emit the canonical schema JSON document of the commands and daemon methods."
     )
     static let commandName = "schema"
     @OptionGroup var options: GlobalOptions
@@ -53,12 +53,10 @@ struct SchemaDocument: Encodable {
         var method: String
         var summary: String
         var mutating: Bool
-        /// The MCP tool name, or nil for a method that is not a tool.
-        var mcpTool: String?
         var parameters: [Parameter]
     }
 
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     var schemaVersion: Int
     var protocolVersion: Int
@@ -66,7 +64,6 @@ struct SchemaDocument: Encodable {
     var exitCodes: [ExitCodeEntry]
     var errorCodes: [ErrorCodeEntry]
     var commands: [Command]
-    var mcpTools: [JSONValue]
 
     static func current() -> Self {
         Self(
@@ -77,15 +74,12 @@ struct SchemaDocument: Encodable {
                 errorFields: ["code", "message", "hint", "retryable", "details"]),
             exitCodes: ExitCode.allCases.map { ExitCodeEntry(name: "\($0)", code: $0.rawValue) },
             errorCodes: ErrorCode.allCases.map { ErrorCodeEntry(code: $0.rawValue, exitCode: $0.exitCode.rawValue) },
-            commands: CommandCatalog.all.map(command),
-            mcpTools: MCPToolCatalog.tools())
+            commands: CommandCatalog.all.map(command))
     }
 
     private static func command(_ descriptor: CommandDescriptor) -> Command {
-        let isTool = !MCPToolCatalog.excludedMethods.contains(descriptor.method)
-        return Command(
+        Command(
             method: descriptor.method.rawValue, summary: descriptor.summary, mutating: descriptor.isMutating,
-            mcpTool: isTool ? MCPToolCatalog.toolName(for: descriptor.method) : nil,
             parameters: descriptor.parameters.map { parameter in
                 Parameter(
                     name: parameter.name, kind: kindName(parameter.kind), required: parameter.isRequired,
