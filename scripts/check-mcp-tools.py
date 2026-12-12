@@ -5,6 +5,7 @@ The mac-cu definition comes from mac-pilot `main` main.swift: its schema helpers
 and run as a Swift script that prints the JSON, so nothing of mac-cu is built or started and no daemon is reached.
 browserctl answers initialize and tools/list without starting its daemon (only tools/call does).
 Usage: scripts/check-mcp-tools.py [--mac-pilot /path/to/mac-pilot] [--ref main]
+--mac-pilot defaults to the sibling checkout ../mac-pilot; a worktree without that sibling must pass it.
 """
 import argparse, json, subprocess, sys, tempfile
 from pathlib import Path
@@ -45,9 +46,14 @@ def browserhub_tools():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mac-pilot", default="/Users/oozoofrog/develop/plugins/mac-pilot")
+    ap.add_argument("--mac-pilot", help="mac-pilot checkout (default: the sibling ../mac-pilot)")
     ap.add_argument("--ref", default="main")
     a = ap.parse_args()
+    if a.mac_pilot is None:
+        sibling = ROOT.parent / "mac-pilot"
+        if not (sibling / ".git").exists():
+            ap.error(f"no sibling mac-pilot checkout at {sibling}; pass --mac-pilot")
+        a.mac_pilot = str(sibling)
     theirs = mac_cu_browser(a.mac_pilot, a.ref)
     init, tools = browserhub_tools()
     fails = []
