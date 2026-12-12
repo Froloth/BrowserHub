@@ -22,15 +22,12 @@ Every command takes `--session <name>` (default `$FROLOTH_BROWSER_SESSION`, then
 
 ## Build and install
 
-Requirements: macOS 15 or later with Xcode (Swift 6.2), and the sibling `TerminalUI` package (see
-`Package.swift`). Build outputs go to `eyebuild`-managed directories; do not create `.build/` inside the
-repository.
+Requirements: macOS 26 with Xcode (Swift 6.2). Since BH-7.3 the BrowserHub root `Package.swift` builds
+these targets; run the commands below from the repository root. `TerminalUI` resolves from its Git tag, or
+from `TERMINAL_UI_PATH` for local development. Build outputs go to `eyebuild`-managed directories; do not
+create `.build/` inside the repository.
 
 ```bash
-# Xcode (primary): shared scheme "FrolothBrowser" builds froloth-browser, froloth-browserd, and ab-fake-browser
-eyebuild xcode-check FrolothBrowser.xcworkspace
-xed FrolothBrowser.xcworkspace
-
 # Command line
 export TMPDIR="$(eyebuild dir tmp)"
 eyebuild swift dev -- build
@@ -40,8 +37,11 @@ AB="$(eyebuild swift dev -- build --show-bin-path | tail -1)/froloth-browser"
 scripts/package-release.sh [--version X.Y.Z] [--output DIR] [--keep-build]
 ```
 
-Keep `froloth-browser` and `froloth-browserd` in the same directory: the CLI starts the daemon from its own
-directory and never searches `PATH`. Another project also ships an `froloth-browser` executable through npm
+Keep `froloth-browser` and `browserctl` in the same directory: the CLI starts `browserctl daemon` from its own
+directory and never searches `PATH`. The daemon is shared with `browserctl`; its home is `BROWSERHUB_HOME`
+(default `~/Library/Application Support/BrowserHub`). `FROLOTH_BROWSER_HOME`, `FROLOTH_BROWSER_SOCKET` and the
+`FROLOTH_BROWSER_*_IDLE_SECONDS` variables are no longer read: setting one is an error that names its
+replacement. Named profiles of the old home are copied on the daemon's first start; the old folder stays. Another project also ships an `froloth-browser` executable through npm
 and Homebrew; [ADR 0008](docs/adr/0008-distribution-and-binary-name.md) explains the collision.
 
 ## Browser
@@ -209,7 +209,7 @@ up to three selectors for the ref (from attributes and button or link text, neve
 
 Output files are written atomically with mode 0600. An explicit path must be absolute after resolving it
 against the current directory and must not contain `..`. Default paths are under
-`$FROLOTH_BROWSER_HOME/artifacts/<session>/`.
+`$BROWSERHUB_HOME/artifacts/<session>/`.
 
 ## Schema
 
@@ -231,7 +231,7 @@ swiftlint lint --strict --config .swiftlint.yml
 | Pure units | Codecs, framer, snapshots, selectors, policy, control lease, HAR builder, recordings, schema freeze | `swift-testing`, no I/O |
 | Scripted CDP | `CDPConnection`, router | In-memory transport, no browser |
 | Real Chrome | Launch, snapshots, actions, frames, tabs, telemetry, gates | `ABFixtureServer` and headless Chrome |
-| CLI black box | Built binaries, daemon lifecycle, JSON envelope, exit codes, login, recording and replay, HAR, trace, schema | Private `FROLOTH_BROWSER_HOME`; `ab-fake-browser` and real Chrome |
+| CLI black box | Built binaries, daemon lifecycle, JSON envelope, exit codes, login, recording and replay, HAR, trace, schema | Private `BROWSERHUB_HOME`; `ab-fake-browser` and real Chrome |
 | TUI | Declarative views, reader, search, hints, frame budgets, pixel takeover (Kitty and half blocks), and PTY I/O | Headless `TestRenderer`, frame budget profiler, `PtyPair` + real Chrome takeover and standalone-browser E2E |
 
 Tests that need Chrome are skipped when no Chromium-family browser is installed.

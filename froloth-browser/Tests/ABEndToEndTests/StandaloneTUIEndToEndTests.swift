@@ -115,8 +115,9 @@ final class TUITerminal {
         self.cli = cli
         pty = try PtyPair(cols: 120, rows: 40)
         var environment = ProcessInfo.processInfo.environment.merging(cli.extraEnvironment) { _, extra in extra }
-        environment["FROLOTH_BROWSER_HOME"] = cli.home
-        for name in ["FROLOTH_BROWSER_SOCKET", "FROLOTH_BROWSER_SESSION", "FROLOTH_BROWSER_DAEMON_IDLE_SECONDS"] {
+        environment["BROWSERHUB_HOME"] = cli.home
+        let retired = AppPaths.retiredEnvironment.map(\.name)
+        for name in retired + ["FROLOTH_BROWSER_SESSION", "BROWSERHUB_DAEMON_IDLE_SECONDS"] {
             environment[name] = nil
         }
         let terminal = FileHandle(fileDescriptor: pty.ttyFD, closeOnDealloc: false)

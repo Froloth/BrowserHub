@@ -31,6 +31,9 @@ extension SessionManager {
             FileManager.default.isExecutableFile(atPath: path)
         }
         let sessionDirectory = paths.sessionDirectory(id)
+        if let profile, let retiredHome {
+            try ProfileMigration.requireCopied(profile, paths: paths, retiredHome: retiredHome)
+        }
         let userDataDirectory = profile.map { paths.profileDirectory($0) } ?? sessionDirectory + "/profile"
         do {
             try PrivateDirectory.ensure(sessionDirectory)

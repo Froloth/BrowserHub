@@ -1,5 +1,6 @@
 import BrowserKit
 import Foundation
+import HubDaemon
 
 // browserctl: runs the BrowserHub `browser` tool from the command line.
 
@@ -68,7 +69,8 @@ func toolArguments(_ words: [String], engine: String) -> [String: Any] {
 var words = Array(CommandLine.arguments.dropFirst())
 let version = "0.2.0"
 let executable = Bundle.main.executablePath ?? CommandLine.arguments[0]
-if words == ["daemon"] { runBrowserDaemon() }
+// The daemon also hosts the automated Chrome engine of `froloth-browser` (BH-7.3).
+if words == ["daemon"] { runHubDaemon(executable: executable) }
 if words == ["status"] {
     let reply = DaemonClient(identity: SessionIdentity.detect(), executable: executable).status()
     let data = reply.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.prettyPrinted, .sortedKeys]) }

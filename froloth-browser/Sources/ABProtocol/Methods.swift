@@ -80,10 +80,21 @@ public enum RPCMethod: String, Sendable, CaseIterable {
 public struct HelloParams: Sendable, Equatable, Codable {
     public var protocolVersion: Int
     public var clientBuild: String
+    /// Who sent the connection, for the write queue the daemon keeps between agent sessions. The daemon
+    /// reads the process ID from the socket itself.
+    public var agent: String?
+    public var agentSession: String?
+    public var project: String?
 
-    public init(protocolVersion: Int, clientBuild: String) {
+    public init(
+        protocolVersion: Int, clientBuild: String, agent: String? = nil, agentSession: String? = nil,
+        project: String? = nil
+    ) {
         self.protocolVersion = protocolVersion
         self.clientBuild = clientBuild
+        self.agent = agent
+        self.agentSession = agentSession
+        self.project = project
     }
 }
 

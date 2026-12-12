@@ -12,10 +12,9 @@
 
 ## Build & Test Workflow
 
-- `Package.swift` is the single source of truth for targets, dependencies, and Swift 6 `strict` flags (preserving Linux CI), while `FrolothBrowser.xcworkspace` (shared scheme `FrolothBrowser`) is the macOS Xcode container.
+- Since BH-7.3 the BrowserHub root `Package.swift` is the single source of truth for these targets, their dependencies, and their Swift 6 `strict` flags. There is no nested package, no Xcode workspace, and no Linux build any more.
 - Follow the global `build-run` skill:
-  - **Primary path on macOS**: verify `eyebuild xcode-check FrolothBrowser.xcworkspace`, open `FrolothBrowser.xcworkspace` in Xcode (`xed FrolothBrowser.xcworkspace` or Xcode MCP), and build/test the `FrolothBrowser` shared scheme through Xcode MCP (`BuildProject`, `RunAllTests`, `RunSomeTests`). Always use the `FrolothBrowser` composite scheme so `froloth-browser`, `froloth-browserd`, and `ab-fake-browser` stay synchronized in `BUILT_PRODUCTS_DIR`.
-  - **Local CLI fallback** (when Xcode MCP is unavailable, inside isolated worktrees, or for Linux-parity SwiftPM checks): run `eyebuild xcodebuild <purpose> -- -workspace FrolothBrowser.xcworkspace -scheme FrolothBrowser -destination 'platform=macOS' test` or `TMPDIR="$(eyebuild dir tmp)" eyebuild swift <purpose> -- test` so build artifacts stay in `eyebuild`-managed directories instead of creating `.build/` or `Build/` inside the repository. For agent-created worktrees built via Xcode MCP, run `eyebuild xcode-pin FrolothBrowser.xcworkspace` first.
+  - Build and test from the repository root: `TMPDIR="$(eyebuild dir tmp)" eyebuild swift <purpose> -- test` so build artifacts stay in `eyebuild`-managed directories instead of creating `.build/` inside the repository. `froloth-browser`, `browserctl` (which hosts the daemon), and `ab-fake-browser` land in the same products directory.
   - Remove temporary `eyebuild` purpose directories with `eyebuild rm <purpose>` when finished.
 
 ## Language & Security Hygiene

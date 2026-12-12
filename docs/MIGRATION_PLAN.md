@@ -164,16 +164,22 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 - 전용 Chrome(headless, 자체 프로필) 엔진의 지위(BH-7.1 측정 뒤 결정): **예외를 밝힌 작업 엔진**이다. 에이전트 전용 작업과 터미널 브라우저에 쓴다. 사이트가 자동화로 알아볼 수 있다는 사실(`navigator.webdriver`가 `true`, headless는 UA에 `HeadlessChrome`)을 문서와 도구 응답에 밝히고, 그 신호를 숨기는 위장은 만들지 않는다. 의심받으면 안 되는 작업은 사용자 브라우저 엔진(`apple_events`, `extension`)으로 한다.
 - `browser` 도구 계약과 `froloth-browser` 호환 기간은 가져오기 뒤에 정한다.
 
+소유자 결정(BH-7.3 설계 뒤):
+
+- `browser` 도구: 동작 20개는 그대로 두고, 전용 Chrome 엔진 값 하나와 선택 인자 `session`만 더한다. 계약 변경은 BH-7.4에서 한다. 엔진 이름 제안은 `automated_chrome`이다(자동화된 브라우저라는 사실이 이름에 드러나고, 창을 띄워 다시 실행해도 틀리지 않는다).
+- `froloth-browser` 호환 기간은 없다. BH-7.4에서 바로 끊는다. `froloth-browser` 이름 분기, `--tools froloth-v1`, `FROLOTH_BROWSER_*` 환경 변수 별칭을 만들지 않는다. 데이터는 지킨다: 예전 홈의 이름 있는 프로필은 새 홈으로 복사하고(예전 폴더는 남긴다), 예전 이름을 쓰면 무엇으로 바꾸라는 오류를 낸다.
+- Apple의 Swift 패키지(swift-nio, swift-argument-parser와 그 의존)와 Foundation은 외부 의존으로 보지 않는다. 루트 패키지가 SwiftNIO를 써도 된다. BH-7.6의 범위는 소유자에게 다시 확인한다. 그때까지 NIO 의존은 데몬·전송 계층 안에 두고, BrowserKit 엔진 규약과 `browser` 도구로 번지지 않게 한다.
+
 ### 임시 예외와 종료 조건
 
 | 예외 | 범위 | 끝나는 조건 |
 | --- | --- | --- |
-| 외부 라이브러리: SwiftNIO(swift-atomics, swift-collections, swift-system 포함), Swift Argument Parser | `froloth-browser/Package.swift`만. 루트 패키지(BrowserKit, `browserctl`)는 의존하지 않는다 | BH-7.6에서 모두 Foundation·Darwin으로 바꾸고, `froloth-browser/Package.resolved`와 `THIRD_PARTY_NOTICES.md`의 임시 의존 절을 지운다 |
+| 외부 라이브러리: SwiftNIO(swift-atomics, swift-collections, swift-system 포함), Swift Argument Parser | BH-7.3부터 루트 `Package.swift`(`froloth-browser/Sources`의 타깃, `HubDaemon`, `browserctl`). BrowserKit은 의존하지 않는다 | Apple 패키지는 허용한다는 소유자 결정(BH-7.3 설계 뒤)에 따라 BH-7.6의 범위를 다시 확인한다 |
 | 핵심 원칙 위반 코드: 모든 attach의 `Runtime.enable`, 메인 월드 스크립트(`@eN` 해석, 동작 가능성 검사, `eval`, `wait --fn`), `<select>`·날짜 입력·드래그의 합성 이벤트, JS 스크롤 대체 경로 | `froloth-browser/` 안 | BH-7.2에서 없앴다 |
 | 밝힌 예외(작업 엔진): `navigator.webdriver`·`HeadlessChrome` UA가 보인다. 사용자가 켤 때만 `Runtime.enable`(`console capture on`)과 메인 월드 실행(`eval --main-world`, `wait --fn … --main-world`)을 쓴다 | 전용 Chrome 엔진. 세션 응답 `browser.detectable`, `console.capture` 응답 `detectable`, `page.eval` 응답 `world`, MCP 안내문과 도구 설명에 표시한다 | 엔진 지위를 바꾸는 소유자 결정 |
-| 데몬 두 개(`froloth-browserd`, `browserctl daemon`)와 홈 두 개 | 해체 기간 | BH-7.3 |
-| 하위 패키지 설정: Swift 6 strict, macOS 15, Linux CI | `froloth-browser/` | 타깃을 루트 패키지로 옮길 때 루트 설정(macOS 26)을 따른다. Linux 지원은 거기서 끝난다 |
-| `froloth-browser/.github/workflows/ci.yml` | 하위 폴더에 있어 GitHub Actions가 실행하지 않는다 | 검증은 각 PR에서 로컬로 한다. 해체가 끝나면 이 파일을 지운다 |
+| 데몬 두 개(`froloth-browserd`, `browserctl daemon`)와 홈 두 개 | 해체 기간 | BH-7.3에서 끝났다. 예전 홈은 프로필을 복사해 온 원본으로만 남는다 |
+| 하위 패키지 설정: Swift 6 strict, macOS 15, Linux CI | `froloth-browser/` | BH-7.3에서 하위 `Package.swift`를 지우고 타깃을 루트 패키지로 옮겼다(macOS 26). 엔진 타깃과 `HubDaemon`은 strict 설정을 그대로 쓴다. Linux 지원은 끝났다 |
+| `froloth-browser/.github/workflows/ci.yml` | 하위 폴더에 있어 GitHub Actions가 실행하지 않는다 | BH-7.3에서 하위 패키지·Linux 지원과 함께 지웠다(`FrolothBrowser.xcworkspace`도). 검증은 각 PR에서 로컬로 한다 |
 
 ### BH-7.1 가져오기
 
@@ -235,9 +241,17 @@ FrolothBrowser(`froloth-browser` CLI·MCP·터미널 브라우저, 자체 headle
 
 ### BH-7.3 데몬 합치기
 
-- [ ] 변경: `ABChromium`이 BrowserKit의 `BrowserEngine`·`CDPTransport`를 따르게 하고, `browserctl daemon`이 세션·프로필·엔진별 FIFO 대기열·사람/에이전트 제어 임대를 모두 소유한다. `froloth-browserd`와 그 홈을 없애고, 기존 프로필은 처음 실행할 때 BrowserHub 홈으로 옮긴다.
-- [ ] 단위: `MCPCoordinationTests`, FrolothBrowser 데몬 테스트.
-- [ ] 실제: `scripts/mcp-sessions-check.py`, FrolothBrowser E2E 스위트를 `browserctl`로 실행. 정리 뒤 Chrome·데몬 0개.
+- [x] 변경: `browserctl daemon` 하나가 세션·프로필·엔진별 FIFO 대기열·사람/에이전트 제어 임대를 모두 소유한다. `froloth-browserd`와 `froloth-browser/Package.swift`를 없애고, 엔진 타깃은 루트 패키지가 `froloth-browser/Sources`에서 빌드한다.
+  - 연결: BrowserKit의 accept 반복이 첫 줄을 엿보고(`MSG_PEEK`), `"jsonrpc"` 키가 있는 연결을 `DaemonExtension`(`HubDaemon` 타깃의 `AutomatedChromeExtension`)에 넘긴다. 확장은 그 소켓을 NIO로 받아(`ClientBootstrap.withConnectedSocket`) 기존 JSON-RPC 라우터로 처리한다. BrowserKit은 NIO를 모른다.
+  - 잠금·소켓: `<home>/daemon.lock`(flock)과 `<home>/daemon.sock` 하나씩. 홈은 `BROWSERHUB_HOME`, 기본은 `~/Library/Application Support/BrowserHub`.
+  - 쓰기 차례: 자동 Chrome의 변경 명령은 BrowserKit `QueueCoordination`의 `browser:automated_chrome/<session>` 자원을 잡고 실행한다. 호출자는 연결의 상대 pid(`LOCAL_PEERPID`)와 `hello`의 `agent`·`agentSession`·`project`로 정한다. 15초 안에 차례가 오지 않으면 새 오류 코드 `busy`(종료 코드 8, 다시 시도 가능)를 돌려준다. 제어 임대·사람 입력·`daemon.stop`·`download.wait`는 대기열을 거치지 않는다.
+  - 수명: 데몬은 세션이 하나도 없고 연결도 없을 때 60초 뒤 끝난다(`BROWSERHUB_DAEMON_IDLE_SECONDS`). 세션 유휴 종료는 30분 그대로다(`BROWSERHUB_SESSION_IDLE_SECONDS`). SIGTERM·SIGINT·`daemon.stop`은 세션을 닫고 끝난다.
+  - 데이터: 처음 실행할 때 예전 홈(`~/Library/Application Support/froloth-browser`)의 이름 있는 프로필 중 새 홈에 없는 것만 복사한다. 예전 폴더는 남긴다. 예전 `froloth-browserd`가 아직 돌고 있으면(`run/daemon.instance.lock`이 잡혀 있으면) 복사하지 않고, 그 프로필로 세션을 시작할 때 예전 데몬을 멈추라는 `profile_in_use` 오류를 낸다.
+  - 예전 이름: `FROLOTH_BROWSER_HOME`, `FROLOTH_BROWSER_SOCKET`, `FROLOTH_BROWSER_DAEMON_IDLE_SECONDS`, `FROLOTH_BROWSER_SESSION_IDLE_SECONDS`가 설정돼 있으면 무엇으로 바꾸라는 `invalid_arguments` 오류로 끝난다. 별칭은 없다.
+  - `schema-v1.json`: `busy` 오류 코드와 `hello`의 선택 인자 3개를 끝에 더했다(덧붙이기만).
+  - 미룬 것: `ABChromium`이 BrowserKit `BrowserEngine`·`CDPTransport`를 따르게 하는 어댑터. 엔진을 `browser` 도구 계약에 드러내는 BH-7.4에서 한다.
+- [x] 단위: `MCPCoordinationTests`, FrolothBrowser 데몬 테스트(`MCPDaemonIntegrationTests`는 같은 프로세스 안의 `Daemon.run`으로), 새 `HubDaemonTests`(JSON-RPC 연결만 가로챈다, 소켓에서 상대 pid를 읽는다, 두 번째 세션은 기다리다 `busy`로 끝난다). Chrome을 띄우지 않는 테스트 589개 통과, 경고 0개.
+- [ ] 실제: `scripts/mcp-sessions-check.py`, FrolothBrowser E2E 스위트와 `ABChromiumTests`를 `browserctl daemon`으로 실행. 정리 뒤 Chrome·데몬 0개.
 
 ### BH-7.4 명령·MCP를 `browserctl`로
 

@@ -34,17 +34,12 @@ claude mcp add browserhub -- "$PWD/.build/debug/browserctl" mcp
 
 ## FrolothBrowser (통합 중)
 
-`froloth-browser/`에는 [FrolothBrowser](https://github.com/Froloth/FrolothBrowser)가 git 기록과 함께 들어 있습니다. 자체 headless Chrome을 다루는 CLI, MCP 서버, 터미널 브라우저입니다. 아직 별도 SwiftPM 패키지이고, 실행 파일 `froloth-browser`와 `froloth-browserd`를 따로 만듭니다. [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)의 BH-7이 이 패키지를 단계별로 BrowserKit과 `browserctl`에 합칩니다. 그때까지 `browserctl`은 이 패키지를 부르지 않습니다. 이 패키지에는 위 규칙의 임시 예외가 남아 있습니다. `Runtime.enable`과 메인 월드 스크립트를 쓰고, SwiftNIO와 Swift Argument Parser에 의존합니다([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 참고).
-
-```sh
-cd froloth-browser
-swift build
-```
+`froloth-browser/`에는 [FrolothBrowser](https://github.com/Froloth/FrolothBrowser)가 git 기록과 함께 들어 있습니다. 자체 headless Chrome을 다루는 CLI, MCP 서버, 터미널 브라우저입니다. 루트 패키지가 이 타깃들을 빌드하고, BH-7.3부터 `browserctl daemon`이 이것도 맡습니다. `froloth-browser`는 같은 데몬을 띄우고 그 데몬과 통신하며, 쓰기 명령은 같은 FIFO 대기열(엔진 `automated_chrome`)에서 차례를 기다립니다. [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)의 BH-7이 명령을 단계별로 `browserctl`로 옮깁니다. 위 규칙의 밝힌 예외가 하나 남아 있습니다. 사이트는 이 Chrome이 자동화됐다는 것을 알 수 있습니다(`navigator.webdriver`, `HeadlessChrome`). Apple의 SwiftNIO와 Swift Argument Parser에 의존합니다([THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 참고).
 
 ## 요구 사항
 
 - macOS 26 이상, 빌드에는 Xcode
-- BrowserKit과 `browserctl`에는 서드파티 라이브러리가 없습니다. Swift, 표준 라이브러리, Apple 프레임워크만 사용합니다. `froloth-browser/` 패키지는 BH-7이 의존을 없앨 때까지 임시 예외입니다.
+- BrowserKit에는 서드파티 라이브러리가 없습니다. Swift, 표준 라이브러리, Apple 프레임워크만 사용합니다. BH-7.3부터 `browserctl`은 합친 데몬을 거쳐 Apple의 SwiftNIO도 링크합니다. 소유자가 Apple Swift 패키지를 허용했고, BH-7.6의 범위는 다시 정합니다.
 
 ## 라이선스
 

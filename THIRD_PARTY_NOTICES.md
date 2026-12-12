@@ -1,6 +1,6 @@
 # Third-party notices
 
-BrowserKit and `browserctl` include no third-party libraries. The `froloth-browser/` package, being merged into BrowserHub (BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md#bh-7-frolothbrowser-통합)), still depends on the libraries listed under "Temporary third-party dependencies" until BH-7 removes them. BrowserHub contains design and code moved from the projects below.
+BrowserKit includes no third-party libraries. Since BH-7.3 the root package builds the `froloth-browser/` targets being merged into BrowserHub (BH-7 in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md#bh-7-frolothbrowser-통합)), so `browserctl` and `froloth-browser` link the Apple packages listed under "Temporary third-party dependencies". BrowserHub contains design and code moved from the projects below.
 
 ## mac-pilot
 
@@ -17,15 +17,15 @@ BrowserKit and `browserctl` include no third-party libraries. The `froloth-brows
 
 ## Temporary third-party dependencies
 
-Only `froloth-browser/Package.swift` depends on these SwiftPM packages. SwiftPM fetches them at build time; their code is not copied into this repository. BH-7 replaces them with Swift, the standard library and Apple frameworks, and then this section is removed.
+The root `Package.swift` depends on these SwiftPM packages for the merged engine targets, `HubDaemon` and the executables; BrowserKit does not. SwiftPM fetches them at build time; their code is not copied into this repository. The owner allows Apple Swift packages; whether BH-7.6 still replaces them will be decided again.
 
-| Package | Version (`froloth-browser/Package.resolved`) | License |
+| Package | Version (`Package.resolved`) | License |
 | --- | --- | --- |
-| [apple/swift-nio](https://github.com/apple/swift-nio) | 2.105.3 | Apache-2.0 |
+| [apple/swift-nio](https://github.com/apple/swift-nio) | 2.106.0 | Apache-2.0 |
 | [apple/swift-argument-parser](https://github.com/apple/swift-argument-parser) | 1.8.2 | Apache-2.0 with Runtime Library Exception |
 | [apple/swift-atomics](https://github.com/apple/swift-atomics) (through swift-nio) | 1.3.1 | Apache-2.0 with Runtime Library Exception |
 | [apple/swift-collections](https://github.com/apple/swift-collections) (through swift-nio) | 1.7.7 | Apache-2.0 with Runtime Library Exception |
-| [apple/swift-system](https://github.com/apple/swift-system) (through swift-nio) | 1.9.0 | Apache-2.0 with Runtime Library Exception |
+| [apple/swift-system](https://github.com/apple/swift-system) (through swift-nio) | 1.9.1 | Apache-2.0 with Runtime Library Exception |
 
 Copyright for each package belongs to Apple Inc. and the respective project authors. The Apache License 2.0 is at https://www.apache.org/licenses/LICENSE-2.0.
 

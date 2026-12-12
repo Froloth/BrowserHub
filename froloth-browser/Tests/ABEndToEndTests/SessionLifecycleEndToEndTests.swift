@@ -12,7 +12,7 @@ struct SessionLifecycleEndToEndTests {
     private static let group = MultiThreadedEventLoopGroup(numberOfThreads: 1)
 
     private static func paths(_ cli: CLI) throws -> AppPaths {
-        try AppPaths.resolve(environment: ["FROLOTH_BROWSER_HOME": cli.home], userHome: "/nonexistent")
+        try AppPaths.resolve(environment: ["BROWSERHUB_HOME": cli.home], userHome: "/nonexistent")
     }
 
     private static func journal(_ cli: CLI, _ session: String) throws -> SessionJournal? {

@@ -10,7 +10,7 @@ import Testing
 @Suite struct StorageAndTransferRouterTests {
     private static func failure(_ method: String, _ params: JSONValue) async throws -> ABError? {
         let paths = try AppPaths.resolve(
-            environment: ["FROLOTH_BROWSER_HOME": "/nonexistent/froloth-browser-tests"], userHome: "/nonexistent")
+            environment: ["BROWSERHUB_HOME": "/nonexistent/froloth-browser-tests"], userHome: "/nonexistent")
         let router = Router(
             configuration: try DaemonConfiguration(paths: paths, buildID: "test-build", environment: [:]),
             sessions: SessionManager(paths: paths, environment: [:], group: .singleton),

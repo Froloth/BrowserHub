@@ -15,6 +15,24 @@
           "name": "clientBuild",
           "required": true,
           "summary": "Build identity of the client."
+        },
+        {
+          "kind": "string",
+          "name": "agent",
+          "required": false,
+          "summary": "Agent behind the client, such as Claude Code or Codex. Names it in the write queue."
+        },
+        {
+          "kind": "string",
+          "name": "agentSession",
+          "required": false,
+          "summary": "That agent's session ID."
+        },
+        {
+          "kind": "string",
+          "name": "project",
+          "required": false,
+          "summary": "Project folder name of the agent session."
         }
       ],
       "summary": "Start a connection and compare versions."
@@ -2471,6 +2489,10 @@
     {
       "code": "interrupted",
       "exitCode": 130
+    },
+    {
+      "code": "busy",
+      "exitCode": 8
     }
   ],
   "exitCodes": [

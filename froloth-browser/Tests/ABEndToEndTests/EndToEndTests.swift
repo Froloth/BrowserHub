@@ -76,7 +76,7 @@ struct DaemonLifecycleTests {
     @Test func anIdleDaemonExitsOnItsOwn() async throws {
         var cli = CLI()
         cli.extraEnvironment = [
-            "FROLOTH_BROWSER_CHROME": cli.home + "/no-such-browser", "FROLOTH_BROWSER_DAEMON_IDLE_SECONDS": "1"
+            "FROLOTH_BROWSER_CHROME": cli.home + "/no-such-browser", "BROWSERHUB_DAEMON_IDLE_SECONDS": "1"
         ]
         defer { cli.cleanUp() }
         // Starts the daemon without needing a browser.
@@ -90,7 +90,7 @@ struct DaemonLifecycleTests {
 
     @Test func anInvalidIdleSettingKeepsTheDaemonFromStarting() throws {
         var cli = CLI()
-        cli.extraEnvironment = ["FROLOTH_BROWSER_DAEMON_IDLE_SECONDS": "soon"]
+        cli.extraEnvironment = ["BROWSERHUB_DAEMON_IDLE_SECONDS": "soon"]
         defer { cli.cleanUp() }
         let result = try cli.run("session", "open", "--json")
         #expect(result.status == ExitCode.daemon.rawValue)
@@ -240,7 +240,7 @@ struct SessionManagementTests {
 
     @Test func aSessionNobodyUsesIsClosed() async throws {
         var cli = CLI(browser: .fake)
-        cli.extraEnvironment["FROLOTH_BROWSER_SESSION_IDLE_SECONDS"] = "1"
+        cli.extraEnvironment["BROWSERHUB_SESSION_IDLE_SECONDS"] = "1"
         defer { cli.cleanUp() }
         let opened = try Self.session(try Self.open(cli))
         #expect(await CLI.waitUntilGone(pid: Int(opened.session.browser.pid), within: .seconds(10)) != nil)

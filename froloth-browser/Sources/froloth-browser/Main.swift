@@ -90,9 +90,9 @@ struct CommandContext {
         guard let executable = CurrentProcess.executablePath() else {
             throw ABError(.daemonUnreachable, "cannot determine the path of this executable")
         }
-        // The daemon is always the sibling of this binary; PATH is never searched.
+        // The daemon is `browserctl daemon`, always the sibling of this binary; PATH is never searched.
         let daemonExecutable = URL(fileURLWithPath: executable).deletingLastPathComponent()
-            .appendingPathComponent("froloth-browserd").path
+            .appendingPathComponent("browserctl").path
         return Self(
             environment: processEnvironment,
             client: DaemonClient(

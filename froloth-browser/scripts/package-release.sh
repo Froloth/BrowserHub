@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds release froloth-browser and froloth-browserd and packs them, with README.md and the frozen
+# Builds release froloth-browser and browserctl (which hosts the daemon) and packs them, with README.md and the frozen
 # schema-v1.json, into a versioned tarball plus a SHA-256 manifest.
 #
 # Build products and staging stay in eyebuild-managed directories; nothing is written inside the repository.
@@ -14,7 +14,9 @@ readonly BUILD_PURPOSE="release-pkg"
 readonly DIST_PURPOSE="release-dist"
 readonly STAGING_PURPOSE="release-staging"
 
+# The engine folder holds the sources, README and schema; the BrowserHub root package builds them (BH-7.3).
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+package_root="$(cd "$repo_root/.." && pwd)"
 version=""
 output=""
 keep_build=0
@@ -60,14 +62,14 @@ cleanup() {
 }
 trap cleanup EXIT
 
-cd "$repo_root"
+cd "$package_root"
 eyebuild swift "$BUILD_PURPOSE" -- build -c release --product froloth-browser
-eyebuild swift "$BUILD_PURPOSE" -- build -c release --product froloth-browserd
+eyebuild swift "$BUILD_PURPOSE" -- build -c release --product browserctl
 bin_dir="$(eyebuild swift "$BUILD_PURPOSE" -- build -c release --show-bin-path | tail -1)"
-for binary in froloth-browser froloth-browserd; do
+for binary in froloth-browser browserctl; do
     [[ -x "$bin_dir/$binary" ]] || fail "missing release binary $bin_dir/$binary"
 done
-[[ ! -e "$repo_root/.build" ]] || fail "a .build directory appeared inside the repository"
+[[ ! -e "$package_root/.build" && ! -e "$repo_root/.build" ]] || fail "a .build directory appeared inside the repository"
 
 # The packed binary must print exactly the frozen schema.
 "$bin_dir/froloth-browser" schema | cmp -s - "$schema" \
@@ -75,7 +77,7 @@ done
 
 package="$staging/$name"
 mkdir -p "$package"
-install -m 0755 "$bin_dir/froloth-browser" "$bin_dir/froloth-browserd" "$package/"
+install -m 0755 "$bin_dir/froloth-browser" "$bin_dir/browserctl" "$package/"
 install -m 0644 "$repo_root/README.md" "$schema" "$package/"
 
 if [[ -z "$output" ]]; then
@@ -97,7 +99,7 @@ fi
 # One manifest for the archive and every file in it; check with `shasum -a 256 -c` next to the
 # archive after extracting it there.
 {
-    (cd "$staging" && "${sha256[@]}" "$name/froloth-browser" "$name/froloth-browserd" "$name/README.md" \
+    (cd "$staging" && "${sha256[@]}" "$name/froloth-browser" "$name/browserctl" "$name/README.md" \
         "$name/schema-v1.json")
     (cd "$output" && "${sha256[@]}" "$name.tar.gz")
 } > "$manifest"

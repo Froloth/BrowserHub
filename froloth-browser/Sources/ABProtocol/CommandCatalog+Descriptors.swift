@@ -147,7 +147,14 @@ extension CommandCatalog {
         method: .hello, summary: "Start a connection and compare versions.", isMutating: false,
         parameters: [
             CommandParameter("protocolVersion", .integer, summary: "Protocol version the client speaks."),
-            CommandParameter("clientBuild", .string, summary: "Build identity of the client.")
+            CommandParameter("clientBuild", .string, summary: "Build identity of the client."),
+            CommandParameter(
+                "agent", .string, isRequired: false,
+                summary: "Agent behind the client, such as Claude Code or Codex. Names it in the write queue."),
+            CommandParameter(
+                "agentSession", .string, isRequired: false, summary: "That agent's session ID."),
+            CommandParameter(
+                "project", .string, isRequired: false, summary: "Project folder name of the agent session.")
         ])
     private static let daemonStatusDescriptor = CommandDescriptor(
         method: .daemonStatus, summary: "Show whether the daemon is running.", isMutating: false, parameters: [])
