@@ -123,19 +123,21 @@ func appleScriptValue(_ raw: Any?) throws -> Any? {
 func appleHitTestBody(_ number: Int, scroll: Bool) -> String {
     """
     if (document.visibilityState !== 'visible') return {refused: 'The tab is not shown, so it takes no mouse events. Select it with select_tab and show its window.'};
-    const box = () => el.getBoundingClientRect();
-    if (\(scroll) && (box().bottom <= 0 || box().top >= innerHeight || box().right <= 0 || box().left >= innerWidth))
+    const box = () => el.getBoundingClientRect(), v = visualViewport;
+    // The part of the viewport that shows the page: innerWidth and innerHeight include scroll bars, the visual
+    // viewport does not, so a point on a scroll bar is never taken for the element.
+    const w = v && v.width > 0 ? Math.min(innerWidth, v.width) : innerWidth, h = v && v.height > 0 ? Math.min(innerHeight, v.height) : innerHeight;
+    if (\(scroll) && (box().bottom <= 0 || box().top >= h || box().right <= 0 || box().left >= w))
       el.scrollIntoView({block: 'center', inline: 'center', behavior: 'instant'});
     const r = box(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (!r.width || !r.height || !el.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}))
       return {refused: 'Element \(number) is hidden or has no size.'};
-    if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return {refused: 'The center of element \(number) is outside the viewport.'};
+    if (x < 0 || y < 0 || x >= w || y >= h) return {refused: 'The center of element \(number) is outside the viewport.'};
     const hit = document.elementFromPoint(x, y);
     if (!hit) return {refused: 'No hit at the center of element \(number).'};
     if (hit !== el && !el.contains(hit))
       return {refused: 'Element \(number) is covered by ' + hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '') +
         ' "' + (hit.getAttribute('aria-label') || hit.textContent || '').trim().slice(0, 40) + '".'};
-    const v = visualViewport;
     return {x, y, width: innerWidth, height: innerHeight, scale: v ? v.scale : 1, url: location.href.split('#')[0],
             document: String(performance.timeOrigin)};
     """

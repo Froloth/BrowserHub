@@ -24,27 +24,36 @@ struct PageViewport: Equatable {
     }
 }
 
-/// Where a page is on screen: the browser's process, its window (frame and window number, for screenshots) and the
-/// frame of the web area that shows the page, in screen points from the top left of the main display.
+/// Where a page is on screen: the browser's process, its window (frame and window number, for screenshots), the frame
+/// of the web area that shows the page (what the hit test finds there) and the frame of the page's viewport, in screen
+/// points from the top left of the main display. The viewport is the web area unless the web area takes the document's
+/// size (see `viewportOnScreen`).
 struct ScreenTarget: Equatable {
     let pid: pid_t
     let window: CGRect
     let windowNumber: CGWindowID
     let webArea: CGRect
+    let viewport: CGRect
 
-    /// The screen point of `page`'s point. The web area's width and height must give the same page zoom (within 1%),
-    /// and there must be no pinch zoom; otherwise BrowserHub cannot be sure of the point and refuses.
+    init(pid: pid_t, window: CGRect, windowNumber: CGWindowID, webArea: CGRect, viewport: CGRect? = nil) {
+        (self.pid, self.window, self.windowNumber, self.webArea, self.viewport) = (pid, window, windowNumber, webArea, viewport ?? webArea)
+    }
+
+    /// The screen point of `page`'s point. Page points are CSS pixels from the top left of the layout viewport (the
+    /// page scripts take them from getBoundingClientRect, which already subtracts the scroll position). The viewport's
+    /// width and height must give the same page zoom (within 1%), and there must be no pinch zoom; otherwise BrowserHub
+    /// cannot be sure of the point and refuses.
     func screenPoint(_ page: PageViewport) throws -> CGPoint {
-        // viewportFits(page, webArea) states the same width/height rule for locate.
-        let zoomX = webArea.width / page.width, zoomY = webArea.height / page.height
+        // viewportFits(page, viewport) states the same width/height rule for locate.
+        let zoomX = viewport.width / page.width, zoomY = viewport.height / page.height
         guard abs(page.scale - 1) < 0.001 else {
             throw BrowserError(.refused, "The page is pinch-zoomed, so BrowserHub cannot place the pointer exactly. Reset the zoom first.")
         }
         guard zoomX > 0, abs(zoomX - zoomY) <= 0.01 * zoomX else {
-            throw BrowserError(.refused, "The page's viewport (\(Int(page.width))×\(Int(page.height))) does not match its place on screen (\(Int(webArea.width))×\(Int(webArea.height))), so BrowserHub cannot place the pointer exactly.")
+            throw BrowserError(.refused, "The page's viewport (\(Int(page.width))×\(Int(page.height))) does not match its place on screen (\(Int(viewport.width))×\(Int(viewport.height))), so BrowserHub cannot place the pointer exactly.")
         }
-        let point = CGPoint(x: webArea.minX + page.x * zoomX, y: webArea.minY + page.y * zoomY)
-        guard webArea.contains(point) else { throw BrowserError(.refused, "The point is outside the page on screen.") }
+        let point = CGPoint(x: viewport.minX + page.x * zoomX, y: viewport.minY + page.y * zoomY)
+        guard viewport.contains(point) else { throw BrowserError(.refused, "The point is outside the page on screen.") }
         return point
     }
 }
@@ -209,6 +218,17 @@ func viewportFits(_ page: PageViewport, _ area: CGRect) -> Bool {
     return zoomX > 0 && abs(zoomX - zoomY) <= 0.01 * zoomX
 }
 
+/// Where the page's viewport is on screen, or nil when BrowserHub cannot tell. It is the web area when the web area's
+/// size fits the viewport. Safari's web area takes the document's size when the document is wider than the window
+/// (live-22: 3634×731 for a 1100×748 viewport, after a long line made the page scroll sideways); its parent scroll area
+/// is then the part of the window that shows the page. The scroll area is used only when its size fits the viewport by
+/// the same rule and it lies wholly inside the window.
+func viewportOnScreen(_ page: PageViewport, webArea: CGRect, scrollArea: CGRect?, window: CGRect) -> CGRect? {
+    if viewportFits(page, webArea) { return webArea }
+    guard let scrollArea, viewportFits(page, scrollArea), window.insetBy(dx: -0.5, dy: -0.5).contains(scrollArea) else { return nil }
+    return scrollArea
+}
+
 /// A page URL as BrowserHub compares it: no fragment, percent-decoded.
 func comparableURL(_ text: String) -> String {
     let base = text.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? text
@@ -299,7 +319,9 @@ final class MacDesktop: AppleDesktop {
             }
             guard let (element, area) = matches.first else { continue }
             guard matches.count == 1 else { throw BrowserError(.refused, "The page is shown more than once in its window, so BrowserHub cannot tell where to click.") }
-            if !viewportFits(page, area) {
+            let parent = axElement(axAttribute(element, kAXParentAttribute))
+            let scrollArea = parent.flatMap { axAttribute($0, kAXRoleAttribute) as? String == kAXScrollAreaRole as String ? axFrame($0) : nil }
+            guard let viewport = viewportOnScreen(page, webArea: area, scrollArea: scrollArea, window: frame) else {
                 // Diagnosis: frames only (no title, URL or text) of the window and of every top-level web area in it.
                 let text = { (r: CGRect) in "\(Int(r.minX)),\(Int(r.minY)) \(Int(r.width))×\(Int(r.height))" }
                 let all = webAreas(in: window).compactMap(axFrame).map(text)
@@ -316,7 +338,7 @@ final class MacDesktop: AppleDesktop {
             guard let number = windowNumber(pid: pid, frame: frame) else {
                 throw BrowserError(.refused, "The browser window is not on screen (minimized, hidden or in another Space). Show it.")
             }
-            return ScreenTarget(pid: pid, window: frame, windowNumber: number, webArea: area)
+            return ScreenTarget(pid: pid, window: frame, windowNumber: number, webArea: area, viewport: viewport)
         }
         throw BrowserError(.refused, "BrowserHub cannot find this page on screen (\(wanted.prefix(80))). Show its window; a minimized or hidden window takes no input.")
     }

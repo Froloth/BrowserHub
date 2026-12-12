@@ -69,7 +69,11 @@ case "web-areas":
             if role(parent) == kAXWindowRole as String { break }
             node = attribute(parent, kAXParentAttribute)
         }
-        areas.append(["frame": box(frameOf(e)), "parents": chain])
+        // WebKit's loading state of the page (Safari has no AppleScript 'loading'); absent where the browser has none.
+        var area: [String: Any] = ["frame": box(frameOf(e)), "parents": chain]
+        if let loaded = attribute(e, "AXLoaded") as? Bool { area["loaded"] = loaded }
+        if let progress = attribute(e, "AXLoadingProgress") as? Double { area["loading progress"] = progress }
+        areas.append(area)
         return false  // not inside another web area
     }
     emit(["test window": box(frames[index]), "web areas": areas])
@@ -83,15 +87,19 @@ case "text":
     }
     emit(["text": found.map { $0 as Any } ?? NSNull()])
 default:
-    // Dialog windows of the app whose center lies over the test window, and dialogs inside the test window.
-    let over = zip(windows, frames).filter { w, f in
+    // Dialog windows of the app whose center lies over the test window, and dialogs inside the test window. A minimized
+    // window covers nothing: it is listed with "minimized" but not counted (live-22 counted the user's minimized
+    // 1920×1004 Safari window, whose subrole is AXDialog).
+    let listed = zip(windows, frames).filter { w, f in
         !(f.map { near($0, frame) } ?? true) && isDialog(w) && (f.map { frame.contains(CGPoint(x: $0.midX, y: $0.midY)) } ?? false)
-    }.map { w, f in ["role": role(w), "subrole": subrole(w), "size": box(f).suffix(2).map { $0 }] as [String: Any] }
+    }.map { w, f in ["role": role(w), "subrole": subrole(w), "size": box(f).suffix(2).map { $0 },
+                     "minimized": attribute(w, kAXMinimizedAttribute) as? Bool ?? false] as [String: Any] }
+    let over = listed.filter { $0["minimized"] as? Bool != true }
     var inside: [[String: Any]] = []
     let checked = walk(window) { e, n in
         if n > 1 && isDialog(e) { inside.append(["role": role(e), "subrole": subrole(e), "size": box(frameOf(e)).suffix(2).map { $0 }]) }
         return true
     }
     emit(["test window": "found", "dialog windows over it": over.count, "dialogs inside it": inside.count, "elements checked": checked,
-          "over": over, "inside": inside])
+          "over": listed, "inside": inside])
 }

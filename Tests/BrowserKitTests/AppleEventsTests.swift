@@ -92,7 +92,7 @@ private final class FakeDesktop: AppleDesktop {
     var accessibilitySelects = false
     /// Runs in the page when the pointer arrives (a page that reacts to hover).
     var hover = ""
-    let target = ScreenTarget(pid: 42, window: CGRect(x: 0, y: 0, width: 1000, height: 800), windowNumber: 7,
+    var target = ScreenTarget(pid: 42, window: CGRect(x: 0, y: 0, width: 1000, height: 800), windowNumber: 7,
                               webArea: CGRect(x: 0, y: 100, width: 1000, height: 700))
     init(_ tab: FakeBrowser) { self.tab = tab }
 
@@ -344,6 +344,25 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         expectError(.refused, containing: "moved when the pointer reached it") { _ = try e.click(1) }
         #expect(desktop.events.last == "move 60,160", "only the pointer moved")
     }
+    @Test func aWideDocumentTakesClicksAndTextInItsScrollArea() throws {
+        let (e, tab, desktop) = engine(safari: true)
+        // The web area is the document, 3000 wide and scrolled 500 sideways; the scroll area shows the 1000×700 viewport.
+        desktop.target = ScreenTarget(pid: 42, window: CGRect(x: 0, y: 0, width: 1000, height: 800), windowNumber: 7,
+                                      webArea: CGRect(x: -500, y: 100, width: 3000, height: 683), viewport: CGRect(x: 0, y: 100, width: 1000, height: 700))
+        _ = try e.pageData(textLimit: 100)
+        #expect(try e.click(1) == "clicked at (60, 60)")
+        #expect(desktop.events.suffix(2) == ["move 60,160", "click 60,160"])
+        #expect(try e.fill(0, "Ada") == "filled")
+        #expect(tab.page("nodes[0].value") as? String == "Ada")
+    }
+    @Test func aPointOnTheScrollBarIsNotTheElement() throws {
+        let (e, tab, desktop) = engine(safari: true)
+        // A horizontal scroll bar takes the bottom 17 of the 700 high viewport; the element's center is on it.
+        tab.page("visualViewport.width = 1000; visualViewport.height = 683; nodes[1].top = 675; void 0")
+        _ = try e.pageData(textLimit: 100)
+        expectError(.refused, containing: "outside the viewport") { _ = try e.click(1) }
+        #expect(!desktop.events.contains { $0.hasPrefix("move") || $0.hasPrefix("click") })
+    }
     @Test func anElementOutsideTheViewportIsScrolledInFirst() throws {
         let (e, tab, desktop) = engine()
         tab.page("nodes[2].top = 900; void 0")
@@ -448,6 +467,34 @@ private func expectError(_ kind: BrowserError.Kind, containing text: String, _ o
         #expect(try target.screenPoint(PageViewport(x: 10, y: 20, width: 800, height: 584, url: "", document: "")) == CGPoint(x: 12.5, y: 155))
         expectError(.refused, containing: "does not match") { _ = try target.screenPoint(PageViewport(x: 10, y: 20, width: 1000, height: 600, url: "", document: "")) }
         expectError(.refused, containing: "pinch") { _ = try target.screenPoint(PageViewport(x: 10, y: 20, width: 1000, height: 730, scale: 1.5, url: "", document: "")) }
+    }
+    /// Safari's web area of a document wider than the window takes the document's size (live-22: 3634×731 in a
+    /// 1100×748 view). Its scroll area shows the viewport, here scrolled 500 points sideways.
+    @Test func aWideDocumentIsPlacedByItsScrollArea() throws {
+        let window = CGRect(x: 80, y: 80, width: 1100, height: 800), scrollArea = CGRect(x: 80, y: 132, width: 1100, height: 748)
+        let wide = CGRect(x: -420, y: 132, width: 3634, height: 731)
+        let page = PageViewport(x: 40, y: 20, width: 1100, height: 748, url: "", document: "")
+        let viewport = try #require(viewportOnScreen(page, webArea: wide, scrollArea: scrollArea, window: window))
+        #expect(viewport == scrollArea)
+        // getBoundingClientRect is relative to the viewport, whatever scrollX is: the point is 40 from the left edge of what shows.
+        let target = ScreenTarget(pid: 1, window: window, windowNumber: 1, webArea: wide, viewport: viewport)
+        #expect(try target.screenPoint(page) == CGPoint(x: 120, y: 152))
+        // The hit test still finds the wide web area there, which is the target's page.
+        try checkUncovered(ScreenHit(pid: 1, owner: "Safari", webArea: wide), target: target)
+        // A web area that fits is used as before, scroll area or not.
+        let fitting = CGRect(x: 80, y: 132, width: 1100, height: 748)
+        #expect(viewportOnScreen(page, webArea: fitting, scrollArea: nil, window: window) == fitting)
+    }
+    @Test func aWideDocumentIsRefusedUnlessItsScrollAreaFitsInsideTheWindow() {
+        let window = CGRect(x: 80, y: 80, width: 1100, height: 800), wide = CGRect(x: 80, y: 132, width: 3634, height: 731)
+        let page = PageViewport(x: 40, y: 20, width: 1100, height: 748, url: "", document: "")
+        #expect(viewportOnScreen(page, webArea: wide, scrollArea: nil, window: window) == nil, "no scroll area")
+        #expect(viewportOnScreen(page, webArea: wide, scrollArea: CGRect(x: 80, y: 132, width: 1100, height: 600), window: window) == nil,
+                "a scroll area that does not fit the viewport")
+        #expect(viewportOnScreen(page, webArea: wide, scrollArea: CGRect(x: 80, y: 200, width: 1100, height: 748), window: window) == nil,
+                "a scroll area that reaches out of the window")
+        #expect(viewportOnScreen(page, webArea: wide, scrollArea: CGRect(x: -200, y: 132, width: 1100, height: 748), window: window) == nil,
+                "a scroll area left of the window")
     }
     @Test func onlyThePageOfTheTargetTakesInput() throws {
         let target = ScreenTarget(pid: 1, window: CGRect(x: 0, y: 0, width: 500, height: 500), windowNumber: 3, webArea: CGRect(x: 0, y: 50, width: 500, height: 450))

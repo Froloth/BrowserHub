@@ -211,13 +211,26 @@ def close_window(bundle, wid):
             break
         time.sleep(0.25)
     else:
-        print(f"  (window {bundle} {wid} still open after 10 s)")
+        # Safari keeps some closed windows in its AppleScript list, not visible (live-14, live-21, live-22). They are
+        # recorded, not closed again: closing did not remove them.
+        try:
+            visible = osa(f'tell application id "{bundle}" to visible of (first window whose id is {wid})', timeout=10)
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            visible = f"not read: {e}"
+        if visible == "false":
+            lingering.append({"bundle": bundle, "window": wid, "state": "left in the AppleScript list (not visible)"})
+        else:
+            print(f"  (window {bundle} {wid} still open after 10 s, visible {visible})")
     if (bundle, wid) in opened:
         opened.remove((bundle, wid))
     if current.get("wid") == wid:
         current.clear()
 
 
+lingering = []  # closed test windows the browser still lists, not visible
+# How often each browser left a 1+1 by osascript unanswered in 5 s, and how often a tool's read was asked once more.
+no_answers = {"Google Chrome": {"1+1 asked": 0, "1+1 unanswered": 0, "tool reads asked again": 0},
+              "Safari": {"1+1 asked": 0, "1+1 unanswered": 0, "tool reads asked again": 0}}
 steps = []   # every tool call in order: tool, action, ms and error (never the answer text)
 stalls = []  # what the run saw when a browser did not answer in time
 AX_DIALOG = None  # compiled scripts/ax-test-window-dialog.swift, if it built
@@ -241,9 +254,16 @@ PATHS = {
 
 
 def tab_loading():
-    """Chrome's 'loading' of the test window's active tab (the test window only), or why not read."""
-    if not current or current["bundle"] != "com.google.Chrome":
-        return "not read (Chrome only)"
+    """Chrome's 'loading' of the test window's active tab (the test window only); for Safari, which has no AppleScript
+    'loading', its web area's AXLoaded and AXLoadingProgress by accessibility. Or why not read."""
+    if not current:
+        return "not read (no test window)"
+    if current["bundle"] != "com.google.Chrome":
+        found = test_window_dialog("web-areas")
+        areas = found.get("web areas") if isinstance(found, dict) else None
+        if not areas:
+            return f"not read: {found}"
+        return [{k: a[k] for k in ("loaded", "loading progress") if k in a} or "no loading attributes" for a in areas]
     try:
         return osa(f'tell application id "com.google.Chrome" to loading of active tab of (first window whose id is {current["wid"]})', timeout=10)
     except (RuntimeError, subprocess.TimeoutExpired) as e:
@@ -315,16 +335,28 @@ def stall_report(where, tool=None):
 
 
 def js_answers_in_test_tab():
-    """Whether the test tab still runs JavaScript: 1+1 by the test window's ID, at most 5 s. Safari runs it in the
-    check's own page's main world, where 1+1 keeps nothing."""
+    """Whether the test tab still runs JavaScript: 1+1 by the test window's ID, at most 5 s, asked once more when it
+    does not answer (as the engine does with its reads). Safari runs it in the check's own page's main world, where 1+1
+    keeps nothing. Each try's time and answer, and the tab's loading state when a try gets no answer."""
     if not current:
-        return None
+        return {"answers": None}
     target = (f'execute active tab of (first window whose id is {current["wid"]}) javascript "1+1"' if current["bundle"] == "com.google.Chrome"
               else f'do JavaScript "1+1" in current tab of (first window whose id is {current["wid"]})')
-    try:
-        return osa(f'with timeout of 5 seconds\ntell application id "{current["bundle"]}" to {target}\nend timeout', timeout=10) == "2"
-    except (RuntimeError, subprocess.TimeoutExpired):
-        return False
+    counts = no_answers["Google Chrome" if current["bundle"] == "com.google.Chrome" else "Safari"]
+    tries = []
+    for _ in range(2):
+        counts["1+1 asked"] += 1
+        t = time.perf_counter()
+        try:
+            answer = osa(f'with timeout of 5 seconds\ntell application id "{current["bundle"]}" to {target}\nend timeout', timeout=10)
+        except (RuntimeError, subprocess.TimeoutExpired) as e:
+            answer = f"no answer: {str(e)[:120]}"
+        tries.append({"ms": round((time.perf_counter() - t) * 1000), "answer": answer})
+        if answer == "2":
+            break
+        counts["1+1 unanswered"] += 1
+        tries[-1]["tab loading"] = tab_loading()
+    return {"answers": tries[-1]["answer"] == "2", "tries": tries}
 
 
 def signal_line():
@@ -407,6 +439,7 @@ class Lines:
         if retried:
             steps[-1]["retried read"] = retried[0]
             stalls.append({"at": where, "retried read": retried[0], "front window": front_window(), "test window": dict(current) or None})
+            no_answers["Safari" if "Safari" in retried[0] else "Google Chrome"]["tool reads asked again"] += 1
         return (r.get("text"), err)
 
     def close(self):
@@ -439,6 +472,20 @@ def signals(page):
     return m.group(0) if m else "no signals block"
 
 
+def signal_count(text):
+    m = re.search(r"SIGNALS (\d+)", text or "")
+    return int(m.group(1)) if m else None
+
+
+def added(now, baseline):
+    return None if now is None or baseline is None else now - baseline
+
+
+def events_line(page):
+    m = re.search(r"^events: .*$", page, re.M)
+    return m.group(0) if m else "no events line"
+
+
 def scenario(tool, bundle, out):
     """Fills `out` step by step, so a step that fails leaves the ones before it."""
     wid = open_window(bundle, SIGNALS)
@@ -458,34 +505,45 @@ def scenario(tool, bundle, out):
         out["tab loading before page"] = tab_loading()
         # The page's own signal line before BrowserHub or the original sends any JavaScript, by accessibility: tells
         # whether opening the window already set user activation (Safari's activationWithoutInput after page).
-        out["signals before any script (accessibility)"] = signal_line()
+        # Safari's line has activationWithoutInput 1 here: opening the window with `make new document` activates the page
+        # (live-22, both tools, before any script). That is the baseline; the verdict is what the tool adds to it.
+        out["signals before any script (accessibility)"] = before = signal_line()
+        baseline = signal_count(before)
         t = time.perf_counter(); page = read(tool); out["page ms"] = round((time.perf_counter() - t) * 1000, 1)
         name, go, covered = element(page, "input[text]"), element(page, 'button "Go"'), element(page, 'button "Covered"')
         time.sleep(0.6)
         out["signals after page"] = signals(read(tool)).split("\n")[0]
+        out["signals baseline"] = baseline
+        out["signals added by page"] = added(signal_count(out["signals after page"]), baseline)
         for text in ["에이다 ✓", "Ada Lovelace"]:
             # Web area frames around each fill (Safari reported 3634 wide after the first one, live-14 and live-21).
             out[f"web areas before fill {text}"] = test_window_dialog("web-areas")
             t = time.perf_counter(); r = tool.call({"action": "fill", "element": name, "text": text})
             out[f"fill {text}"] = (r[0] or r[1], round((time.perf_counter() - t) * 1000))
-            out[f"value after fill {text}"] = field_value(read(tool))
+            after = read(tool)
+            out[f"value after fill {text}"] = field_value(after)
+            # Which element took the trusted events (signals.html records each event's target ID).
+            out[f"events after fill {text}"] = events_line(after)
             out[f"web areas after fill {text}"] = test_window_dialog("web-areas")
         out["click Go"] = tool.call({"action": "click", "element": go})
         out["click Covered"] = tool.call({"action": "click", "element": covered})
         time.sleep(0.6)
-        # A dialog in the page (live-16) blocks its JavaScript for every later step. A window with a dialog role over the
-        # test window is not enough: Safari keeps one there that blocks nothing (live-21, also after timing with no
-        # input). So the rest is skipped only when the test tab also stops answering 1+1 within 5 s.
+        # A dialog in the page (live-16) blocks its JavaScript for every later step. Dialog windows are recorded (roles,
+        # sizes and whether minimized), but the rest is skipped only when the test tab does not answer 1+1 twice in a
+        # row (5 s each), whatever the dialog check found (live-22 found the user's minimized window).
         dialog = test_window_dialog()
-        if isinstance(dialog, dict) and (dialog.get("dialog windows over it") or dialog.get("dialogs inside it")):
+        if isinstance(dialog, dict) and (dialog.get("dialog windows over it") or dialog.get("dialogs inside it") or dialog.get("over")):
             out["dialog after the clicks"] = dialog
-            if not js_answers_in_test_tab():
-                out["skipped"] = "the rest of this scenario: a dialog showed and the test tab did not answer 1+1 in 5 s"
-                return out
+        out["1+1 after the clicks"] = check = js_answers_in_test_tab()
+        if check["answers"] is False:
+            out["skipped"] = "the rest of this scenario: the test tab did not answer 1+1 twice in 5 s"
+            return out
         page = read(tool)
         out["result"] = re.search(r"^Go (.*)$", page, re.M).group(1) if re.search(r"^Go (.*)$", page, re.M) else "?"
         out["covered result"] = "covered not clicked" if "covered not clicked" in page else "covered was clicked" if "covered was clicked" in page else "?"
         out["signals"] = signals(page)
+        out["signals added by the end"] = added(signal_count(out["signals"]), baseline)
+        out["events at the end"] = events_line(page)
         if bundle == "com.apple.Safari":
             out["js in Safari"] = tool.call({"action": "js", "code": "1"})
     finally:
@@ -685,7 +743,9 @@ def main():
             left["on-screen windows (sizes)"] = {k: v for k, v in screen_windows().items() if k != "input source"}
         except Exception as e:
             left["on-screen windows (sizes)"] = f"not counted: {e}"
-    print(json.dumps({"results": results, "after": left, "failure": failure, "error": error, "stalls": stalls, "steps": steps},
+    left["test windows left in the browser's list (not visible)"] = lingering
+    print(json.dumps({"results": results, "after": left, "failure": failure, "error": error, "stalls": stalls,
+                      "no answers": no_answers, "steps": steps},
                      ensure_ascii=False, indent=1))
     sys.exit(1 if error or failure else 0)
 
