@@ -1,5 +1,36 @@
 // swift-tools-version:6.2
+import Foundation
 import PackageDescription
+
+// The automated Chrome engine (imported from FrolothBrowser in BH-7.1) builds as part of this package from
+// BH-7.3 on, and its folders sit in the root `Sources/` and `Tests/` from BH-7.5b on. Its targets keep their Swift 6
+// strict settings. Apple's Swift packages and the Froloth-owned TerminalUI are its only dependencies.
+let strict: [SwiftSetting] = [
+    .treatAllWarnings(as: .error),
+    .enableUpcomingFeature("ExistentialAny"),
+    .enableUpcomingFeature("InternalImportsByDefault"),
+    .enableUpcomingFeature("MemberImportVisibility"),
+]
+
+let nioCore: Target.Dependency = .product(name: "NIOCore", package: "swift-nio")
+let nioPosix: Target.Dependency = .product(name: "NIOPosix", package: "swift-nio")
+let nioHTTP1: Target.Dependency = .product(name: "NIOHTTP1", package: "swift-nio")
+let terminalUILib: Target.Dependency = .product(name: "TerminalUI", package: "TerminalUI")
+let terminalDriverLib: Target.Dependency = .product(name: "TerminalDriver", package: "TerminalUI")
+
+/// TerminalUI by URL and tag; `TERMINAL_UI_PATH` points local development at a checkout. No path is committed.
+let terminalUIDependency: Package.Dependency = {
+    if let path = Context.environment["TERMINAL_UI_PATH"], !path.isEmpty { return .package(path: path) }
+    return .package(url: "https://github.com/Froloth/TerminalUI.git", from: "0.2.2")
+}()
+
+/// A target of the imported engine, in its default folder, with the strict settings.
+func engineTarget(_ name: String, _ dependencies: [Target.Dependency] = []) -> Target {
+    .target(name: name, dependencies: dependencies, swiftSettings: strict)
+}
+func engineTests(_ name: String, _ dependencies: [Target.Dependency]) -> Target {
+    .testTarget(name: name, dependencies: dependencies, swiftSettings: strict)
+}
 
 let package = Package(
     name: "BrowserHub",
@@ -7,6 +38,11 @@ let package = Package(
     products: [
         .executable(name: "browserctl", targets: ["browserctl"]),
         .library(name: "BrowserKit", targets: ["BrowserKit"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.3"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
+        terminalUIDependency,
     ],
     targets: [
         .target(
@@ -16,9 +52,17 @@ let package = Package(
         ),
         .executableTarget(
             name: "browserctl",
-            dependencies: ["BrowserKit"],
+            dependencies: ["BrowserKit", "HubDaemon", "AutomatedChromeCLI"],
             path: "Sources/browserctl",
             swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // Joins BrowserKit's daemon and the automated Chrome engine. NIO stays below this line: BrowserKit and the
+        // `browser` tool never import it.
+        .target(
+            name: "HubDaemon",
+            dependencies: ["BrowserKit", "ABCore", "ABProtocol", "ABChromium", "ABDaemon", "ABSystem"],
+            path: "Sources/HubDaemon",
+            swiftSettings: strict
         ),
         .testTarget(
             name: "BrowserKitTests",
@@ -26,5 +70,52 @@ let package = Package(
             path: "Tests/BrowserKitTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        .testTarget(
+            name: "HubDaemonTests",
+            dependencies: ["BrowserKit", "HubDaemon", "ABCore", "ABProtocol", "ABChromium", "ABDaemon"],
+            path: "Tests/HubDaemonTests",
+            swiftSettings: strict
+        ),
+
+        // The automated Chrome engine. Pure value types first, then the boundary modules.
+        engineTarget("ABCore"),
+        engineTarget("ABProtocol", ["ABCore"]),
+        engineTarget("ABTUI", ["ABCore", "ABProtocol", terminalUILib]),
+        engineTarget("ABSystem"),
+        engineTarget("ABTransport", ["ABCore", nioCore, nioPosix]),
+        engineTarget("ABCDP", ["ABCore", "ABTransport", nioCore, nioPosix, nioHTTP1]),
+        engineTarget("ABChromium", ["ABCore", "ABCDP", "ABSystem", "ABTransport", nioPosix]),
+        engineTarget("ABDaemon", ["ABCore", "ABProtocol", "ABSystem", "ABTransport", "ABChromium", nioCore, nioPosix]),
+        engineTarget("ABClient", ["ABCore", "ABProtocol", "ABSystem", "ABTransport", "BrowserKit", nioCore, nioPosix]),
+        // The automated Chrome commands at the top level of browserctl (BH-7.4b).
+        .target(
+            name: "AutomatedChromeCLI",
+            dependencies: [
+                "ABChromium", "ABClient", "ABCore", "ABProtocol", "ABSystem", "ABTUI", nioPosix,
+                terminalUILib, terminalDriverLib,
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ],
+            swiftSettings: strict
+        ),
+
+        // Test support of the engine.
+        engineTarget("ABFixtureServer", [nioCore, nioPosix, nioHTTP1]),
+        .executableTarget(
+            name: "ab-fake-browser", dependencies: ["ABCore"], swiftSettings: strict),
+
+        engineTests("ABCoreTests", ["ABCore"]),
+        engineTests("ABProtocolTests", ["ABCore", "ABProtocol"]),
+        engineTests("ABCDPTests", ["ABCore", "ABCDP"]),
+        engineTests("ABTUITests", ["ABCore", "ABProtocol", "ABTUI", terminalUILib]),
+        engineTests(
+            "ABDaemonTests",
+            ["ABCore", "ABCDP", "ABProtocol", "ABDaemon", "ABSystem", "ABTransport", nioCore, nioPosix]),
+        engineTests("ABChromiumTests", ["ABCore", "ABCDP", "ABChromium", "ABSystem", "ABFixtureServer", nioPosix]),
+        engineTests(
+            "ABEndToEndTests",
+            [
+                "browserctl", "ab-fake-browser", "ABClient", "ABCore", "ABProtocol", "ABSystem", "ABTUI",
+                "ABFixtureServer", nioPosix, terminalUILib, terminalDriverLib,
+            ]),
     ]
 )

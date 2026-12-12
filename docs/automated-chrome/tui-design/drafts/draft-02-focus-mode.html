@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>02 · 본문 집중 모드 (webu / Offpunk 흡수)</title>
+<link rel="stylesheet" href="../.design-env/generated/web/tokens.css" />
+<style>
+  :root {
+    --bg: var(--dw-color-canvas); --surface: var(--dw-color-surface); --elev: var(--dw-color-surface-elevated);
+    --line: var(--dw-color-border); --fg: var(--dw-color-text-primary); --dim: var(--dw-color-text-secondary);
+    --accent: var(--dw-color-accent);
+    --mono: var(--dw-font-mono);
+    --sans: var(--dw-font-body);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 24px 36px; background: var(--bg); color: var(--fg); font-family: var(--sans); }
+  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  .top h1 { margin: 0; font-size: 16px; }
+  .top p { margin: 3px 0 0; font-size: 12.5px; color: var(--dim); }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    font-family: var(--mono); font-size: 11.5px; padding: 6px 11px;
+    border-radius: 4px; border: 1px solid var(--line); background: var(--elev); color: var(--fg); cursor: pointer;
+  }
+  button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .layout { display: grid; grid-template-columns: 1.5fr 1fr; gap: 18px; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+  .term {
+    font-family: var(--mono); font-size: 12px; line-height: 1.55;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
+    padding: 12px 14px; font-variant-numeric: tabular-nums;
+  }
+  .row { display: flex; justify-content: space-between; gap: 10px; }
+  .sep { border-top: 1px solid var(--line); margin: 6px 0; }
+  .dim { color: var(--dim); }
+  .sig { color: var(--accent); font-weight: 600; }
+  .bold { font-weight: 600; }
+  .fold-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 4px 8px; margin: 6px 0 10px;
+    background: var(--elev); border-left: 2px solid var(--accent);
+    cursor: pointer;
+  }
+  .sec { padding: 4px 6px; margin: 4px 0; border-left: 2px solid transparent; }
+  .sec.cur { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+  .noise { color: var(--dim); padding-left: 8px; border-left: 1px dashed var(--line); margin: 4px 0 10px; font-size: 11.5px; }
+  .spec {
+    border: 1px solid var(--line); border-radius: 4px; background: var(--surface);
+    padding: 14px; font-size: 12.5px; line-height: 1.55;
+  }
+  .spec h2 { margin: 0 0 8px; font-size: 13.5px; }
+  .spec ul { margin: 0 0 12px; padding-left: 18px; color: var(--dim); }
+  .spec li { margin-bottom: 5px; }
+  .spec strong { color: var(--fg); }
+  .kpi { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+  .kpi div { padding: 8px 10px; background: var(--elev); border-left: 2px solid var(--accent); font-family: var(--mono); }
+  .kpi span { display: block; font-size: 10.5px; color: var(--dim); }
+  .kpi b { font-size: 14px; color: var(--fg); }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h1>02 · 본문 집중 모드 (webu / Offpunk 선례 흡수)</h1>
+      <p>위키백과·뉴스 사이트의 반복 헤더·사이드바·목차 27줄을 1줄 접힘 마커로 축약하고 <code>m</code> / <code>]</code> / <code>[</code> 키로 즉시 본문을 탐색합니다.</p>
+    </div>
+    <div class="btns">
+      <button id="toggleFocus" class="active">m · 본문 집중 ON</button>
+      <button id="prevSec">[ · 이전 섹션</button>
+      <button id="nextSec">] · 다음 섹션</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="term" id="term"></div>
+    <aside class="spec">
+      <h2>인터랙션 규격 (초안)</h2>
+      <div class="kpi">
+        <div><span>첫 본문 도달 줄</span><b id="kpiRow">3행 (즉시 노출)</b></div>
+        <div><span>축약된 탐색 잡음</span><b id="kpiFold">27줄 → 1줄</b></div>
+      </div>
+      <ul>
+        <li><strong>자동 랜드마크 판별</strong> — 접근성 트리의 <code>main</code> / <code>article</code> 랜드마크 앞 <code>navigation</code>·<code>banner</code>·<code>complementary</code> 블록을 접힘 대상으로 묶습니다.</li>
+        <li><strong>1줄 접힘 마커</strong> — 본문 집중 켜짐 시 <code>▸ 탐색·목차 27줄 접힘 · m 펼치기</code> 한 줄만 남겨 원래 존재를 숨기지 않으면서 첫 화면에 본문을 바로 띄웁니다.</li>
+        <li><strong>키 바인딩</strong> — <code>m</code> 집중 모드 토글(현재 문서 유지, 세션 기본값 <code>:focus on|off</code>), <code>]</code> / <code>[</code> 다음·이전 헤딩/랜드마크 점프.</li>
+        <li><strong>안전 폴백</strong> — <code>main</code>/<code>article</code>이 없거나 접을 잡음이 6줄 미만이면 자동 접힘을 건너뛰어 빈 화면 위험을 차단합니다.</li>
+        <li><strong>중첩 테두리 0개</strong> — 접힘 블록과 현재 섹션은 박스 테두리 대신 좌측 2px 단일 신호선으로만 표시합니다.</li>
+      </ul>
+      <div class="dim" style="font-family:var(--mono);font-size:11px;">키보드 테스트: 이 보드 안에서 m, [, ] 키를 직접 눌러 전환할 수 있습니다.</div>
+    </aside>
+  </div>
+
+<script>
+let focusOn = true;
+let foldExpanded = false;
+let secIdx = 0;
+
+const sections = [
+  {
+    id: 'main',
+    title: '# 웹 브라우저',
+    body: '웹 브라우저 (영어 [e57]: web browser), 인터넷 브라우저 (영어 [e58]: internet browser) 또는 웹 탐색기 (web探索機, 문화어 [e59]: 열람기)는 웹사이트 [e60] 에 접속하기 위한 응용 소프트웨어 [e61] 이다.'
+  },
+  {
+    id: 'share',
+    title: '## 시장 점유율 요약',
+    body: '2024년 기준, 전 세계에서 가장 많이 사용되는 브라우저는 구글 크롬 [e74] (~66% 시장 점유율 [e75]), 사파리 [e76] (~16%), 엣지 [e77] (~6%), 파이어폭스 [e78] (~3%)이다.'
+  },
+  {
+    id: 'features',
+    title: '## 기능',
+    body: '사용자가 특정 웹사이트에서 웹 페이지 [e63] 를 요청하면 브라우저는 웹 서버 [e64] 에서 해당 파일 [e65] 을 검색한 다음 화면에 페이지를 표시한다.'
+  },
+  {
+    id: 'security',
+    title: '## 보안',
+    body: '최신 브라우저는 TLS 인증서 검증, 동일 출처 정책(SOP), 샌드박스 프로세스 격리를 기본으로 제공한다.'
+  }
+];
+
+function render() {
+  const showNoise = !focusOn || foldExpanded;
+  document.getElementById('toggleFocus').textContent = focusOn ? 'm · 본문 집중 ON' : 'm · 전체 보기 (OFF)';
+  document.getElementById('toggleFocus').classList.toggle('active', focusOn);
+  document.getElementById('kpiRow').textContent = showNoise ? '29행 (스크롤 1회 필요)' : '3행 (즉시 노출)';
+  document.getElementById('kpiFold').textContent = showNoise ? '0줄 (전체 펼침)' : '27줄 → 1줄';
+
+  const noiseHtml = showNoise ? `
+    <div class="noise">
+      <div>본문으로 이동 [e1] · [ 주 메뉴 · e2 ] · 위키백과 [e3]</div>
+      <div>[e4] 위키백과 검색: ________ · [ 검색 · e5 ] · 기부 [e6] · 로그인 [e8]</div>
+      <div>## 목차 · [ 목차 숨기기 · e9 ]</div>
+      <div>· 처음 위치 [e10] · 기능 [e11] · 역사 [e12] · 브라우저 시장 [e14] · 보안 [e17]</div>
+      <div>· 문서 [e24] · 토론 [e25] · 읽기 [e26] · 편집 [e27] · 외관/너비/색 설정 [e32..e39]</div>
+      <div class="dim">… (총 27줄의 내비게이션·사이드바·표시 설정)</div>
+    </div>` : '';
+
+  const foldHtml = focusOn ? `
+    <div class="fold-bar" id="foldBar">
+      <span>${foldExpanded ? '▾' : '▸'} 탐색·목차 27줄 ${foldExpanded ? '펼쳐짐' : '접힘'} <span class="dim">(banner · navigation · toc)</span></span>
+      <span class="sig">${foldExpanded ? '클릭·m 접기' : '클릭·m 펼치기'}</span>
+    </div>` : `<div class="dim" style="margin:4px 0;">── 전체 보기 모드 (접힘 없음 · m 으로 본문 집중 전환)</div>`;
+
+  const secHtml = sections.map((s, i) => `
+    <div class="sec ${i === secIdx ? 'cur' : ''}">
+      <div class="bold">${i === secIdx ? '<span class="sig">▶ </span>' : ''}${s.title}</div>
+      <div>${s.body.replace(/(\[e\d+\])/g, '<span class="dim">$1</span>')}</div>
+    </div>`).join('');
+
+  document.getElementById('term').innerHTML = `
+    <div class="row">
+      <span><span class="sig">●</span> <span class="bold">default</span> <span class="bold">[t1 웹 브라우저]</span></span>
+      <span><span class="sig">${focusOn ? 'FOCUS' : 'FULL'}</span> <span class="dim">· [Reader]</span></span>
+    </div>
+    <div class="row dim">
+      <span>← → ⟳ https://ko.wikipedia.org/wiki/웹_브라우저</span>
+      <span>섹션 ${secIdx + 1}/${sections.length}</span>
+    </div>
+    <div class="sep"></div>
+    ${foldHtml}
+    ${noiseHtml}
+    ${secHtml}
+    <div class="sep"></div>
+    <div class="dim">m focus · [ / ] section jump (${sections[secIdx].title.replace(/^#+\s*/, '')}) · Space page · / find · ? help</div>
+  `;
+
+  const fb = document.getElementById('foldBar');
+  if (fb) fb.addEventListener('click', () => { foldExpanded = !foldExpanded; render(); });
+}
+
+document.getElementById('toggleFocus').addEventListener('click', () => { focusOn = !focusOn; foldExpanded = false; render(); });
+document.getElementById('prevSec').addEventListener('click', () => { secIdx = (secIdx + sections.length - 1) % sections.length; render(); });
+document.getElementById('nextSec').addEventListener('click', () => { secIdx = (secIdx + 1) % sections.length; render(); });
+window.addEventListener('keydown', e => {
+  if (e.key === 'm') { focusOn = !focusOn; foldExpanded = false; render(); }
+  if (e.key === ']') { secIdx = (secIdx + 1) % sections.length; render(); }
+  if (e.key === '[') { secIdx = (secIdx + sections.length - 1) % sections.length; render(); }
+});
+render();
+</script>
+</body>
+</html>

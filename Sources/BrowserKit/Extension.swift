@@ -126,7 +126,7 @@ public final class ExtensionEngines {
         } else if live.isEmpty {
             throw BrowserError(.unsupported, "The BrowserHub Chrome extension does not answer. The user installs it once: run scripts/install-extension.sh, then chrome://extensions > Developer mode on > Load unpacked > the folder it prints. Ask the user before you change browser settings. If it is installed, it must be on, and Chrome must be open with that profile. Or use \"engine\": \"devtools\".")
         } else {
-            throw BrowserError(.invalidRequest, "More than one Chrome profile has the BrowserHub extension connected. Name one with \"profile\": \(live.joined(separator: ", ")).")
+            throw BrowserError(.invalidRequest, "More than one Chrome profile has the BrowserHub extension connected: \(live.joined(separator: ", ")). Name one with browserctl --profile <id>. The MCP browser tool has no profile argument: keep the extension connected in one profile for it.")
         }
         let socket = try profileSocket(folder, profile: chosen)
         let tab = tabs[chosen] ?? ExtensionTab(socket: socket)

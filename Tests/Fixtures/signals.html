@@ -37,7 +37,11 @@
 
   for (const type of ['mousemove', 'mousedown', 'mouseup', 'click', 'keydown', 'keyup', 'beforeinput', 'input', 'change', 'focusin']) {
     addEventListener(type, e => {
-      if (type !== 'mousemove' || !events.includes('mousemove:' + e.isTrusted)) events.push(type + ':' + e.isTrusted);
+      // Key events also record the key and the modifiers held (meta, ctrl, alt, shift), e.g. keydown(a+meta):true, and
+      // events other than mousemove the ID of their target, e.g. click@go:true.
+      const key = e.key === undefined ? '' : '(' + e.key + ['meta', 'ctrl', 'alt', 'shift'].filter(m => e[m + 'Key']).map(m => '+' + m).join('') + ')';
+      const at = type !== 'mousemove' && e.target && e.target.id ? '@' + e.target.id : '';
+      if (type !== 'mousemove' || !events.includes('mousemove:' + e.isTrusted)) events.push(type + key + at + ':' + e.isTrusted);
       if (!e.isTrusted) untrusted.push(type);
       else if (type !== 'mousemove' && type !== 'focusin') trustedInput = true;
     }, true);

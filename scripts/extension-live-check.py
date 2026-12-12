@@ -17,7 +17,9 @@ own host and a foreign client is refused; mac-cu's signals on the same page; `pa
 A watchdog thread enforces a deadline and exact budgets (main Chrome per profile 1, BrowserHub hosts 2, baseline hosts
 1, daemons 1) and on failure or interruption kills only this run's processes.
 Usage: scripts/extension-live-check.py --baseline /tmp/bh-baseline/mac-cu-baseline --mac-pilot <mac-pilot checkout>
-       [--runs 30] [--deadline 420]
+       [--bin PATH] [--runs 30] [--deadline 420]
+--bin takes a browserctl that is already built (for example by eyebuild) instead of a release build in the repository.
+The installer under test installs it into this run's temporary folder, and every call uses that installed copy.
 """
 import argparse, json, os, shutil, signal, socket, statistics, subprocess, sys, tempfile, threading, time
 from pathlib import Path
@@ -50,10 +52,12 @@ def args_of(pid):
 class Run:
     def __init__(self, a):
         self.a = a
-        self.dir = Path(tempfile.mkdtemp(prefix="bhx-", dir="/tmp"))
+        # Resolved (/private/tmp), as the installer resolves --bin-dir, so every path names the same file.
+        self.dir = Path(tempfile.mkdtemp(prefix="bhx-", dir="/tmp")).resolve()
         self.home, self.bhome = self.dir / "h", self.dir / "b"
         self.profiles = [self.dir / "p1", self.dir / "p2"]
-        self.browserctl = (ROOT / ".build/release/browserctl").resolve()
+        # The copy that install-extension.sh installs; the host serves only that executable.
+        self.browserctl = self.dir / "bin/browserctl"
         self.env = dict(os.environ, BROWSERHUB_HOME=str(self.home), BASELINE_HOME=str(self.bhome))
         self.chromes = {}
         self.failure = None
@@ -117,9 +121,11 @@ class Run:
     # ---- setup
 
     def prepare(self):
-        subprocess.run(["swift", "build", "-c", "release", "--package-path", str(ROOT), "--product", "browserctl"],
-                       check=True, stdout=subprocess.DEVNULL)
-        self.browserctl = (ROOT / ".build/release/browserctl").resolve()
+        built = self.a.bin
+        if built is None:
+            subprocess.run(["swift", "build", "-c", "release", "--package-path", str(ROOT), "--product", "browserctl"],
+                           check=True, stdout=subprocess.DEVNULL)
+            built = ROOT / ".build/release/browserctl"
         mc = self.dir / "mc-ext"
         mc.mkdir()
         for name in ("manifest.json", "background.js"):
@@ -130,8 +136,9 @@ class Run:
         for i, p in enumerate(self.profiles):
             p.mkdir()
             # The installer under test writes the host manifest and copies the extension.
-            subprocess.run([str(ROOT / "scripts/install-extension.sh"), "--browserctl", str(self.browserctl),
-                            "--chrome-dir", str(p), "--extension-dir", str(self.dir / "bh-ext")],
+            subprocess.run([str(ROOT / "scripts/install-extension.sh"), "--browserctl", str(built.resolve()),
+                            "--bin-dir", str(self.browserctl.parent), "--chrome-dir", str(p),
+                            "--extension-dir", str(self.dir / "bh-ext")],
                            check=True, stdout=subprocess.DEVNULL)
             if i == 0:
                 (p / "NativeMessagingHosts/com.kakao.mac_cu.json").write_text(json.dumps({
@@ -322,6 +329,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--baseline", required=True, type=Path)
     ap.add_argument("--mac-pilot", required=True)
+    ap.add_argument("--bin", type=Path)
     ap.add_argument("--runs", type=int, default=30)
     ap.add_argument("--deadline", type=int, default=420)
     a = ap.parse_args()

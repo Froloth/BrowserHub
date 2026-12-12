@@ -1,11 +1,17 @@
 #!/bin/zsh
-# Sets up the BrowserHub Chrome extension (migration plan BH-4): copies chrome-extension/ to a stable folder and
-# registers the native messaging host dev.browserhub.host for one Chrome data folder. It does not install the extension
-# in Chrome and changes no Chrome setting; the user loads the copied folder once in chrome://extensions.
+# Sets up the BrowserHub Chrome extension (migration plan BH-4): installs browserctl in a stable folder, copies
+# chrome-extension/ next to it and registers the native messaging host dev.browserhub.host for one Chrome data folder.
+# It does not install the extension in Chrome and changes no Chrome setting; the user loads the copied folder once in
+# chrome://extensions. A file it replaces is kept as <name>.bak-<time> when it differs, and replaced by rename, so a
+# running browserctl keeps its file.
 #
-# Usage: scripts/install-extension.sh [--browserctl PATH] [--chrome-dir DIR] [--extension-dir DIR] [--uninstall] [--dry-run]
-#   --browserctl     the browserctl that Chrome starts as the host. It must be the same file your MCP server runs
-#                    (`browserctl mcp`): the host serves only that executable. Default: builds .build/release/browserctl.
+# Usage: scripts/install-extension.sh [--browserctl PATH] [--bin-dir DIR] [--chrome-dir DIR] [--extension-dir DIR]
+#                                     [--uninstall] [--dry-run]
+#   --browserctl     the browserctl to install. Default: a release build of this checkout (with eyebuild when it is
+#                    installed, so nothing is built inside the repository).
+#   --bin-dir        where browserctl is installed. Chrome starts it from there as the host, and your MCP server must
+#                    run the same file (`browserctl mcp`): the host serves only that executable.
+#                    Default: ~/Library/Application Support/BrowserHub/bin.
 #   --chrome-dir     the Chrome data folder. Default: ~/Library/Application Support/Google/Chrome. Chrome reads host
 #                    manifests from <chrome-dir>/NativeMessagingHosts, also for a --user-data-dir profile folder.
 #   --extension-dir  where the extension files go. Default: ~/Library/Application Support/BrowserHub/chrome-extension.
@@ -14,59 +20,85 @@ root=${0:A:h:h}
 host=dev.browserhub.host
 origin=chrome-extension://mkdhchfcbldgnifojkannikdicnnakmd/
 browserctl= chrome_dir="$HOME/Library/Application Support/Google/Chrome"
+bin_dir="$HOME/Library/Application Support/BrowserHub/bin"
 extension_dir="$HOME/Library/Application Support/BrowserHub/chrome-extension"
-uninstall=0 dry=0
+uninstall=0 dry=0 stamp=$(date +%Y%m%d%H%M%S)
 while (( $# )); do
   case $1 in
     --browserctl) browserctl=${2:A}; shift 2 ;;
+    --bin-dir) bin_dir=${2:A}; shift 2 ;;
     --chrome-dir) chrome_dir=${2:A}; shift 2 ;;
     --extension-dir) extension_dir=${2:A}; shift 2 ;;
     --uninstall) uninstall=1; shift ;;
     --dry-run) dry=1; shift ;;
-    *) print -u2 "Unknown option $1"; sed -n '2,12p' $0 >&2; exit 64 ;;
+    *) print -u2 "Unknown option $1"; sed -n '2,17p' $0 >&2; exit 64 ;;
   esac
 done
 manifest="$chrome_dir/NativeMessagingHosts/$host.json"
+installed=$bin_dir/browserctl
+
+# Puts file $1 at $2 by rename; a different file already at $2 is kept as a backup first.
+place() {
+  if [[ -e $2 ]] && ! cmp -s "$1" "$2"; then
+    cp -p "$2" "$2.bak-$stamp"
+    print "Kept the previous ${2:t} as $2.bak-$stamp"
+  fi
+  cp -p "$1" "$2.new-$stamp"
+  mv -f "$2.new-$stamp" "$2"
+}
 
 if (( uninstall )); then
-  if (( dry )); then print "Would remove $manifest and $extension_dir."; exit 0; fi
-  rm -f "$manifest"; rm -rf "$extension_dir"
-  print "Removed the BrowserHub native messaging host and extension files. Remove BrowserHub in chrome://extensions too."
+  # Only the files this script installs. Backups and anything else in those folders stay; a folder goes only when
+  # it is empty afterwards (rmdir, never a recursive delete).
+  files=("$manifest" "$installed" "$extension_dir/manifest.json" "$extension_dir/background.js")
+  if (( dry )); then print -l "Would remove:" $files; exit 0; fi
+  rm -f -- $files
+  rmdir -- "$extension_dir" "$bin_dir" 2>/dev/null || true
+  print "Removed the BrowserHub native messaging host, browserctl and extension files. Remove BrowserHub in chrome://extensions too."
   exit 0
 fi
 
 [[ -d $chrome_dir ]] || { print -u2 "No Chrome data folder at $chrome_dir. Open Chrome once, or pass --chrome-dir."; exit 1; }
+# The manifest is JSON written by hand: refuse paths that would need escaping.
+[[ $installed != *[\"\\]* ]] || { print -u2 "The install path must not contain quotes or backslashes."; exit 1; }
+if (( dry )); then
+  print "Would install ${browserctl:-a release build of $root} as $installed"
+  print "Would copy $root/chrome-extension to $extension_dir"
+  print "Would write $manifest (path $installed, allowed origin $origin)"
+  exit 0
+fi
 if [[ -z $browserctl ]]; then
-  if (( dry )); then browserctl=$root/.build/release/browserctl
+  if command -v eyebuild >/dev/null; then
+    (cd "$root" && eyebuild swift install-extension -- build -c release --product browserctl >/dev/null) \
+      || { print -u2 "browserctl did not build."; exit 1; }
+    browserctl=$(cd "$root" && eyebuild swift install-extension -- build -c release --show-bin-path | tail -1)/browserctl
   else
     swift build -c release --package-path "$root" --product browserctl >/dev/null || { print -u2 "browserctl did not build."; exit 1; }
     browserctl=$root/.build/release/browserctl
   fi
 fi
-(( dry )) || [[ -x $browserctl ]] || { print -u2 "$browserctl is not an executable."; exit 1; }
-# The manifest is JSON written by hand: refuse paths that would need escaping.
-[[ $browserctl != *[\"\\]* ]] || { print -u2 "The browserctl path must not contain quotes or backslashes."; exit 1; }
+[[ -x $browserctl ]] || { print -u2 "$browserctl is not an executable."; exit 1; }
 
-if (( dry )); then
-  print "Would copy $root/chrome-extension to $extension_dir"
-  print "Would write $manifest (path $browserctl, allowed origin $origin)"
-  exit 0
-fi
-mkdir -p "$extension_dir" "${manifest:h}"
-cp "$root/chrome-extension/manifest.json" "$root/chrome-extension/background.js" "$extension_dir/"
-cat > "$manifest" <<EOF
+mkdir -p "$bin_dir" "$extension_dir" "${manifest:h}"
+place "$browserctl" "$installed"
+place "$root/chrome-extension/manifest.json" "$extension_dir/manifest.json"
+place "$root/chrome-extension/background.js" "$extension_dir/background.js"
+written=$(mktemp)
+cat > "$written" <<EOF
 {
   "name": "$host",
   "description": "BrowserHub native messaging host",
-  "path": "$browserctl",
+  "path": "$installed",
   "type": "stdio",
   "allowed_origins": ["$origin"]
 }
 EOF
-print "Copied the BrowserHub extension to $extension_dir and registered $host ($browserctl)."
+place "$written" "$manifest"
+rm -f "$written"
+print "Installed $installed, copied the BrowserHub extension to $extension_dir and registered $host."
 print "Once, in the Chrome profile you want BrowserHub to use:"
 print "  1. Open chrome://extensions and turn on Developer mode (top right)."
 print "  2. Click Load unpacked and choose $extension_dir"
 print "  3. Check that BrowserHub has the ID ${origin:19:32}."
-print "The MCP server must run the same browserctl: claude mcp add browserhub -- \"$browserctl\" mcp"
+print "The MCP server must run the same browserctl: claude mcp add browserhub -- \"$installed\" mcp"
 print "When BrowserHub first works in a tab, Chrome shows a bar that BrowserHub is debugging the browser. Cancel there stops BrowserHub in that tab."

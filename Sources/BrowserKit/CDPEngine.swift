@@ -5,7 +5,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// What the `browser` tool asks of an engine. `apple_events` (BH-3) and `extension` (BH-4) conform later.
+/// What the `browser` tool asks of an engine. `extension` (BH-4) conforms later.
 public protocol BrowserEngine: AnyObject {
     /// The browser's name in results, for example "Google Chrome".
     var appName: String { get }
@@ -25,6 +25,14 @@ public protocol BrowserEngine: AnyObject {
     func console(limit: Int) throws -> String
     func cookies() throws -> String
     func quit() throws
+    /// One read of the page as `BrowserPage` takes it. CDP engines run `pageScript` in their isolated world.
+    func pageData(textLimit: Int) throws -> [String: Any]
+    /// The `js` action: the caller's code. An engine that cannot run it without leaving traces in the page refuses.
+    func runJS(_ code: String) throws -> Any?
+}
+public extension BrowserEngine {
+    func runJS(_ code: String) throws -> Any? { try evaluate(code) }
+    func pageData(textLimit: Int) throws -> [String: Any] { try evaluate(pageScript(textLimit: textLimit)) as? [String: Any] ?? [:] }
 }
 
 /// BrowserHub's isolated world in the selected tab: its execution context and the token set in it when it was made.

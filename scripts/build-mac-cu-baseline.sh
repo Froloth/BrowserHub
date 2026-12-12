@@ -5,9 +5,11 @@
 # WebSocket request as http://, so its `originalRequest?.url == endpoint` check fails and every devtools call answers
 # "Not connected to the devtools Chrome." The patch compares host, port and path instead, as BrowserKit does.
 # Differences from the installed tool: no accessibility "Window:" line, no approval prompt, devtools profile in a temporary
-# folder. The output goes to a temporary folder and is never committed.
-# For the extension engine (BH-4) the same binary is the native host of the mac-cu extension: Chrome starts it with the
-# extension's origin, and its sockets are in $BASELINE_HOME/chrome-sockets.
+# folder. BASELINE_ENGINE=apple_events runs the original apple_events engine on the browser named by each request's
+# "browser" (a running app's bundle ID); its AppleScript runs on the main thread, as in mac-cu. A request may name its
+# own "engine". For the extension engine (BH-4) the same binary is the native host of the mac-cu extension: Chrome
+# starts it with the extension's origin, and its sockets are in $BASELINE_HOME/chrome-sockets.
+# The output goes to a temporary folder and is never committed.
 # Usage: scripts/build-mac-cu-baseline.sh <mac-pilot checkout> <output folder>
 set -eu
 repo=$1 out=$2
@@ -27,13 +29,20 @@ cat > "$out/Baseline.swift" <<'EOF'
 import AppKit
 struct ToolError: Error { let message: String; init(_ message: String) { self.message = message } }
 let supportFolder = URL(fileURLWithPath: ProcessInfo.processInfo.environment["BASELINE_HOME"]!)
-struct Session { let app: NSRunningApplication; var name: String { "baseline" }; let activityID = UUID() }
+struct Session { let app: NSRunningApplication; var name: String { app.localizedName ?? "baseline" }; let activityID = UUID() }
 let currentSession: Session? = Session(app: NSRunningApplication.current)
 var sessions: [pid_t: Session] = [:]
-// The extension engine asks for Chrome's session only for its pid; apple_events stays unavailable.
+/// The engine of the request being handled; the extension engine asks for Chrome's session only for its pid.
+var requestEngine = "devtools"
 func session(for name: String) throws -> Session {
-    if name == "com.google.Chrome" { return Session(app: NSRunningApplication.current) }
-    throw ToolError("baseline: devtools and extension only")
+    // The baseline's own process, so an extension request never picks the user's running Chrome.
+    if requestEngine == "extension", name == "com.google.Chrome" { return Session(app: NSRunningApplication.current) }
+    // runningApplications can miss an app in a process without a main run loop; fall back to the executable's pid.
+    if let app = NSRunningApplication.runningApplications(withBundleIdentifier: name).first { return Session(app: app) }
+    if let exe = NSWorkspace.shared.urlForApplication(withBundleIdentifier: name).flatMap({ Bundle(url: $0)?.executableURL?.lastPathComponent }),
+       let pid = Int32(shell("/usr/bin/pgrep", ["-x", exe], timeout: 5).output.split(separator: "\n").first ?? ""),
+       let app = NSRunningApplication(processIdentifier: pid) { return Session(app: app) }
+    throw ToolError("baseline: \(name) is not running")
 }
 func frontWindow(of session: Session) -> AXUIElement? { nil }
 func capture(session: Session, window: AXUIElement) -> String? { nil }
@@ -60,15 +69,21 @@ func askDecide(questions: [String: Any], state: String, zone: String, lossy: Boo
     static func main() {
         // Chrome starts the baseline as the native host of the mac-cu extension (com.kakao.mac_cu), as mac-cu does.
         if CommandLine.arguments.dropFirst().first?.hasPrefix("chrome-extension://") == true { runNativeHost() }
-        while let line = readLine() {
-            var reply: [String: Any]
-            do {
-                var args = parseJSONDict(Data(line.utf8)) ?? [:]; if args["engine"] == nil { args["engine"] = "devtools" }
-                let r = try browserTool(args)
-                reply = ["text": ((r["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()]
-            } catch let e as ToolError { reply = ["error": e.message] } catch { reply = ["error": "\(error)"] }
-            FileHandle.standardOutput.write(encodeJSON(reply)! + Data([0x0a]))
+        let engine = ProcessInfo.processInfo.environment["BASELINE_ENGINE"] ?? "devtools"
+        Thread.detachNewThread {
+            while let line = readLine() {
+                var reply: [String: Any]
+                do {
+                    var args = parseJSONDict(Data(line.utf8)) ?? [:]; if args["engine"] == nil { args["engine"] = engine }
+                    requestEngine = args["engine"] as? String ?? engine
+                    let r = try browserTool(args)
+                    reply = ["text": ((r["content"] as? [[String: Any]]) ?? []).compactMap { $0["text"] as? String }.joined()]
+                } catch let e as ToolError { reply = ["error": e.message] } catch { reply = ["error": "\(error)"] }
+                FileHandle.standardOutput.write(encodeJSON(reply)! + Data([0x0a]))
+            }
+            exit(0)
         }
+        dispatchMain()
     }
 }
 EOF

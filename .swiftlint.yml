@@ -1,0 +1,169 @@
+# Every folder of `Sources` and `Tests` except BrowserKit's (`Sources/BrowserKit`, `Sources/browserctl`,
+# `Tests/BrowserKitTests`), which are in Swift 5 mode. SwiftLintTests checks that the linted file count matches.
+# The root Package.swift is not linted.
+included:
+  - Sources
+  - Tests
+
+excluded:
+  - .build
+  - Sources/BrowserKit
+  - Sources/browserctl
+  - Tests/BrowserKitTests
+
+strict: true
+
+opt_in_rules:
+  - anonymous_argument_in_multiline_closure
+  - array_init
+  - async_without_await
+  - closure_body_length
+  - closure_end_indentation
+  - closure_spacing
+  - collection_alignment
+  - comma_inheritance
+  - contains_over_filter_count
+  - contains_over_filter_is_empty
+  - contains_over_first_not_nil
+  - contains_over_range_nil_comparison
+  - convenience_type
+  - direct_return
+  - discouraged_assert
+  - discouraged_none_name
+  - empty_collection_literal
+  - empty_count
+  - empty_string
+  - enum_case_associated_values_count
+  - fallthrough
+  - fatal_error_message
+  - file_name_no_space
+  - first_where
+  - flatmap_over_map_reduce
+  - force_unwrapping
+  - identical_operands
+  - implicit_return
+  - implicitly_unwrapped_optional
+  - joined_default_parameter
+  - last_where
+  - legacy_multiple
+  - literal_expression_end_indentation
+  - local_doc_comment
+  - lower_acl_than_parent
+  - modifier_order
+  - multiline_function_chains
+  - non_overridable_class_declaration
+  - operator_usage_whitespace
+  - optional_enum_case_matching
+  - overridden_super_call
+  - override_in_extension
+  - pattern_matching_keywords
+  - period_spacing
+  - prefer_key_path
+  - prefer_self_in_static_references
+  - prefer_self_type_over_type_of_self
+  - prefer_zero_over_explicit_init
+  - prohibited_super_call
+  - reduce_into
+  - redundant_final
+  - redundant_nil_coalescing
+  - redundant_type_annotation
+  - return_value_from_void_function
+  - self_binding
+  - shorthand_optional_binding
+  - sorted_first_last
+  - sorted_imports
+  - static_operator
+  - strict_fileprivate
+  - superfluous_else
+  - toggle_bool
+  - trailing_closure
+  - unhandled_throwing_task
+  - unneeded_escaping
+  - unneeded_parentheses_in_closure_argument
+  - unneeded_throws_rethrows
+  - unowned_variable_capture
+  - unused_parameter
+  - variable_shadowing
+  - vertical_parameter_alignment_on_call
+  - yoda_condition
+
+line_length:
+  warning: 120
+  error: 120
+  ignores_urls: true
+  ignores_interpolated_strings: false
+
+file_length:
+  warning: 400
+  error: 400
+
+type_body_length:
+  warning: 250
+  error: 250
+
+function_body_length:
+  warning: 50
+  error: 50
+
+closure_body_length:
+  warning: 30
+  error: 30
+
+cyclomatic_complexity:
+  warning: 10
+  error: 10
+  ignores_case_statements: false
+
+function_parameter_count:
+  warning: 5
+  error: 5
+
+large_tuple:
+  warning: 2
+  error: 2
+
+enum_case_associated_values_count:
+  warning: 4
+  error: 4
+
+nesting:
+  type_level:
+    warning: 1
+    error: 1
+  function_level:
+    warning: 3
+    error: 3
+
+identifier_name:
+  min_length:
+    warning: 2
+    error: 2
+  max_length:
+    warning: 45
+    error: 45
+  excluded:
+    - x
+    - y
+    - v
+
+custom_rules:
+  no_swiftlint_disable:
+    name: "No SwiftLint Suppression"
+    regex: 'swiftlint:(disable|ignore)'
+    message: "SwiftLint suppression comments are forbidden."
+    severity: error
+  no_unchecked_sendable:
+    name: "No Unchecked Sendable"
+    regex: '@unchecked\s+Sendable'
+    message: "Unchecked Sendable conformances are forbidden."
+    severity: error
+  no_nonisolated_unsafe:
+    name: "No Nonisolated Unsafe"
+    regex: 'nonisolated\(unsafe\)'
+    message: "nonisolated(unsafe) is forbidden."
+    severity: error
+  no_preconcurrency:
+    name: "No Preconcurrency"
+    regex: '@preconcurrency'
+    message: "@preconcurrency is forbidden."
+    severity: error

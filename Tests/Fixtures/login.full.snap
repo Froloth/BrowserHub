@@ -1,0 +1,12 @@
+# snapshot gen=2 tab=t1 url=<SERVER_ORIGIN>/login title="Sign in"
+- heading "Sign in" [level=1]
+- form:
+  - textbox "Email" @e1
+  - textbox "Password" @e2 [password]
+  - checkbox "Remember me" @e3 [checked]
+  - button "Continue" @e4
+- paragraph:
+  - text "Forgot your password?"
+  - link "Reset it" @e5
+- iframe "Payment" @f1:
+  - textbox "Card number" @e6

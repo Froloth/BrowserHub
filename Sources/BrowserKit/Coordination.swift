@@ -33,7 +33,7 @@ public struct SessionIdentity: Codable, Equatable, Sendable {
     }
 }
 
-func processStartTime(_ pid: Int32) -> Double? {
+public func processStartTime(_ pid: Int32) -> Double? {
     var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.stride, mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
     guard pid > 0, sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
     let tv = info.kp_proc.p_un.__p_starttime
@@ -73,7 +73,8 @@ func busyError(_ resource: String, holder: SessionIdentity?, position: Int) -> B
 func resourceLabel(_ resource: String) -> String { resource.hasPrefix("browser:") ? "Browser engine \(resource.dropFirst(8))" : resource }
 
 /// FIFO queue in one process (the daemon). Dead holders and waiters are dropped when their process is gone.
-public final class QueueCoordination: BrowserCoordination {
+/// Its state is guarded by one condition lock, so the daemon's threads and tasks share it.
+public final class QueueCoordination: BrowserCoordination, @unchecked Sendable {
     private struct Ticket { let id = UUID(); let who: SessionIdentity }
     private let cond = NSCondition()
     private var holders: [String: SessionIdentity] = [:]
