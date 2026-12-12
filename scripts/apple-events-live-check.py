@@ -22,7 +22,7 @@ Before it starts and after it ends it also counts Chrome's and Safari's on-scree
 only), which sees windows AppleScript misses. The Guest check is off by default: after a Guest window, Chrome answered
 --new-window with a window AppleScript does not list (live-14, live-15).
 """
-import argparse, json, os, re, signal, statistics, subprocess, sys, tempfile, threading, time
+import argparse, json, os, queue, re, signal, statistics, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -389,12 +389,29 @@ def test_window_dialog(*mode):
 
 
 class Lines:
-    """A tool that answers one JSON line per request line: browserctl --batch or the baseline."""
+    """A tool that answers one JSON line per request line: browserctl --batch or the baseline. A call that gets no line
+    within `limit` seconds is a stall: the check stops that process (one it started), records the call, and starts the
+    tool again for the next call. The original waits AppleScript's 120 s default for a browser that does not answer
+    (live-23); the check does not wait that long."""
 
-    def __init__(self, name, command, env):
-        self.name, self.paged = name, False
-        self.p = subprocess.Popen(command, env=dict(os.environ, **env), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    def __init__(self, name, command, env, limit):
+        self.name, self.paged, self.limit, self.command, self.env = name, False, limit, command, env
+        self.stalled_calls = 0
+        self.start()
+
+    def start(self):
+        self.p = subprocess.Popen(self.command, env=dict(os.environ, **self.env), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True)
+        self.lines = queue.Queue()
+        threading.Thread(target=lambda out=self.p.stdout, q=self.lines: [q.put(line) for line in out] and None, daemon=True).start()
+
+    def stop(self):
+        """Stops this tool's own process (never another), and waits for it."""
+        try:
+            self.p.kill()
+            self.p.wait(timeout=10)
+        except Exception:
+            pass
 
     def call(self, args):
         where = f"{self.name} {args.get('action')}"
@@ -426,14 +443,27 @@ class Lines:
         timer.daemon = True
         t = time.perf_counter()
         timer.start()
-        self.p.stdin.write(json.dumps(args) + "\n"); self.p.stdin.flush()
-        r = json.loads(self.p.stdout.readline())
+        if self.p.poll() is not None:
+            self.start()
+            steps.append({"call": f"{self.name} started again", "after": "its earlier process ended"})
+        try:
+            self.p.stdin.write(json.dumps(args) + "\n"); self.p.stdin.flush()
+            line = self.lines.get(timeout=self.limit)
+            r = json.loads(line) if line.strip() else {"error": f"{self.name} answered an empty line"}
+        except queue.Empty:
+            # No answer within the check's limit: stop this process; the next call starts the tool again.
+            timer.cancel()
+            self.stalled_calls += 1
+            self.stop()
+            r = {"error": f"no answer in {self.limit} s (the check's limit); the check stopped this {self.name} process"}
+        except (BrokenPipeError, ValueError) as e:
+            r = {"error": f"{self.name} process failed: {e}"}
         timer.cancel()
         err = r.get("error")
         steps.append({"call": where, "ms": round((time.perf_counter() - t) * 1000), **({"error": err} if err else {}),
                       **({"front window before": before["front window before"]} if err and before else {}),
                       **({"sample (2 s, in flight at 8 s)": in_flight["sample"]} if in_flight else {})})
-        if err and STALLED.search(err):
+        if err and (STALLED.search(err) or "the check's limit" in err):
             stall_report(where, self)
         retried = [line for line in (r.get("text") or err or "").splitlines() if "asked once more" in line]
         if retried:
@@ -443,7 +473,10 @@ class Lines:
         return (r.get("text"), err)
 
     def close(self):
-        self.p.stdin.close(); self.p.wait(timeout=10)
+        try:
+            self.p.stdin.close(); self.p.wait(timeout=10)
+        except Exception:
+            self.stop()
 
 
 def element(page, pattern):
@@ -606,16 +639,38 @@ def guest_setting_off(tool, guest):
 
 
 def timing(tool, runs):
-    for _ in range(3):
-        tool.call({"action": "page", "tree": "full"})
-    times, sizes = [], set()
-    for _ in range(runs):
-        # The tool's own time (steps' ms): the check's osascript guard before each call is not part of it.
-        text, err = tool.call({"action": "page", "tree": "full"}); times.append(steps[-1]["ms"])
-        assert text, err
-        sizes.add(len(text))
+    """page timing by the tool's own time (steps' ms; the check's osascript guard before each call is not part of it).
+    A failed call is recorded with its number, time and error; after a call that got no answer the tool's remaining
+    calls are not sent (live-23: the original waited 120 s on its 18th call). The median is of the calls that worked."""
+    times, sizes, failed = [], set(), []
+    for n in range(-3, runs):  # three warm-up calls (n < 0), not timed
+        text, err = tool.call({"action": "page", "tree": "full"})
+        if not text:
+            failed.append({"call": n + 1 if n >= 0 else f"warm-up {n + 4}", "ms": steps[-1].get("ms"), "error": err})
+            if err and (STALLED.search(err) or "the check's limit" in err):
+                failed[-1]["then"] = "the remaining calls of this tool were not sent"
+                break
+            continue
+        if n >= 0:
+            times.append(steps[-1]["ms"]); sizes.add(len(text))
         time.sleep(0.1)  # a short pause between runs, outside the timed call
-    return {"median ms": round(statistics.median(times), 2), "min": round(min(times), 2), "max": round(max(times), 2), "chars": sorted(sizes)}
+    out = {"samples": len(times), "no answers": sum(1 for f in failed if "then" in f), "failed calls": failed}
+    if times:
+        out.update({"median ms": round(statistics.median(times), 2), "min": round(min(times), 2), "max": round(max(times), 2),
+                    "chars": sorted(sizes)})
+    return out
+
+
+MIN_SAMPLES = 10
+
+
+def timing_verdict(ours, theirs):
+    """PASS or FAIL against the original's median (+20% limit), or NOT COMPARABLE when either has fewer than 10 samples."""
+    notes = f"samples {ours['samples']} vs {theirs['samples']}, no answers {ours['no answers']} vs {theirs['no answers']}"
+    if ours["samples"] < MIN_SAMPLES or theirs["samples"] < MIN_SAMPLES:
+        return f"NOT COMPARABLE: fewer than {MIN_SAMPLES} samples ({notes})"
+    a, b = ours["median ms"], theirs["median ms"]
+    return f"{'PASS' if a <= b * 1.2 else 'FAIL'}: median {a} ms vs {b} ms ({(a / b - 1) * 100:+.0f}%, limit +20%; {notes})"
 
 
 def main():
@@ -680,8 +735,8 @@ def main():
             if a.only and a.only != key:
                 continue
             other = BROWSERS["safari" if key == "chrome" else "chrome"][0]
-            bh = Lines("browserhub", [ctl, "--engine", "apple_events", "--browser", bundle, "--batch"], {"BROWSERHUB_HOME": str(home)})
-            base = Lines("mac-cu 6965390", [a.baseline], {"BASELINE_ENGINE": "apple_events", "BASELINE_HOME": str(home / "baseline")})
+            bh = Lines("browserhub", [ctl, "--engine", "apple_events", "--browser", bundle, "--batch"], {"BROWSERHUB_HOME": str(home)}, limit=60)
+            base = Lines("mac-cu 6965390", [a.baseline], {"BASELINE_ENGINE": "apple_events", "BASELINE_HOME": str(home / "baseline")}, limit=30)
             tools += [bh, base]
             # The baseline names the browser in each request; give it the bundle ID through a wrapper.
             base_call = base.call
@@ -701,12 +756,17 @@ def main():
                         r[f"dialog after {name} timing"] = {"test window": wid, "dialog windows over it": dialog.get("dialog windows over it"),
                                                              "dialogs inside it": dialog.get("dialogs inside it")}
                     time.sleep(3)
-                ours, theirs = r["page timing browserhub"]["median ms"], r["page timing mac-cu 6965390"]["median ms"]
-                r["page timing verdict"] = f"{'PASS' if ours <= theirs * 1.2 else 'FAIL'}: median {ours} ms vs {theirs} ms ({(ours / theirs - 1) * 100:+.0f}%, limit +20%)"
+                r["page timing verdict"] = timing_verdict(r["page timing browserhub"], r["page timing mac-cu 6965390"])
             finally:
                 close_window(bundle, wid)
             scenario(bh, bundle, r.setdefault("browserhub", {}))
-            scenario(base, bundle, r.setdefault("mac-cu 6965390", {}))
+            # The original's failure does not stop the rest: it is recorded and the run goes on (live-23).
+            try:
+                scenario(base, bundle, r.setdefault("mac-cu 6965390", {}))
+            except (AssertionError, RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as e:
+                if isinstance(e, (TakenOver, UserWindowsChanged, Interrupted)):
+                    raise
+                r["mac-cu 6965390"]["failed"] = f"{type(e).__name__}: {str(e)[:300]}"
             if "dialog after the clicks" in r["mac-cu 6965390"]:
                 r["mac-cu 6965390"]["on-screen windows after closing the test window"] = screen_windows()
             r["covered by another window"] = covered_by_other(bh, bundle, other)
