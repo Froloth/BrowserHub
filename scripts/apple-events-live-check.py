@@ -85,6 +85,19 @@ def screen_windows():
     return json.loads(subprocess.run([SCREEN_WINDOWS], capture_output=True, text=True, check=True).stdout)
 
 
+def headless():
+    return len(subprocess.run(["pgrep", "-f", "--", "--headless"], capture_output=True, text=True).stdout.split())
+
+
+def require_only_the_users_chrome():
+    """Exactly one Chrome main process (the user's) and no headless Chrome: another Chrome with the same bundle ID
+    takes AppleScript (live-19 failed with -609) and could receive the test's input."""
+    chrome, quiet = count("Google Chrome"), headless()
+    if chrome != 1 or quiet:
+        raise SystemExit(f"Not started: {chrome} Chrome main processes and {quiet} headless Chrome processes are running; "
+                         "the check needs exactly the user's one Chrome and no headless Chrome.")
+
+
 def require_ascii_input():
     """Typing needs an ASCII-capable input source (BrowserHub refuses fill otherwise, migration plan Q4). The check
     does not change it."""
@@ -520,6 +533,7 @@ def main():
     ap.add_argument("--idle", type=float, default=60, help="seconds without input before starting")
     ap.add_argument("--wait", type=float, default=1800, help="longest wait for an idle desktop")
     a = ap.parse_args()
+    require_only_the_users_chrome()
     require_ascii_input()
     require_empty_browsers()
     waited = time.monotonic()
@@ -548,6 +562,8 @@ def main():
             chrome_limit = 2 if guest.is_set() else 1
             if count("Google Chrome") > chrome_limit or count("Safari") > 1:
                 failure.append(f"process budget: Chrome {count('Google Chrome')}, Safari {count('Safari')}"); os.kill(me, signal.SIGTERM); return
+            if headless():
+                failure.append(f"a headless Chrome started ({headless()} processes)"); os.kill(me, signal.SIGTERM); return
             if time.monotonic() - start > a.deadline:
                 failure.append(f"deadline {a.deadline}s"); os.kill(me, signal.SIGTERM); return
             time.sleep(0.2)
@@ -555,6 +571,7 @@ def main():
     def interrupted(signum, frame):
         raise Interrupted(failure[-1] if failure else f"signal {signum}")
 
+    require_only_the_users_chrome()
     require_empty_browsers()
     signal.signal(signal.SIGTERM, interrupted); signal.signal(signal.SIGINT, interrupted)
     threading.Thread(target=watchdog, daemon=True).start()
