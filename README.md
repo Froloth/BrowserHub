@@ -10,6 +10,27 @@ Desktop browser automation for AI agents on macOS. BrowserHub reads and operates
 
 > **Status: migration in progress.** This repository is new. The browser engines are moving here from the `browser` tool of [mac-pilot](https://github.com/Froloth/mac-pilot) (`mac-cu`), the same way Xcode Simulator and Apple device automation moved to [GestureHub](https://github.com/Froloth/GestureHub). Until BrowserHub 1.0.0 is released, use the `browser` tool of mac-cu. The plan and its progress are in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md).
 
+## BrowserHub menu bar app
+
+Open BrowserHub.app or point your MCP server at `BrowserHub.app/Contents/MacOS/browserctl mcp`. The bundled daemon runs in the background until you quit it. Click the globe for an overview. Expand **Sessions** to see each connected tool session and PID. **Waiting** counts queued writes only. Expand it to see the active writer and waiting order for each engine. The popover updates while open. Press Escape to dismiss it or use **Quit BrowserHub** (⌘Q) to stop the daemon. A subsequent tool call can start it again.
+
+- Under **Apple Events Permissions**, each row opens the corresponding macOS settings. Accessibility covers mouse and keyboard input, Screen Recording covers screenshots, and Automation is granted separately for each browser. For Apple Events page actions, enable “Allow JavaScript from Apple Events” in that browser.
+- **Show Installer** reveals `install-extension.command` in Finder. **Setup Guide** expands the Chrome steps in place. Put the app at its final location before running that installer. It registers the app's own executable and prints the folder to load in Chrome. If the menu shows “Different host”, reload the extension after registration. Moving the app requires registering it again.
+- **Switching from the standalone CLI** takes a little care. Use the same bundled executable for MCP, the Chrome host and CLI. When the old daemon owns the same home, the app cannot take over. Finish active sessions and let that daemon exit before opening the app. The separate installation below is for standalone use.
+
+To build locally from a clean checkout (macOS 26+, Xcode, eyebuild), choose a new output directory:
+
+```sh
+eyebuild swift menu -- build -c release --product browserctl
+output=$(mktemp -d)
+bin=$(eyebuild swift menu -- build -c release --show-bin-path | tail -1)
+scripts/package-app.sh "$bin/browserctl" "$output/BrowserHub.app"
+```
+
+SwiftPM consumes the [menu design tokens](docs/menu-design/DESIGN.md) directly. Packaging compiles the matching light, dark and increased-contrast colors into the app. After a design change, check `design-workbench sync-check --project docs/menu-design` and `design-workbench lint --project docs/menu-design`.
+
+The default is local ad-hoc signing. For distribution, set `SIGN_IDENTITY` to a Developer ID Application identity and `NOTARY_PROFILE` to a stored notarytool profile. The packaging script submits only when that profile is supplied, waits and staples the ticket.
+
 ## Use the extension engine
 
 `extension` works in your own Chrome profile, with your logins, through the BrowserHub Chrome extension (ID `mkdhchfcbldgnifojkannikdicnnakmd`) and its native messaging host `dev.browserhub.host` (`browserctl --native-host`). It can be installed next to the mac-cu extension; the two do not answer each other.

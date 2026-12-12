@@ -88,16 +88,21 @@ public final class ExtensionEngines {
     public init(home: BrowserHome = .standard) { folder = home.chromeSockets }
 
     /// Profile ids whose host answers a connection. Sockets of other profiles are only probed, never removed.
-    public func liveProfiles() -> [String] {
+    public func liveProfiles() -> [String] { profileConnections().map(\.id) }
+
+    /// The host serves only its own executable. A listener from an earlier installation is not usable here.
+    public func profileConnections() -> [(id: String, compatible: Bool)] {
+        let executable = executablePath(of: getpid())
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        return names.filter { $0.hasSuffix(".sock") }.map { String($0.dropLast(5)) }.filter { profile in
-            guard let path = try? profileSocket(folder, profile: profile) else { return false }
+        return names.filter { $0.hasSuffix(".sock") }.map { String($0.dropLast(5)) }.sorted().compactMap { profile in
+            guard let path = try? profileSocket(folder, profile: profile) else { return nil }
             var info = stat()
-            guard lstat(path.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFSOCK else { return false }
+            guard lstat(path.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFSOCK else { return nil }
             let fd = socket(AF_UNIX, SOCK_STREAM, 0)
             defer { close(fd) }
-            return fd >= 0 && socketAddress(path, { connect(fd, $0, $1) }) == 0
-        }.sorted()
+            guard fd >= 0, socketAddress(path, { connect(fd, $0, $1) }) == 0 else { return nil }
+            return (profile, refusal(of: fd, host: executable) == nil)
+        }
     }
 
     public func engine(action: String, profile: String?) throws -> CDPEngine {

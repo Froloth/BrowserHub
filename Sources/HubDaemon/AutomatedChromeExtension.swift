@@ -118,7 +118,10 @@ public func retiredEnvironmentError(_ environment: [String: String]) -> String? 
 
 /// `browserctl daemon`: BrowserKit's daemon with the automated Chrome engine, on the home both share.
 /// Exits with status 2 when a setting is invalid, before it takes the lock.
-public func runHubDaemon(executable: String) -> Never {
+public func runHubDaemon(
+    executable: String,
+    menu: DaemonActivity? = nil
+) -> Never {
     let environment = CurrentProcess.environment
     let configuration: DaemonConfiguration
     do {
@@ -135,5 +138,5 @@ public func runHubDaemon(executable: String) -> Never {
     runBrowserDaemon(
         home: BrowserHome(folder: URL(fileURLWithPath: configuration.paths.home)),
         idleSeconds: Double(idle.seconds) + Double(idle.attoseconds) / 1e18,
-        daemonExtension: AutomatedChromeExtension(configuration: configuration))
+        daemonExtension: AutomatedChromeExtension(configuration: configuration), menu: menu)
 }

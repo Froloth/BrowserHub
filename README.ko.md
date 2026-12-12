@@ -10,6 +10,16 @@ macOS에서 AI 에이전트가 데스크톱 브라우저를 다루는 도구입�
 
 > **상태: 이전 작업 중.** 브라우저 엔진을 [mac-pilot](https://github.com/Froloth/mac-pilot)(`mac-cu`)의 `browser` 도구에서 이곳으로 옮기고 있습니다. Xcode 시뮬레이터와 Apple 기기 자동화를 [GestureHub](https://github.com/Froloth/GestureHub)로 옮긴 것과 같은 방식입니다. BrowserHub 1.0.0이 나오기 전까지는 mac-cu의 `browser` 도구를 사용하세요. 계획과 진행 상황은 [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)에 있습니다.
 
+## BrowserHub 메뉴 막대 앱
+
+BrowserHub.app을 열거나 MCP 서버에 `BrowserHub.app/Contents/MacOS/browserctl mcp`를 등록하세요. 지구본을 눌러 **연결된 세션**을 펼치면 세션 이름과 프로세스 ID가 보입니다. **쓰기 대기** 숫자는 순서를 기다리는 요청만 셉니다. 펼치면 엔진별로 실행 중인 작업과 대기 순서가 표시됩니다. 팝오버가 열려 있는 동안 목록이 갱신됩니다. Esc로 팝오버를 닫거나 **BrowserHub 종료**(⌘Q)로 데몬까지 종료할 수 있습니다. 다음 호출 때 다시 시작할 수 있습니다.
+
+- **권한** 항목을 누르면 시스템 설정으로 이동합니다. 마우스·키보드 입력에는 손쉬운 사용, 스크린숏에는 화면 기록 권한이 필요합니다. 자동화 권한은 브라우저마다 따로 확인하세요. Apple 이벤트로 페이지를 조작할 때는 브라우저에서 Apple 이벤트의 JavaScript 실행도 허용하세요.
+- 앱을 계속 사용할 위치에 옮긴 다음 **설치 파일 보기**를 누르세요. Finder에서 `install-extension.command`를 실행하세요. **설정 방법**을 펼치면 Chrome에서 따라 할 순서를 볼 수 있습니다. 설치 파일은 앱 안의 실행 파일을 호스트로 등록하고 Chrome에서 불러올 폴더를 알려 줍니다. ‘다른 설치본에 연결됨’이 표시되면 등록 후 확장 프로그램을 새로고침하세요. 앱을 옮기면 재등록해야 합니다.
+- 기존 단독 CLI에서 전환할 때는 사용 중인 세션을 마치고 데몬이 종료된 후 앱을 여세요. 같은 폴더를 사용하는 데몬이 실행 중이면 메뉴가 뜨지 않습니다. MCP, Chrome 호스트, CLI는 모두 앱 안의 같은 실행 파일을 사용하세요. 아래 설치 방법은 단독 CLI용입니다.
+
+[빌드와 서명 방법](README.md#browserhub-menu-bar-app)
+
 ## extension 엔진 쓰기
 
 `extension`은 BrowserHub Chrome 확장(ID `mkdhchfcbldgnifojkannikdicnnakmd`)과 네이티브 메시징 호스트 `dev.browserhub.host`(`browserctl --native-host`)를 거쳐, 로그인된 사용자 본인의 Chrome 프로필에서 동작합니다. mac-cu 확장과 함께 설치해도 서로 응답하지 않습니다.

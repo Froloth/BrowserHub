@@ -106,8 +106,9 @@ private final class FakeCoordination: BrowserCoordination {
 
 @Suite struct SessionResults {
     private func session(_ coordination: FakeCoordination) -> BrowserSession {
-        BrowserSession(identity: identity("me"), tool: BrowserTool(devTools: DevToolsEngines(home: BrowserHome(folder: URL(fileURLWithPath: "/nonexistent")))),
-                       coordination: coordination)
+        let home = BrowserHome(folder: URL(fileURLWithPath: "/nonexistent"))
+        let tool = BrowserTool(devTools: DevToolsEngines(home: home), extensions: ExtensionEngines(home: home))
+        return BrowserSession(identity: identity("me"), tool: tool, coordination: coordination)
     }
 
     @Test func readActionsDoNotWait() {

@@ -12,3 +12,4 @@ Build/
 *.log
 .dual-brain/
 docs/automated-chrome/tui-design/.design-env/review-session.json
+docs/menu-design/.design-env/review-session.json
