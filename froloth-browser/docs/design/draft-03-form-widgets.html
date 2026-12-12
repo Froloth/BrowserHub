@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>03 · 인라인 폼 위젯 (w3m / ELinks 흡수)</title>
+<link rel="stylesheet" href="../../.design-env/generated/web/tokens.css" />
+<style>
+  :root {
+    --bg: var(--dw-color-canvas); --surface: var(--dw-color-surface); --elev: var(--dw-color-surface-elevated);
+    --line: var(--dw-color-border); --fg: var(--dw-color-text-primary); --dim: var(--dw-color-text-secondary);
+    --accent: var(--dw-color-accent); --ok: var(--dw-color-success);
+    --mono: var(--dw-font-mono);
+    --sans: var(--dw-font-body);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 24px 36px; background: var(--bg); color: var(--fg); font-family: var(--sans); }
+  .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  .top h1 { margin: 0; font-size: 16px; }
+  .top p { margin: 3px 0 0; font-size: 12.5px; color: var(--dim); }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    font-family: var(--mono); font-size: 11.5px; padding: 6px 11px;
+    border-radius: 4px; border: 1px solid var(--line); background: var(--elev); color: var(--fg); cursor: pointer;
+  }
+  button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .layout { display: grid; grid-template-columns: 1.55fr 1fr; gap: 18px; }
+  @media (max-width: 860px) { .layout { grid-template-columns: 1fr; } }
+  .term {
+    font-family: var(--mono); font-size: 12px; line-height: 1.55;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 4px;
+    padding: 12px 14px; font-variant-numeric: tabular-nums;
+  }
+  .row { display: flex; justify-content: space-between; gap: 10px; }
+  .sep { border-top: 1px solid var(--line); margin: 6px 0; }
+  .dim { color: var(--dim); }
+  .sig { color: var(--accent); font-weight: 600; }
+  .ok { color: var(--ok); }
+  .bold { font-weight: 600; }
+  .ctx { color: var(--dim); padding-left: 8px; border-left: 1px solid var(--line); margin: 6px 0 10px; font-size: 11.5px; }
+  .field {
+    padding: 3px 6px; margin: 2px 0; cursor: pointer;
+    border-left: 2px solid transparent;
+  }
+  .field.focused { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  .popover {
+    margin: 3px 0 6px 18px;
+    padding: 4px 10px;
+    background: var(--elev);
+    border-left: 2px solid var(--accent);
+    max-width: 360px;
+  }
+  .opt { padding: 1px 4px; cursor: pointer; }
+  .opt.cur { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+  .drawer {
+    margin-top: 8px;
+    padding-top: 6px;
+    border-top: 1px solid var(--accent);
+    background: var(--elev);
+    padding: 8px 10px;
+  }
+  .drawer textarea {
+    width: 100%; height: 76px; resize: none;
+    background: var(--surface); color: var(--fg); border: 0; border-left: 2px solid var(--accent);
+    padding: 6px 8px; font-family: var(--mono); font-size: 12px; line-height: 1.45; outline: none;
+  }
+  .spec {
+    border: 1px solid var(--line); border-radius: 4px; background: var(--surface);
+    padding: 14px; font-size: 12.5px; line-height: 1.55;
+  }
+  .spec h2 { margin: 0 0 8px; font-size: 13.5px; }
+  .spec ul { margin: 0 0 12px; padding-left: 18px; color: var(--dim); }
+  .spec li { margin-bottom: 6px; }
+  .spec strong { color: var(--fg); }
+  .status { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--line); font-size: 11.5px; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h1>03 · 인라인 폼 위젯 UX (w3m / ELinks 선례 흡수)</h1>
+      <p>화면 전체를 덮는 모달 없이, 본문 문맥을 유지한 채 <code>select</code>(최대 5행 앵커)·<code>radio</code>·<code>checkbox</code>·<code>textarea</code>(하단 4행 드로어)를 조작합니다.</p>
+    </div>
+    <div class="btns">
+      <button id="btnSelect" class="active">1 · select 팝오버 열기</button>
+      <button id="btnRadio">2 · radio/checkbox 토글</button>
+      <button id="btnTextarea">3 · textarea 드로어 열기</button>
+    </div>
+  </div>
+
+  <div class="layout">
+    <div class="term" id="term"></div>
+    <aside class="spec">
+      <h2>비모달 인라인 폼 규칙 (초안)</h2>
+      <ul>
+        <li><strong>&lt;select&gt; 앵커 팝오버 (최대 5행)</strong> — <code>Return</code>을 누르면 해당 요소 바로 아래에 최대 5행의 옵션 목록이 인라인 전개됩니다. 위쪽 원문과 아래쪽 필드가 계속 보이며 <code>j/k</code>·<code>Return</code>·<code>Esc</code>로 즉시 선택/취소합니다.</li>
+        <li><strong>Checkbox / Radio 단일 키 토글</strong> — 포커스 상태에서 <code>Return</code> 또는 <code>Space</code>로 즉시 <code>[x]/[ ]</code>, <code>(●)/( )</code>를 전환하며 별도 입력 모드로 진입하지 않습니다.</li>
+        <li><strong>&lt;textarea&gt; 하단 4~6행 인라인 드로어</strong> — 다중 줄 편집이 필요할 때만 화면 하단 4~6행 영역에 편집기를 열어 위쪽 원문 댓글(답글 대상)을 보면서 작성합니다. <code>Return</code>은 줄바꿈, <code>Ctrl+Return</code>은 제출입니다.</li>
+        <li><strong>시각 절제</strong> — 중첩 박스 테두리 대신 좌측 2px 시안 라인과 단일 수평선만 사용합니다.</li>
+      </ul>
+      <div class="dim" style="font-family:var(--mono);font-size:11px;">직접 조작: 왼쪽 터미널의 각 폼 행을 클릭하거나 상단 1/2/3 버튼으로 상태를 전환해 보세요.</div>
+    </aside>
+  </div>
+
+<script>
+const selectOptions = ['최신순 (Newest)', '추천순 (Top)', '관련도순 (Relevant)', '댓글 많은순 (Discussed)', '오래된순 (Oldest)'];
+let selectValue = 0;
+let selectOpen = true;
+let selectCursor = 0;
+let checkKorean = true;
+let radioScope = 0; // 0: 전체 스레드, 1: 원글 작성자만
+let textareaOpen = false;
+let textareaVal = '레이아웃 테이블 평탄화와 CJK 폭 계산 덕분에\n긴 스레드도 한 화면 안에서 읽기 편해졌습니다.';
+let lastEvent = 'select 팝오버 열림 · 위 댓글 원문이 가려지지 않음';
+
+function render() {
+  document.getElementById('btnSelect').classList.toggle('active', selectOpen && !textareaOpen);
+  document.getElementById('btnRadio').classList.toggle('active', !selectOpen && !textareaOpen);
+  document.getElementById('btnTextarea').classList.toggle('active', textareaOpen);
+
+  const popHtml = selectOpen ? `
+    <div class="popover">
+      <div class="dim" style="font-size:10.5px;margin-bottom:2px;">정렬 기준 선택 (5/5 · j/k 이동 · ⏎ 선택 · Esc 닫기)</div>
+      ${selectOptions.map((o, i) => `
+        <div class="opt ${i === selectCursor ? 'cur' : ''}" data-opt="${i}">
+          ${i === selectValue ? '●' : '○'} ${o}
+        </div>`).join('')}
+    </div>` : '';
+
+  const drawerHtml = textareaOpen ? `
+    <div class="drawer">
+      <div class="row" style="font-size:11px;margin-bottom:4px;">
+        <span class="sig">✎ [e20] 댓글 작성 (textarea · 4행 인라인 드로어)</span>
+        <span class="dim">⏎ 줄바꿈 · Ctrl+⏎ 제출 · Esc 닫기</span>
+      </div>
+      <textarea id="taInput">${textareaVal}</textarea>
+    </div>` : '';
+
+  document.getElementById('term').innerHTML = `
+    <div class="row">
+      <span><span class="sig">●</span> <span class="bold">default</span> <span class="bold">[t1 Thank You HN · item?id=50798828]</span></span>
+      <span><span class="dim">[Reader] ·</span> <span class="sig">HUMAN</span></span>
+    </div>
+    <div class="sep"></div>
+    <div class="ctx">
+      <div class="bold" style="color:var(--fg);">원문 문맥 (항상 가시 유지)</div>
+      <div>sriram_malhar [e24] 5 hours ago — "I'm starting at the physics undergrad level of math and solving every exercise with pen and paper."</div>
+    </div>
+
+    <div class="field ${selectOpen ? 'focused' : ''}" id="rowSelect">
+      ${selectOpen ? '<span class="sig">▶ </span>' : '  '}<span class="dim">[e12]</span> 정렬 기준  <span class="${selectOpen ? 'sig' : 'bold'}">[ ${selectOptions[selectValue]} ▾ ]</span>
+    </div>
+    ${popHtml}
+
+    <div class="field" id="rowCheck">
+      &nbsp;&nbsp;<span class="dim">[e13]</span> <span class="${checkKorean ? 'sig' : 'dim'}">${checkKorean ? '[x]' : '[ ]'}</span> 한국어·영어 댓글만 표시 <span class="dim">(Space/⏎ 즉시 토글)</span>
+    </div>
+
+    <div class="field" id="rowRadio0">
+      &nbsp;&nbsp;<span class="dim">[e14]</span> <span class="${radioScope === 0 ? 'sig' : 'dim'}">${radioScope === 0 ? '(●)' : '( )'}</span> 전체 댓글 포함  &nbsp;
+      <span class="dim">[e15]</span> <span class="${radioScope === 1 ? 'sig' : 'dim'}">${radioScope === 1 ? '(●)' : '( )'}</span> 원글 작성자 답글만
+    </div>
+
+    <div class="field ${textareaOpen ? 'focused' : ''}" id="rowTa">
+      ${textareaOpen ? '<span class="sig">▶ </span>' : '  '}<span class="dim">[e20]</span> 댓글 입력 (textarea · ${textareaVal.split('\n').length}줄): <span class="dim">${textareaOpen ? '하단 드로어 편집 중…' : textareaVal.split('\n')[0].slice(0, 32) + '…'}</span>
+    </div>
+
+    ${drawerHtml}
+
+    <div class="status row">
+      <span class="ok">${lastEvent}</span>
+      <span class="dim">Tab 다음 필드 · ⏎ 열기/토글</span>
+    </div>
+  `;
+
+  document.getElementById('rowSelect').addEventListener('click', () => {
+    selectOpen = !selectOpen; textareaOpen = false;
+    lastEvent = selectOpen ? 'select 앵커 팝오버 열림 (최대 5행)' : 'select 닫힘';
+    render();
+  });
+  document.querySelectorAll('[data-opt]').forEach(el => {
+    el.addEventListener('click', e => {
+      e.stopPropagation();
+      selectValue = Number(el.dataset.opt);
+      selectCursor = selectValue;
+      selectOpen = false;
+      lastEvent = `select 반영: ${selectOptions[selectValue]}`;
+      render();
+    });
+  });
+  document.getElementById('rowCheck').addEventListener('click', () => {
+    checkKorean = !checkKorean;
+    lastEvent = `checkbox 토글: ${checkKorean ? '[x] ON' : '[ ] OFF'}`;
+    render();
+  });
+  document.getElementById('rowRadio0').addEventListener('click', () => {
+    radioScope = radioScope === 0 ? 1 : 0;
+    lastEvent = `radio 선택: ${radioScope === 0 ? '전체 댓글 포함' : '원글 작성자 답글만'}`;
+    render();
+  });
+  document.getElementById('rowTa').addEventListener('click', () => {
+    textareaOpen = !textareaOpen; selectOpen = false;
+    lastEvent = textareaOpen ? 'textarea 4행 인라인 드로어 열림 · 위 원문 유지' : 'textarea 닫힘';
+    render();
+  });
+  const ta = document.getElementById('taInput');
+  if (ta) {
+    ta.addEventListener('input', e => { textareaVal = e.target.value; });
+    ta.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        textareaOpen = false;
+        lastEvent = `textarea Ctrl+⏎ 제출 완료 (${textareaVal.length}자)`;
+        render();
+      } else if (e.key === 'Escape') {
+        textareaOpen = false;
+        lastEvent = 'textarea 닫힘 (초안 유지)';
+        render();
+      }
+    });
+  }
+}
+
+document.getElementById('btnSelect').addEventListener('click', () => { selectOpen = true; textareaOpen = false; lastEvent = 'select 앵커 팝오버 열림'; render(); });
+document.getElementById('btnRadio').addEventListener('click', () => { selectOpen = false; textareaOpen = false; checkKorean = !checkKorean; radioScope = 1 - radioScope; lastEvent = 'checkbox/radio 즉시 토글'; render(); });
+document.getElementById('btnTextarea').addEventListener('click', () => { selectOpen = false; textareaOpen = true; lastEvent = 'textarea 4행 인라인 드로어 열림'; render(); });
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "entries": [
+    {
+      "ruleId": "web-raw-hex",
+      "path": "docs/design/draft-01-overview-compare.html",
+      "reason": "Historical 3-candidate side-by-side comparison board intentionally renders all three candidate palettes."
+    }
+  ],
+  "version": 1
+}

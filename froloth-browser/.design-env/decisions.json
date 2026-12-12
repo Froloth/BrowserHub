@@ -1,0 +1,151 @@
+{
+  "dials" : {
+    "borderClarity" : 50,
+    "density" : 46,
+    "motion" : 18,
+    "roundness" : 16,
+    "warmth" : 58
+  },
+  "lockedAt" : "2026-12-08T11:14:22.508Z",
+  "notes" : "색상은 웜 그라파이트 바탕 + 앰버 신호",
+  "project" : {
+    "audience" : "터미널 중심 시니어 엔지니어, CLI/SSH 환경 개발자, 에이전트 세션 오퍼레이터",
+    "constraints" : [
+      "박스 안에 박스가 겹치는 과한 테두리 중첩 금지 — 단일 헤어라인 구분선과 여백 위계 사용",
+      "인라인 이미지 로딩·전환 시 읽던 본문 줄이 밀리거나 깜빡이는 현상(CLS) 금지 — 고정 행 슬롯 선예약",
+      "링크·상태 배지의 알록달록한 다색 남용 금지 — 본문 가독성 우선, 활성 신호색 1종만 집중",
+      "드롭다운(select)과 다중 줄 편집기(textarea)가 화면 전체를 덮어 현재 본문 문맥을 가리지 않을 것",
+      "80x24 좁은 터미널과 132x38 넓은 터미널, 한국어/영어 혼용 긴 문자열에서도 잘림 없이 동작"
+    ],
+    "name" : "FrolothBrowser TUI",
+    "oneLiner" : "기사·기술 문서를 열자마자 잡음 없이 본문부터 읽고, 필요할 때 인라인 폼 위젯과 고정 슬롯 이미지를 문맥 이탈 없이 다루는 정밀 계측기 감각의 터미널 브라우저",
+    "platforms" : [
+      "web",
+      "apple"
+    ],
+    "references" : [
+      "정밀 계측기·관제 콘솔처럼 눈금이 또렷하고 정보 밀도가 높으며 강조색은 활성 신호 한 가지만 사용",
+      "w3m/ELinks의 인라인 폼 조작성(select·radio·checkbox·textarea)을 화면 전체 덮개 없이 본문 문맥 안에서 구현",
+      "webu/Offpunk의 본문 집중 읽기(내비게이션·목차 1줄 접힘 및 main 랜드마크 점프)",
+      "Carboxyl/Chawan의 하이브리드 Reader 인라인 이미지(고정 높이 슬롯 예약으로 CLS 0줄 + Kitty/HalfBlock/Text 폴백)"
+    ],
+    "slug" : "froloth-browser"
+  },
+  "realContent" : {
+    "appTitle" : "froloth-browser",
+    "emptyState" : {
+      "action" : "스냅샷 다시 읽기 (r)",
+      "body" : "접근성 스냅샷이 아직 도착하지 않았습니다. r 키로 다시 읽거나 :open <url> 명령으로 문서를 여세요.",
+      "title" : "the page has no content yet · r reads it again"
+    },
+    "errorState" : {
+      "body" : "세션의 마지막 탭은 닫을 수 없습니다. 새 탭을 연 뒤 닫거나 q 키로 TUI를 종료하세요.",
+      "retryLabel" : "새 탭 열기 (:tab new)",
+      "title" : "action_failed: cannot close the last tab in a session"
+    },
+    "longStringSample" : "https://ko.wikipedia.org/wiki/웹_브라우저#역사 — 웹 브라우저 (영어 [e57]: web browser), 인터넷 브라우저 (영어 [e58]: internet browser) 또는 웹 탐색기",
+    "metrics" : [
+      {
+        "delta" : "100열+ 로그 자동",
+        "label" : "터미널 뷰포트",
+        "value" : "132 × 38"
+      },
+      {
+        "delta" : "main 랜드마크",
+        "label" : "본문 집중 필터",
+        "value" : "27줄 접힘"
+      },
+      {
+        "delta" : "CLS 0줄",
+        "label" : "인라인 이미지",
+        "value" : "8행 고정 슬롯"
+      }
+    ],
+    "navItems" : [
+      "Reader",
+      "Semantic",
+      "Pixel",
+      "Action log"
+    ],
+    "primaryAction" : "본문 집중 전환 (m)",
+    "secondaryAction" : "인라인 이미지 토글 (I)",
+    "workspaceItems" : [
+      {
+        "meta" : "main",
+        "status" : "집중 활성",
+        "subtitle" : "webu/Offpunk식 본문 집중 — 반복 헤더·사이드바·목차를 1줄 마커로 축약",
+        "title" : "▸ 탐색·목차 27줄 접힘 (m 펼치기 · ] 다음 섹션)"
+      },
+      {
+        "meta" : "Ctrl+⏎ 제출",
+        "status" : "인라인 입력",
+        "subtitle" : "w3m/ELinks식 인라인 폼 — 앵커 5행 팝오버와 하단 4행 비모달 textarea",
+        "title" : "[e12] 정렬 기준 ▾ 최신순  ·  [e13] ☑ 한국어 문서만"
+      },
+      {
+        "meta" : "640×240",
+        "status" : "슬롯 고정",
+        "subtitle" : "Carboxyl/Chawan식 하이브리드 Reader — 로딩 전후 줄 밀림 0줄, HalfBlock/Text 폴백",
+        "title" : "▣ 그림 1 · 브라우저 렌더링 파이프라인 (8행 예약 · Kitty)"
+      }
+    ],
+    "workspaceTitle" : "Page (reader) · 웹 브라우저 — 위키백과"
+  },
+  "rejectedPatterns" : [
+
+  ],
+  "selectedCandidate" : {
+    "appleNotes" : "본문 최대 폭 72열 중앙 정렬 옵션, 섹션 간 1행 여백 보장, 박스 테두리 대신 1셀 좌측 거터(▌)로 영역 구분. 색상은 웜 그라파이트 바탕 + 단일 앰버 신호(.yellow/.default) 적용.",
+    "defaultDials" : {
+      "borderClarity" : 50,
+      "density" : 46,
+      "motion" : 18,
+      "roundness" : 16,
+      "warmth" : 58
+    },
+    "id" : "editorial-amber",
+    "name" : "조판 리딩 데스크 · Warm Graphite Amber",
+    "palette" : {
+      "dark" : {
+        "accent" : "#E5A024",
+        "accentForeground" : "#171207",
+        "border" : "#2E2A24",
+        "borderStrong" : "#5A5247",
+        "canvas" : "#131210",
+        "danger" : "#F87171",
+        "success" : "#52C97D",
+        "surface" : "#1B1916",
+        "surfaceElevated" : "#24211D",
+        "textPrimary" : "#ECE6DA",
+        "textSecondary" : "#9A9184",
+        "warning" : "#E5A024"
+      },
+      "light" : {
+        "accent" : "#9A6000",
+        "accentForeground" : "#FFFFFF",
+        "border" : "#D5CEC2",
+        "borderStrong" : "#8E8475",
+        "canvas" : "#EFECE6",
+        "danger" : "#B42318",
+        "success" : "#246B43",
+        "surface" : "#F8F6F1",
+        "surfaceElevated" : "#FFFFFF",
+        "textPrimary" : "#1B1916",
+        "textSecondary" : "#5E574D",
+        "warning" : "#9A6000"
+      }
+    },
+    "rationale" : "조판 리딩 데스크의 72열 호흡·여백 위계에 웜 그라파이트 바탕과 단일 앰버 신호를 결합해, 장문 한국어·영어 기술 문서를 오래 읽을 때 눈부심과 피로를 줄입니다.",
+    "referenceMetaphor" : "인쇄 교정 데스크 + 웜 그라파이트 앰버 계측 단말",
+    "tagline" : "본문 72열 최적 조판 폭과 웜 그라파이트 바탕 · 단일 앰버 신호의 독서 중심 워크벤치",
+    "typography" : {
+      "appleFontDesign" : "default",
+      "baseSizePx" : 14,
+      "bodyFont" : "'Pretendard Variable', -apple-system, BlinkMacSystemFont, sans-serif",
+      "displayFont" : "'Pretendard Variable', -apple-system, BlinkMacSystemFont, sans-serif",
+      "monoFont" : "'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace",
+      "scaleRatio" : 1.2
+    }
+  },
+  "version" : 1
+}
