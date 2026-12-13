@@ -17,6 +17,8 @@ let nioPosix: Target.Dependency = .product(name: "NIOPosix", package: "swift-nio
 let nioHTTP1: Target.Dependency = .product(name: "NIOHTTP1", package: "swift-nio")
 let terminalUILib: Target.Dependency = .product(name: "TerminalUI", package: "TerminalUI")
 let terminalDriverLib: Target.Dependency = .product(name: "TerminalDriver", package: "TerminalUI")
+/// The wire protocol the Mac shares with the BrowserHubMobile iOS app, in its own local package.
+let abRemote: Target.Dependency = .product(name: "ABRemote", package: "ABRemote")
 
 /// TerminalUI by URL and tag; `TERMINAL_UI_PATH` points local development at a checkout. No path is committed.
 let terminalUIDependency: Package.Dependency = {
@@ -43,6 +45,7 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.3"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
         terminalUIDependency,
+        .package(path: "Packages/ABRemote"),
     ],
     targets: [
         .target(
@@ -60,7 +63,7 @@ let package = Package(
         engineTests("BrowserHubTests", ["BrowserHub", "BrowserKit"]),
         .executableTarget(
             name: "browserctl",
-            dependencies: ["BrowserKit", "BrowserHub", "HubDaemon", "AutomatedChromeCLI", "ABSystem"],
+            dependencies: ["BrowserKit", "BrowserHub", "HubDaemon", "HubRemote", "AutomatedChromeCLI", "ABSystem"],
             path: "Sources/browserctl",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
@@ -70,6 +73,15 @@ let package = Package(
             name: "HubDaemon",
             dependencies: ["BrowserKit", "ABCore", "ABProtocol", "ABChromium", "ABDaemon", "ABSystem", "ABWebKit"],
             path: "Sources/HubDaemon",
+            swiftSettings: strict
+        ),
+        // `browserctl remote`: the paired phone's bridge to the daemon's sessions, with RemoteSudo approval.
+        engineTarget("HubRemote", [abRemote, "ABClient", "ABCore", "ABProtocol", "ABSystem", nioPosix]),
+        .testTarget(
+            name: "HubRemoteTests",
+            dependencies: ["HubRemote", abRemote, "ABCore", "ABProtocol"],
+            path: "Tests/HubRemoteTests",
+            exclude: ["Fixtures"],
             swiftSettings: strict
         ),
         .testTarget(

@@ -4,6 +4,7 @@ import BrowserHub
 import BrowserKit
 import Foundation
 import HubDaemon
+import HubRemote
 
 // browserctl: the BrowserHub `browser` tool and the automated Chrome commands from the command line.
 
@@ -15,6 +16,7 @@ usage: browserctl browser [--engine apple_events|extension|devtools|automated_ch
        browserctl mcp                            MCP server over stdio with the browser tool
        browserctl status                         sessions holding or waiting for a browser engine
        browserctl daemon                         runs the daemon (started on demand; daemon status|stop inspect it)
+       browserctl remote pair|serve|devices|revoke   a paired BrowserHubMobile phone takes over sessions (remote --help)
        browserctl --native-host                  the native messaging host that Chrome starts for the extension
 
 browser engines
@@ -126,6 +128,8 @@ func toolArguments(_ words: [String]) -> [String: Any] {
 
 // Chrome starts browserctl as the native messaging host of the BrowserHub extension, with the extension's origin.
 if NativeMessaging.isHostLaunch(CommandLine.arguments) { runNativeHost() }
+// `browserctl remote …`: the bridge to a paired phone. It is not a browser tool action or an automated Chrome command.
+if CommandLine.arguments.dropFirst().first == "remote" { exit(await RemoteCLI.run(Array(CommandLine.arguments.dropFirst(2)))) }
 let executable = Bundle.main.executablePath ?? CommandLine.arguments[0]
 let bundled = Bundle.main.bundleIdentifier == "dev.browserhub.BrowserHub" && Bundle.main.bundleURL.pathExtension == "app"
 if bundled && (CommandLine.arguments.count == 1 || CommandLine.arguments.dropFirst() == ["daemon"]) {
