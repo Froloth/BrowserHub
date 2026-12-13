@@ -70,12 +70,20 @@ public final class WebKitTransport: CDPTransport {
         } else {
             url = nil
         }
-        try bridge { () throws(ABError) in
-            let current = try WebKitHost.shared.session(name)
-            try WebKitCommands.admitInput(current, expectedGeneration: expected)
-            try WebKitCommands.navigate(current, action, argument, url: url)
+        defer { world = nil }
+        do {
+            try MainHop.run(seconds: 15) { finish in
+                do throws(ABError) {
+                    let current = try WebKitHost.shared.session(name)
+                    try WebKitCommands.admitInput(current, expectedGeneration: expected)
+                    try WebKitCommands.navigate(current, action, argument, url: url, finish: finish)
+                } catch {
+                    finish(.failure(error))
+                }
+            }
+        } catch {
+            throw Self.browserError(error, sent: [])
         }
-        world = nil
     }
 
     public func quit() throws {

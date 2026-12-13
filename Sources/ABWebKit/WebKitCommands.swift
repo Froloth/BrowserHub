@@ -54,32 +54,33 @@ enum WebKitCommands {
     }
 
     /// `open`, `navigate`, `select_tab`, `close_tab`, `back`, `forward` or `reload` in `session`.
-    static func navigate(_ session: WebKitSession, _ action: String, _ argument: String, url: URL?) throws(ABError) {
-        switch action {
-        case "open":
-            if let url { session.tabForOpen().load(URLRequest(url: url)) }
-        case "navigate":
-            if let url { try session.view().load(URLRequest(url: url)) }
-        case "select_tab", "close_tab":
-            try tab(session, action, argument)
-        case "back": try session.view().goBack()
-        case "forward": try session.view().goForward()
-        case "reload": try session.view().reload()
-        default: throw ABError(.invalidArguments, "unknown navigation \(action)")
-        }
-    }
-
-    private static func tab(_ session: WebKitSession, _ action: String, _ id: String) throws(ABError) {
-        guard let index = session.tabs.firstIndex(where: { $0.id == id }) else {
-            throw ABError(.targetNotFound, "no tab \(id) in webkit session \(session.name)")
-        }
-        guard action == "close_tab" else {
-            session.select(id)
+    static func navigate(
+        _ session: WebKitSession, _ action: String, _ argument: String, url: URL?,
+        finish: @escaping TabNavigation.Finish
+    ) throws(ABError) {
+        if action == "select_tab" || action == "close_tab" {
+            guard let index = session.tabs.firstIndex(where: { $0.id == argument }) else {
+                throw ABError(.targetNotFound, "no tab \(argument) in webkit session \(session.name)")
+            }
+            if action == "close_tab" { session.closeTab(at: index) } else { session.select(argument) }
+            finish(.success(()))
             return
         }
-        if session.selected == id { session.detachSelected() }
-        session.tabs.remove(at: index).view.stopLoading()
-        if session.selected == nil, let last = session.tabs.last { session.select(last.id) }
+        let tab = try action == "open" ? session.tabForOpen() : session.tab()
+        let previous = tab.view.backForwardList.currentItem
+        let navigation: WKNavigation?
+        switch action {
+        case "open", "navigate":
+            guard let url, let load = tab.view.load(URLRequest(url: url)) else {
+                throw ABError(.engineError, "WebKit could not start navigation")
+            }
+            navigation = load
+        case "back": navigation = tab.view.goBack()
+        case "forward": navigation = tab.view.goForward()
+        case "reload": navigation = tab.view.reload()
+        default: throw ABError(.invalidArguments, "unknown navigation \(action)")
+        }
+        tab.navigation.wait(for: navigation, in: tab.view, previous: previous, finish: finish)
     }
 
     /// Refuses input while a person controls the session, or when control changed hands after the caller arrived.
@@ -237,6 +238,87 @@ enum WebKitCommands {
                  "httpOnly": cookie.isHTTPOnly, "secure": cookie.isSecure]
             }
             finish(.success(json(["cookies": rows])))
+        }
+    }
+}
+
+/// Match callbacks to the requested load. A late finish from the previous page cannot satisfy the wait.
+@MainActor
+final class TabNavigation: NSObject, WKNavigationDelegate {
+    typealias Finish = @Sendable (Result<Void, ABError>) -> Void
+    private var pending: WKNavigation?
+    private var completion: Finish?
+    private var loading: NSKeyValueObservation?
+    private var started = false
+
+    func wait(
+        for navigation: WKNavigation?, in view: WKWebView, previous: WKBackForwardListItem?, finish: @escaping Finish
+    ) {
+        resolve(.failure(ABError(.engineError, "navigation superseded")))
+        guard let navigation else {
+            // No history entry or no document to reload.
+            finish(.success(()))
+            return
+        }
+        pending = navigation
+        completion = finish
+        // A fragment change or same-document history traversal has no provisional load or commit callback.
+        guard let previous, previous.url.scheme != "about" else { return }
+        loading = view.observe(\.isLoading, options: [.initial, .new]) { [weak self] view, _ in
+            Task { @MainActor in
+                guard let self, self.pending === navigation, !self.started, !view.isLoading,
+                    let item = view.backForwardList.currentItem, item !== previous, item.url.scheme != "about"
+                else { return }
+                self.resolve(.success(()))
+            }
+        }
+    }
+
+    func close() {
+        resolve(.failure(ABError(.targetNotFound, "tab closed during navigation")))
+    }
+
+    private func resolve(_ result: Result<Void, ABError>) {
+        let finish = completion
+        loading = nil
+        started = false
+        completion = nil
+        pending = nil
+        finish?(result)
+    }
+
+    func webView(_: WKWebView, didStartProvisionalNavigation navigation: WKNavigation?) {
+        guard let navigation, started || navigation === pending else { return }
+        started = true
+        pending = navigation
+    }
+
+    func webView(_: WKWebView, didCommit navigation: WKNavigation?) {
+        if let navigation, navigation === pending { resolve(.success(())) }
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
+        self.webView(webView, didCommit: navigation)
+    }
+
+    func webView(
+        _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation?, withError error: any Error
+    ) {
+        self.webView(webView, didFail: navigation, withError: error)
+    }
+
+    func webView(_: WKWebView, didFail navigation: WKNavigation?, withError error: any Error) {
+        guard let navigation, navigation === pending else { return }
+        let failure = ABError(.engineError, "WebKit navigation failed: \(error.localizedDescription)")
+        if (error as? URLError)?.code == .cancelled {
+            started = true
+            // A redirect may cancel its predecessor just before the replacement starts.
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                if self?.pending === navigation { self?.resolve(.failure(failure)) }
+            }
+        } else {
+            resolve(.failure(failure))
         }
     }
 }
