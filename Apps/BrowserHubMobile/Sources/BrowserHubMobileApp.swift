@@ -67,6 +67,13 @@ final class BrowserModel {
     var controlling = false
     var image: UIImage?
     var tabs: [TabSummary] = []
+    var pageURL = ""
+    var pageTitle = ""
+    var liveGateKind: String?
+    var liveGateMarker: String?
+    var liveTabCount = 1
+    var hadGateInControl = false
+    var gateCleared = false
     var remoteSudoURL: URL { URL(string: "remote-sudo://approvals")! }
     var address: String { connected ? client.address : host?.hosts.first ?? "" }
 
@@ -242,6 +249,12 @@ final class BrowserModel {
         error = nil
         authenticating = true
         session = name
+        let matching = sessions.first { $0.session == name }
+        liveGateKind = matching?.gateKind
+        hadGateInControl = matching?.gateKind != nil
+        gateCleared = false
+        pageTitle = matching?.title ?? ""
+        liveTabCount = max(matching?.tabCount ?? 1, 1)
         authorization = Task {
             do {
                 try await authenticateUser(reason: "\(name) 세션을 원격 제어합니다.")
@@ -271,6 +284,13 @@ final class BrowserModel {
         controlling = false
         image = nil
         tabs = []
+        pageURL = ""
+        pageTitle = ""
+        liveGateKind = nil
+        liveGateMarker = nil
+        liveTabCount = 1
+        hadGateInControl = false
+        gateCleared = false
     }
 
     private func handle(_ message: RemoteServerMessage) {
@@ -299,6 +319,24 @@ final class BrowserModel {
                 if let active { copy.active = tab.id == active }
                 return copy
             }
+            liveTabCount = max(items.count, 1)
+            if let tab = items.first(where: { $0.id == active }) {
+                if pageURL.isEmpty { pageURL = tab.url }
+                if pageTitle.isEmpty { pageTitle = tab.title }
+            }
+        case let .pageState(name, url, title, gateKind, gateMarker, tabCount) where name == session:
+            pageURL = url
+            pageTitle = title
+            liveGateMarker = gateMarker
+            liveTabCount = max(tabCount, 1)
+            if gateKind != nil {
+                hadGateInControl = true
+                gateCleared = false
+            } else if hadGateInControl && liveGateKind != nil {
+                gateCleared = true
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+            liveGateKind = gateKind
         case let .error(_, code, message):
             if connecting { fail(BridgeError.rejected(code, message)); return }
             error = message
