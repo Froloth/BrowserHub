@@ -25,9 +25,13 @@ extension Router {
             return try await Self.perform(params, key: key, policy: policy, timeout: timeout, on: tabs)
         }
         let summary = params.redactedSummary
-        await sessions.eventHub(for: params.session).post(CommandEvents.humanInput(params))
-        Daemon.log("session \(params.session): \(summary)")
-        await sessions.recordTabs(of: params.session)
+        // A drag is many moves between a press and a release. Those two are logged and broadcast; the
+        // moves between them are not, so a drag neither floods the event stream nor waits on bookkeeping.
+        if params.action != .mouseDragMove {
+            await sessions.eventHub(for: params.session).post(CommandEvents.humanInput(params))
+            Daemon.log("session \(params.session): \(summary)")
+            await sessions.recordTabs(of: params.session)
+        }
         return HumanInputResult(
             tab: outcome.tab, url: outcome.url, generation: outcome.generation, navigated: outcome.navigated,
             summary: summary)
@@ -89,17 +93,20 @@ extension Router {
         _ params: HumanInputParams, key: KeyPress?, policy: PolicyEngine, timeout: Duration, on tabs: BrowserTabs
     ) async throws(ABError) -> HumanOutcome {
         switch params.action {
-        case .click, .fill, .type, .press, .mouseClick, .mouseScroll, .select, .insertText, .mouseMove, .mouseDrag:
+        case .click, .fill, .type, .press, .mouseClick, .mouseScroll, .select, .insertText, .mouseMove, .mouseDrag,
+            .mouseDown, .mouseUp:
             let outcome = try await tabs.performAction(
                 on: params.tab, timeout: timeout
             ) { page async throws(ABError) in
-                let outcome = try await act(params, key: key, timeout: timeout, on: page)
-                if outcome.navigated {
-                    try await enforce(policy, after: outcome.url, on: page)
-                }
-                return outcome
+                try await actWithinPolicy(params, key: key, policy: policy, timeout: timeout, on: page)
             }
             return HumanOutcome(outcome)
+        case .mouseDragMove:
+            // One step of a drag the person is making: the page gets the move at once. The tab bookkeeping
+            // of `performAction` is left to the release that ends the drag.
+            let page = try await tabs.page(for: params.tab)
+            return HumanOutcome(
+                try await actWithinPolicy(params, key: key, policy: policy, timeout: timeout, on: page))
         case .navigate, .back, .forward, .reload:
             let page = try await tabs.page(for: params.tab)
             let outcome = try await navigate(params, policy: policy, timeout: timeout, on: page)
@@ -132,6 +139,17 @@ extension Router {
         }
     }
 
+    /// Runs the action and holds the page it leaves behind to the policy.
+    private static func actWithinPolicy(
+        _ params: HumanInputParams, key: KeyPress?, policy: PolicyEngine, timeout: Duration, on page: BrowserPage
+    ) async throws(ABError) -> ActionOutcome {
+        let outcome = try await act(params, key: key, timeout: timeout, on: page)
+        if outcome.navigated {
+            try await enforce(policy, after: outcome.url, on: page)
+        }
+        return outcome
+    }
+
     private static func act(
         _ params: HumanInputParams, key: KeyPress?, timeout: Duration, on page: BrowserPage
     ) async throws(ABError) -> ActionOutcome {
@@ -148,14 +166,16 @@ extension Router {
             return try await page.select(target: target, values: params.values ?? [], timeout: timeout)
         case (.insertText, _, _):
             return try await page.viewportInsertText(params.text?.expose() ?? "", timeout: timeout)
-        case (.mouseClick, _, _), (.mouseScroll, _, _), (.mouseMove, _, _), (.mouseDrag, _, _):
+        case (.mouseClick, _, _), (.mouseScroll, _, _), (.mouseMove, _, _), (.mouseDrag, _, _), (.mouseDown, _, _),
+            (.mouseDragMove, _, _), (.mouseUp, _, _):
             return try await point(params, timeout: timeout, on: page)
         default:
             throw incomplete(params)
         }
     }
 
-    /// A click, a wheel turn, a move or a drag at a viewport point of the pixel view.
+    /// A click, a wheel turn, a move, a drag, or one phase of a held button at a viewport point of the
+    /// pixel view.
     private static func point(
         _ params: HumanInputParams, timeout: Duration, on page: BrowserPage
     ) async throws(ABError) -> ActionOutcome {
@@ -169,6 +189,12 @@ extension Router {
         case .mouseDrag:
             guard let toX = params.toX, let toY = params.toY else { throw incomplete(params) }
             return try await page.viewportDrag(fromX: x, fromY: y, toX: toX, toY: toY, timeout: timeout)
+        case .mouseDown:
+            return try await page.viewportPointerDown(x: x, y: y, timeout: timeout)
+        case .mouseDragMove:
+            return try await page.viewportPointerMove(x: x, y: y, pressed: true, timeout: timeout)
+        case .mouseUp:
+            return try await page.viewportPointerUp(x: x, y: y, timeout: timeout)
         default:
             return try await page.viewportClick(
                 x: x, y: y, button: params.button ?? .left, clickCount: params.clickCount ?? 1, timeout: timeout)

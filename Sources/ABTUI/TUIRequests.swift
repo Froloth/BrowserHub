@@ -141,6 +141,22 @@ extension BrowserTUIIntent {
             params.action = .tabClose
             params.tab = tab
         default:
+            return heldPointerInput(params)
+        }
+        return params
+    }
+
+    /// The press, the moves and the release of a held left button.
+    private func heldPointerInput(_ base: HumanInputParams) -> HumanInputParams? {
+        var params = base
+        switch self {
+        case let .pointerDown(x, y):
+            (params.action, params.x, params.y) = (.mouseDown, x, y)
+        case let .pointerDragMove(x, y):
+            (params.action, params.x, params.y) = (.mouseDragMove, x, y)
+        case let .pointerUp(x, y, _):
+            (params.action, params.x, params.y) = (.mouseUp, x, y)
+        default:
             return nil
         }
         return params

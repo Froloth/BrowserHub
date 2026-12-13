@@ -177,6 +177,12 @@ public enum HumanAction: String, Sendable, Codable, CaseIterable {
     case tabNew
     /// Closing `tab`, or the active tab when there is none. The last tab of a session is never closed.
     case tabClose
+    /// Pressing the left button at a viewport point and keeping it held, as a hand starts a click or a drag.
+    case mouseDown
+    /// Moving the pointer to a viewport point with the left button held: one step of a drag as the hand makes it.
+    case mouseDragMove
+    /// Releasing the left button at a viewport point. After `mouseDown` at the same point it completes a click.
+    case mouseUp
 }
 
 /// Params of `control.humanInput`: one semantic action of the person who holds the lease.
@@ -193,7 +199,8 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
     public var url: PageURL?
     /// Viewport X in CSS pixels, for the pointer actions. Where `mouseDrag` starts.
     public var x: Double?
-    /// Viewport Y in CSS pixels, for the pointer actions. Where `mouseDrag` starts.
+    /// Viewport Y in CSS pixels, for the pointer actions. Where `mouseDrag` starts. `mouseDown`,
+    /// `mouseDragMove` and `mouseUp` take only this point.
     public var y: Double?
     /// Vertical wheel distance in CSS pixels, for `mouseScroll`. Positive scrolls toward the end of the page.
     public var deltaY: Double?
@@ -237,7 +244,7 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
             return "human typed \(text?.expose().count ?? 0) chars into the page [redacted]"
         case .navigate, .back, .forward, .reload, .tabSwitch, .tabNew, .tabClose:
             return navigationSummary
-        case .mouseClick, .mouseScroll, .mouseMove, .mouseDrag:
+        case .mouseClick, .mouseScroll, .mouseMove, .mouseDrag, .mouseDown, .mouseDragMove, .mouseUp:
             return pointerSummary
         }
     }
@@ -261,7 +268,9 @@ public struct HumanInputParams: Sendable, Equatable, Codable {
         switch action {
         case .mouseScroll: "human scrolled viewport"
         case .mouseMove: "human moved pointer"
-        case .mouseDrag: "human dragged viewport"
+        case .mouseDrag, .mouseDragMove: "human dragged viewport"
+        case .mouseDown: "human pressed viewport"
+        case .mouseUp: "human released viewport"
         default: "human clicked viewport"
         }
     }

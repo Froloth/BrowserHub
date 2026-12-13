@@ -235,13 +235,15 @@ enum PNGFixture {
             .mouse(MouseEvent(kind: .drag, button: .left, location: end)),
             .mouse(MouseEvent(kind: .up, button: .left, location: end)))
         await scene.renderer.shutdown()
+        // The left button is sent as it is worked: no click at the press, no line drawn after the release.
         #expect(scene.recorder.intents.dropFirst() == [
             .pointerButtonClick(x: start.x, y: start.y, button: .right),
             .pointerButtonClick(x: start.x, y: start.y, button: .middle),
-            .pointerClick(x: start.x, y: start.y),
-            .pointerDrag(from: start, to: stop)
+            .pointerDown(x: start.x, y: start.y),
+            .pointerDragMove(x: stop.x, y: stop.y),
+            .pointerUp(x: stop.x, y: stop.y)
         ])
-        #expect(scene.store.state.pixelDragStart == nil && !scene.store.state.pixelDidDrag)
+        #expect(scene.store.state.pixelDragStart == nil && scene.store.state.pixelDragPoint == nil)
     }
 
     @Test func pointerAndTextIntentsBecomeValidHumanInput() throws {

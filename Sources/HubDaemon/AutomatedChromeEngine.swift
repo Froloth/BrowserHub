@@ -90,6 +90,10 @@ public final class AutomatedChromeEngine: HostedEngine, Sendable {
     /// Actions that send input to the page itself. Navigation and tab actions run as router commands, which check
     /// the lease and the gate on their own.
     static let pageWrites: Set<String> = ["click", "fill", "key"]
+    /// Actions after which the page is looked at for a gate: the page writes, and the `page` read. A page that
+    /// shows its challenge only after it loaded (a slider a script adds) is found by the next read, so the agent
+    /// is paused with `human_required` there and does not go on working on a page that waits for a person.
+    static let gateChecked: Set<String> = pageWrites.union(["page"])
 
     private let backend = Mutex<(any AutomatedChromeBackend)?>(nil)
     /// BrowserHub's isolated world per session, kept between calls. `CDPEngine` makes a new one when it is stale.
@@ -138,7 +142,7 @@ public final class AutomatedChromeEngine: HostedEngine, Sendable {
     }
 
     public func finished(action: String, args: [String: Any]) throws {
-        guard Self.pageWrites.contains(action) else { return }
+        guard Self.gateChecked.contains(action) else { return }
         let started = try currentBackend(), session = try Self.session(args)
         try blocking { () async throws(ABError) in try await started.pauseAtGate(session: session) }
     }

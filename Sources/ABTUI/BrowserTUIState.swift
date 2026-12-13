@@ -260,8 +260,8 @@ public struct BrowserTUIState: Sendable, Equatable {
     public var hints: [TUIHint] = []
     /// Where the left button went down on the pixel view, while it is held.
     public var pixelDragStart: TerminalPoint?
-    /// True when the pointer moved while the left button was held.
-    public var pixelDidDrag = false
+    /// The viewport point the page last heard of while the left button is held: the press, or its last move.
+    public var pixelDragPoint: ViewportPoint?
     /// Seconds east of UTC used to print event times.
     public var utcOffsetSeconds = 0
     /// Where `o` and `:open` send text that is no address. `%s` stands for the query.

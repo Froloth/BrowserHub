@@ -53,7 +53,7 @@ extension ObservableStore where State == BrowserTUIState {
         write(\.searchCursor, before, after)
         write(\.hints, before, after)
         write(\.pixelDragStart, before, after)
-        write(\.pixelDidDrag, before, after)
+        write(\.pixelDragPoint, before, after)
         write(\.utcOffsetSeconds, before, after)
         write(\.searchTemplate, before, after)
         return result

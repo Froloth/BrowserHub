@@ -37,7 +37,8 @@ import Testing
         let guarded: [BrowserTUIIntent] = [
             .handback, .click(ref: 1), .fill(ref: 1, text: Redacted("a")), .type(ref: 1, text: Redacted("a")),
             .press(key: "Enter", ref: nil), .back, .forward, .reload, .switchTab(.first),
-            .pointerClick(x: 1, y: 1), .pointerScroll(x: 1, y: 1, deltaY: 1)
+            .pointerClick(x: 1, y: 1), .pointerScroll(x: 1, y: 1, deltaY: 1), .pointerDown(x: 1, y: 1),
+            .pointerDragMove(x: 1, y: 1), .pointerUp(x: 1, y: 1)
         ]
         for intent in guarded {
             state.status = ""
@@ -165,7 +166,8 @@ import Testing
             (.press(key: "Enter", ref: nil), .press), (.press(key: "Tab", ref: 4), .press),
             (.navigate(url), .navigate), (.back, .back), (.forward, .forward), (.reload, .reload),
             (.switchTab(TUIFixtures.tab(2)), .tabSwitch), (.pointerClick(x: 10, y: 20), .mouseClick),
-            (.pointerScroll(x: 10, y: 20, deltaY: -100), .mouseScroll)
+            (.pointerScroll(x: 10, y: 20, deltaY: -100), .mouseScroll), (.pointerDown(x: 10, y: 20), .mouseDown),
+            (.pointerDragMove(x: 10, y: 20), .mouseDragMove), (.pointerUp(x: 10, y: 20), .mouseUp)
         ]
         for (intent, action) in cases {
             let params = try #require(intent.humanInput(session: .default, owner: TUIFixtures.owner))

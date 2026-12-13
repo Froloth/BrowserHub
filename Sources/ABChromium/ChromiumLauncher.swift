@@ -14,6 +14,9 @@ public struct ChromiumLaunchOptions: Sendable {
     public var logPath: String?
     public var environment: [String: String]
     public var startupTimeout: Duration
+    /// The BCP-47 language of the browser and of `Accept-Language`, such as `ko-KR`. Nil uses the language of
+    /// this Mac: `BROWSERHUB_LANG` of `environment`, else the first preferred language of the person.
+    public var language: String?
 
     public init(
         executable: BrowserExecutable,
@@ -21,7 +24,8 @@ public struct ChromiumLaunchOptions: Sendable {
         headless: Bool = true,
         logPath: String? = nil,
         environment: [String: String],
-        startupTimeout: Duration = .seconds(30)
+        startupTimeout: Duration = .seconds(30),
+        language: String? = nil
     ) {
         self.executable = executable
         self.userDataDirectory = userDataDirectory
@@ -29,6 +33,7 @@ public struct ChromiumLaunchOptions: Sendable {
         self.logPath = logPath
         self.environment = environment
         self.startupTimeout = startupTimeout
+        self.language = language
     }
 }
 
@@ -37,8 +42,39 @@ public enum ChromiumArguments {
     static let pipeReadDescriptor: CInt = 3
     static let pipeWriteDescriptor: CInt = 4
 
+    /// The variable that names the browser language when the launch options do not.
+    public static let languageVariable = "BROWSERHUB_LANG"
+    /// The language used when neither the options, the environment nor this Mac names a usable one.
+    public static let fallbackLanguage = "en-US"
+
+    /// The language a launch uses: the one of the options, else `BROWSERHUB_LANG`, else the first of
+    /// `preferred`, else `en-US`. Nil `preferred` reads the languages the person set on this Mac. It is the
+    /// host's own language, never one made up to look like another machine.
+    public static func language(of options: ChromiumLaunchOptions, preferred: [String]? = nil) -> String {
+        let hostLanguages = preferred ?? Locale.preferredLanguages
+        let candidates = [options.language, options.environment[languageVariable], hostLanguages.first]
+        return candidates.lazy.compactMap { $0.flatMap(normalizedLanguage) }.first ?? fallbackLanguage
+    }
+
+    /// `raw` as a BCP-47 language with an optional region, such as `ko-KR`: `_` becomes `-`, a POSIX
+    /// encoding or modifier (`.UTF-8`, `@euro`) and a script subtag (`Hans`) are dropped. Nil when `raw`
+    /// names no language, as `C` and `POSIX` do.
+    static func normalizedLanguage(_ raw: String) -> String? {
+        let tag = raw.prefix { $0 != "." && $0 != "@" }.replacing("_", with: "-")
+        let subtags = tag.split(separator: "-", omittingEmptySubsequences: false)
+        guard let language = subtags.first, (2...3).contains(language.count),
+            language.allSatisfy({ $0.isASCII && $0.isLetter })
+        else { return nil }
+        let region = subtags.dropFirst().first { subtag in
+            (subtag.count == 2 && subtag.allSatisfy { $0.isASCII && $0.isLetter })
+                || (subtag.count == 3 && subtag.allSatisfy { $0.isASCII && $0.isNumber })
+        }
+        return ([language.lowercased()] + (region.map { [$0.uppercased()] } ?? [])).joined(separator: "-")
+    }
+
     /// Command line for a launch. No flag here hides automation from web pages.
     public static func make(_ options: ChromiumLaunchOptions) -> [String] {
+        let hostLanguage = language(of: options)
         var arguments = [
             "--remote-debugging-pipe",
             "--user-data-dir=\(options.userDataDirectory)",
@@ -53,8 +89,8 @@ public enum ChromiumArguments {
             "--disable-background-timer-throttling",
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
-            "--lang=en-US",
-            "--accept-lang=en-US",
+            "--lang=\(hostLanguage)",
+            "--accept-lang=\(hostLanguage)",
             "--window-size=1280,800"
         ]
         if options.headless {
