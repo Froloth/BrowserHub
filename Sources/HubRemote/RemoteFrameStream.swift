@@ -1,6 +1,6 @@
 internal import ABRemote
+internal import Darwin
 internal import Foundation
-internal import Network
 internal import Synchronization
 
 /// The first byte of a frame before the session is encrypted. Encrypted frames carry no tag.
@@ -27,30 +27,38 @@ struct RemoteWireFailure: Error, Codable, Sendable, Equatable {
     var message: String
 }
 
+/// The bytes of one TCP connection under ``RemoteFrameStream``. `receive` returns nil when the peer closed the
+/// connection; only one task receives at a time. `send` completes in call order.
+protocol RemoteByteTransport: Sendable {
+    func start()
+    func cancel()
+    func receive() async throws -> Data?
+    func send(_ bytes: Data, completion: @escaping @Sendable ((any Error)?) -> Void)
+}
+
 /// Length-prefixed frames (``RemoteFrameCodec``) over one TCP connection. One task receives at a time; frames are
 /// sent in the order of the calls to ``send(_:completion:)``.
 final class RemoteFrameStream: Sendable {
-    let connection: NWConnection
+    let transport: any RemoteByteTransport
     private let codec = Mutex(RemoteFrameCodec())
-    private static let queue = DispatchQueue(label: "dev.browserhub.remote.connection")
 
-    init(_ connection: NWConnection) {
-        self.connection = connection
+    init(_ transport: any RemoteByteTransport) {
+        self.transport = transport
     }
 
     func start() {
-        connection.start(queue: Self.queue)
+        transport.start()
     }
 
     func cancel() {
-        connection.cancel()
+        transport.cancel()
     }
 
     /// The next frame, or nil when the peer closed the connection.
     func receiveFrame() async throws -> Data? {
         while true {
             if let frame = try codec.withLock({ try $0.nextFrame() }) { return frame }
-            guard let chunk = try await receiveChunk() else { return nil }
+            guard let chunk = try await transport.receive() else { return nil }
             codec.withLock { $0.append(chunk) }
         }
     }
@@ -64,7 +72,7 @@ final class RemoteFrameStream: Sendable {
             completion(error)
             return
         }
-        connection.send(content: framed, completion: .contentProcessed { completion($0) })
+        transport.send(framed, completion: completion)
     }
 
     func send(_ payload: Data) async throws {
@@ -107,20 +115,6 @@ final class RemoteFrameStream: Sendable {
         let digits = String(tag.rawValue, radix: 16, uppercase: true)
         return digits.count == 1 ? "0" + digits : digits
     }
-
-    private func receiveChunk() async throws -> Data? {
-        try await withCheckedThrowingContinuation { continuation in
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, isComplete, error in
-                if let data, !data.isEmpty {
-                    continuation.resume(returning: data)
-                } else if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: isComplete ? nil : Data())
-                }
-            }
-        }
-    }
 }
 
 /// AES-GCM frames of one authenticated connection: `Outgoing` sealed with ``RemoteSessionCipher``, `Incoming`
@@ -149,5 +143,152 @@ actor RemoteSecureChannel<Outgoing: Encodable & Sendable, Incoming: Decodable & 
     func receive() async throws -> Incoming? {
         guard let frame = try await stream.receiveFrame() else { return nil }
         return try RemoteWireCoder.decode(Incoming.self, from: try cipher.open(frame))
+    }
+}
+
+/// One accepted TCP socket of the bridge. A read source runs only while a receive waits, so a quiet phone holds no
+/// thread; writes run in call order on a serial queue, which also closes the socket after the last of them.
+final class RemoteSocketConnection: RemoteByteTransport {
+    private struct State {
+        var source: (any DispatchSourceRead)?
+        var waiter: CheckedContinuation<Data?, any Error>?
+        var suspended = true
+        var cancelled = false
+    }
+
+    private let descriptor: Int32
+    private let state: Mutex<State>
+    private let writer = DispatchQueue(label: "dev.browserhub.remote.socket.write")
+    private static let reader = DispatchQueue(label: "dev.browserhub.remote.socket.read")
+
+    /// Takes ownership of `descriptor`, a connected blocking socket.
+    init(descriptor: Int32) {
+        self.descriptor = descriptor
+        let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: Self.reader)
+        source.setCancelHandler { [writer] in writer.async { _ = Darwin.close(descriptor) } }
+        source.activate()
+        source.suspend()
+        state = Mutex(State(source: source))
+        state.withLock { $0.source?.setEventHandler { [weak self] in self?.readable() } }
+    }
+
+    deinit {
+        cancel()
+    }
+
+    func start() {}
+
+    /// Ends the connection once: wakes a waiting receive and a blocked write, then closes the socket after the
+    /// queued writes.
+    func cancel() {
+        let waiter = state.withLock { state -> CheckedContinuation<Data?, any Error>? in
+            guard !state.cancelled else { return nil }
+            state.cancelled = true
+            _ = Darwin.shutdown(descriptor, SHUT_RDWR)
+            if state.suspended { state.source?.resume() }
+            state.suspended = false
+            state.source?.cancel()
+            state.source = nil
+            defer { state.waiter = nil }
+            return state.waiter
+        }
+        waiter?.resume(throwing: POSIXError(.ECANCELED))
+    }
+
+    func receive() async throws -> Data? {
+        try await withCheckedThrowingContinuation { continuation in
+            let cancelled = state.withLock { state in
+                guard !state.cancelled else { return true }
+                state.waiter = continuation
+                if state.suspended {
+                    state.suspended = false
+                    state.source?.resume()
+                }
+                return false
+            }
+            if cancelled { continuation.resume(throwing: POSIXError(.ECANCELED)) }
+        }
+    }
+
+    func send(_ bytes: Data, completion: @escaping @Sendable ((any Error)?) -> Void) {
+        writer.async { [self] in completion(writeAll(bytes)) }
+    }
+
+    /// Reads what arrived for the waiting receive, then pauses the source until the next one.
+    private func readable() {
+        let delivery = state.withLock { state -> (CheckedContinuation<Data?, any Error>, Result<Data?, any Error>)? in
+            guard !state.cancelled, let waiter = state.waiter, let result = RemoteSocket.read(descriptor) else {
+                return nil
+            }
+            state.waiter = nil
+            state.suspended = true
+            state.source?.suspend()
+            return (waiter, result)
+        }
+        guard let (waiter, result) = delivery else { return }
+        waiter.resume(with: result)
+    }
+
+    /// Runs on `writer`, where the socket is closed, so the descriptor stays open while this writes.
+    private func writeAll(_ bytes: Data) -> (any Error)? {
+        guard !state.withLock({ $0.cancelled }) else { return POSIXError(.ECANCELED) }
+        return bytes.withUnsafeBytes { raw -> (any Error)? in
+            guard let base = raw.baseAddress else { return nil }
+            var offset = 0
+            while offset < raw.count {
+                let written = Darwin.write(descriptor, base + offset, raw.count - offset)
+                if written >= 0 {
+                    offset += written
+                } else if errno == EAGAIN {
+                    var request = pollfd(fd: descriptor, events: Int16(POLLOUT), revents: 0)
+                    _ = Darwin.poll(&request, 1, 1_000)
+                } else if errno != EINTR {
+                    return RemoteSocket.error(errno)
+                }
+            }
+            return nil
+        }
+    }
+}
+
+/// POSIX socket helpers of the bridge.
+enum RemoteSocket {
+    static func error(_ code: Int32) -> POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+    }
+
+    /// Throws `errno` when a call returned a negative result.
+    static func check(_ result: Int32) throws {
+        if result < 0 { throw error(errno) }
+    }
+
+    static func enable(_ descriptor: Int32, _ level: Int32, _ option: Int32) throws {
+        var one: Int32 = 1
+        try check(setsockopt(descriptor, level, option, &one, socklen_t(MemoryLayout<Int32>.size)))
+    }
+
+    /// Makes an accepted socket blocking (BSD sockets inherit `O_NONBLOCK` from the listener), close-on-exec,
+    /// free of `SIGPIPE` and without Nagle's delay.
+    static func prepareAccepted(_ descriptor: Int32) throws {
+        try check(fcntl(descriptor, F_SETFD, FD_CLOEXEC))
+        let flags = fcntl(descriptor, F_GETFL)
+        try check(flags)
+        try check(fcntl(descriptor, F_SETFL, flags & ~O_NONBLOCK))
+        try enable(descriptor, SOL_SOCKET, SO_NOSIGPIPE)
+        try enable(descriptor, IPPROTO_TCP, TCP_NODELAY)
+    }
+
+    /// One read that does not block: the bytes, nil data when the peer closed, or nil when nothing is ready yet.
+    static func read(_ descriptor: Int32) -> Result<Data?, any Error>? {
+        var buffer = [UInt8](repeating: 0, count: 65_536)
+        while true {
+            let count = buffer.withUnsafeMutableBytes { raw in
+                Darwin.recv(descriptor, raw.baseAddress, raw.count, MSG_DONTWAIT)
+            }
+            if count > 0 { return .success(Data(buffer[..<count])) }
+            if count == 0 { return .success(nil) }
+            if errno == EAGAIN { return nil }
+            if errno != EINTR { return .failure(error(errno)) }
+        }
     }
 }

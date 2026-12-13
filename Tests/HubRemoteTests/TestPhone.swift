@@ -26,7 +26,8 @@ struct TestPhone: Sendable {
 
     func connect(port: UInt16) throws -> RemoteFrameStream {
         let endpoint = try #require(NWEndpoint.Port(rawValue: port))
-        let stream = RemoteFrameStream(NWConnection(host: "127.0.0.1", port: endpoint, using: .tcp))
+        let connection = NWConnection(host: "127.0.0.1", port: endpoint, using: .tcp)
+        let stream = RemoteFrameStream(PhoneConnection(connection: connection))
         stream.start()
         return stream
     }
@@ -152,4 +153,37 @@ func withDeadline<Value: Sendable>(
     }
     defer { timer.cancel() }
     return try await body()
+}
+
+/// The phone's TCP connection, on `NWConnection` as in BrowserHubMobile, so the tests cover an `NWConnection`
+/// client against the bridge's POSIX socket.
+struct PhoneConnection: RemoteByteTransport {
+    let connection: NWConnection
+    private static let queue = DispatchQueue(label: "dev.browserhub.remote.test-phone")
+
+    func start() {
+        connection.start(queue: Self.queue)
+    }
+
+    func cancel() {
+        connection.cancel()
+    }
+
+    func receive() async throws -> Data? {
+        try await withCheckedThrowingContinuation { continuation in
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, isComplete, error in
+                if let data, !data.isEmpty {
+                    continuation.resume(returning: data)
+                } else if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume(returning: isComplete ? nil : Data())
+                }
+            }
+        }
+    }
+
+    func send(_ bytes: Data, completion: @escaping @Sendable ((any Error)?) -> Void) {
+        connection.send(content: bytes, completion: .contentProcessed { completion($0) })
+    }
 }

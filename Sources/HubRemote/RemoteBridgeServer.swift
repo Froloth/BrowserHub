@@ -1,7 +1,7 @@
 internal import ABRemote
 internal import CryptoKit
+internal import Darwin
 internal import Foundation
-internal import Network
 internal import Synchronization
 
 enum RemoteBridgeEvent: Sendable, Equatable {
@@ -29,7 +29,7 @@ struct RemoteBridgeConfiguration: Sendable {
 /// then AES-GCM frames) on one port.
 final class RemoteBridgeServer: Sendable {
     struct State {
-        var listener: NWListener?
+        var listener: RemoteSocketListener?
         var claimedOffers: Set<UUID> = []
         var streams: [ObjectIdentifier: RemoteFrameStream] = [:]
     }
@@ -49,36 +49,18 @@ final class RemoteBridgeServer: Sendable {
 
     /// Listens and returns the port. Throws when the address cannot be bound, for example when it is in use.
     func start() async throws -> UInt16 {
-        let parameters = NWParameters.tcp
-        let port = configuration.port == 0 ? NWEndpoint.Port.any : NWEndpoint.Port(rawValue: configuration.port)
-        parameters.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(configuration.host), port: port ?? .any)
-        let listener = try NWListener(using: parameters)
-        let ready = RemoteOnce<UInt16>()
-        let bound: UInt16
-        do {
-            bound = try await listen(listener, ready: ready)
-        } catch {
-            listener.cancel()
-            throw error
+        let (host, port) = (configuration.host, configuration.port)
+        let accept: @Sendable (Int32) -> Void = { [weak self] descriptor in
+            self?.accept(RemoteSocketConnection(descriptor: descriptor))
+        }
+        // Off the cooperative pool: resolving a host name may block.
+        let listener = try await withCheckedThrowingContinuation { continuation in
+            Self.queue.async {
+                continuation.resume(with: Result { try RemoteSocketListener(host: host, port: port, accept: accept) })
+            }
         }
         state.withLock { $0.listener = listener }
-        return bound
-    }
-
-    private func listen(_ listener: NWListener, ready: RemoteOnce<UInt16>) async throws -> UInt16 {
-        try await withCheckedThrowingContinuation { continuation in
-            ready.set(continuation)
-            listener.stateUpdateHandler = { state in
-                switch state {
-                case .ready: ready.resume(.success(listener.port?.rawValue ?? 0))
-                case .failed(let error), .waiting(let error): ready.resume(.failure(error))
-                case .cancelled: ready.resume(.failure(CancellationError()))
-                default: break
-                }
-            }
-            listener.newConnectionHandler = { [weak self] connection in self?.accept(connection) }
-            listener.start(queue: Self.queue)
-        }
+        return listener.port
     }
 
     /// Stops listening, ends every connection and waits up to five seconds for their sessions to go back.
@@ -97,7 +79,7 @@ final class RemoteBridgeServer: Sendable {
         eventSink.finish()
     }
 
-    private func accept(_ connection: NWConnection) {
+    private func accept(_ connection: RemoteSocketConnection) {
         let stream = RemoteFrameStream(connection)
         let key = ObjectIdentifier(stream)
         state.withLock { $0.streams[key] = stream }
@@ -134,7 +116,7 @@ final class RemoteBridgeServer: Sendable {
         } catch {
             watchdog.cancel()
             let failure = Self.wireFailure(error)
-            log("refused a connection: \(failure.code)")
+            log("refused a connection: \(failure.code)\(Self.errorDetail(error, failure))")
             try? await stream.sendTagged(.failure, failure)
         }
     }
@@ -194,6 +176,13 @@ final class RemoteBridgeServer: Sendable {
         eventSink.yield(.disconnected(device))
     }
 
+    /// For `internal_error` only: the error's type, domain and code, which carry no payload, key or URL.
+    static func errorDetail(_ error: any Error, _ failure: RemoteWireFailure) -> String {
+        guard failure.code == "internal_error" else { return "" }
+        let bridged = error as NSError
+        return " (\(type(of: error)) \(bridged.domain) \(bridged.code))"
+    }
+
     static func wireFailure(_ error: any Error) -> RemoteWireFailure {
         switch error {
         case let failure as RemoteWireFailure:
@@ -236,20 +225,97 @@ final class RemoteHeartbeat: Sendable {
     }
 }
 
-/// A continuation that is resumed at most once, from any thread.
-final class RemoteOnce<Value: Sendable>: Sendable {
-    private let continuation = Mutex<CheckedContinuation<Value, any Error>?>(nil)
+/// The bridge's listening socket, on the kernel's TCP stack. Not `NWListener`: on a Tailscale `utun` interface it
+/// handed inbound connections to its user-space TCP stack (`channel-flow`), which dropped them ("TCP listener failed
+/// to receive inbound connection within timeout, SYNs: 0") and the phone timed out.
+final class RemoteSocketListener: Sendable {
+    let port: UInt16
+    private let source: Mutex<(any DispatchSourceRead)?>
+    private static let queue = DispatchQueue(label: "dev.browserhub.remote.accept")
 
-    func set(_ continuation: CheckedContinuation<Value, any Error>) {
-        self.continuation.withLock { $0 = continuation }
+    /// Binds and listens. `accept` takes ownership of each connected socket.
+    init(host: String, port: UInt16, accept: @escaping @Sendable (Int32) -> Void) throws {
+        let descriptor = try Self.bind(host: host, port: port)
+        do {
+            self.port = try Self.localPort(descriptor)
+        } catch {
+            _ = Darwin.close(descriptor)
+            throw error
+        }
+        let readable = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: Self.queue)
+        readable.setEventHandler { Self.acceptPending(descriptor, accept) }
+        readable.setCancelHandler {
+            _ = Darwin.shutdown(descriptor, SHUT_RDWR)
+            _ = Darwin.close(descriptor)
+        }
+        readable.activate()
+        source = Mutex(readable)
     }
 
-    func resume(_ result: Result<Value, any Error>) {
-        let pending = continuation.withLock { stored in
-            let pending = stored
-            stored = nil
-            return pending
+    deinit {
+        cancel()
+    }
+
+    /// Stops accepting; the socket is shut down and closed on the listener's queue.
+    func cancel() {
+        source.withLock { source in
+            source?.cancel()
+            source = nil
         }
-        pending?.resume(with: result)
+    }
+
+    private static func bind(host: String, port: UInt16) throws -> Int32 {
+        var hints = addrinfo()
+        hints.ai_flags = AI_PASSIVE | AI_NUMERICSERV
+        hints.ai_family = AF_UNSPEC
+        hints.ai_socktype = SOCK_STREAM
+        hints.ai_protocol = IPPROTO_TCP
+        var list: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, String(port), &hints, &list) == 0, let address = list?.pointee else {
+            throw POSIXError(.EADDRNOTAVAIL)
+        }
+        defer { freeaddrinfo(list) }
+        let descriptor = Darwin.socket(address.ai_family, SOCK_STREAM, IPPROTO_TCP)
+        try RemoteSocket.check(descriptor)
+        do {
+            try RemoteSocket.check(fcntl(descriptor, F_SETFD, FD_CLOEXEC))
+            try RemoteSocket.enable(descriptor, SOL_SOCKET, SO_REUSEADDR)
+            try RemoteSocket.enable(descriptor, SOL_SOCKET, SO_NOSIGPIPE)
+            try RemoteSocket.check(Darwin.bind(descriptor, address.ai_addr, address.ai_addrlen))
+            try RemoteSocket.check(Darwin.listen(descriptor, SOMAXCONN))
+            try RemoteSocket.check(fcntl(descriptor, F_SETFL, O_NONBLOCK))
+        } catch {
+            _ = Darwin.close(descriptor)
+            throw error
+        }
+        return descriptor
+    }
+
+    /// The bound port; `sin_port` and `sin6_port` share their offset after `sa_len` and `sa_family`.
+    private static func localPort(_ descriptor: Int32) throws -> UInt16 {
+        var storage = sockaddr_storage()
+        var length = socklen_t(MemoryLayout<sockaddr_storage>.size)
+        try withUnsafeMutablePointer(to: &storage) { pointer in
+            try pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+                try RemoteSocket.check(getsockname(descriptor, address, &length))
+            }
+        }
+        return withUnsafeBytes(of: storage) { UInt16(bigEndian: $0.load(fromByteOffset: 2, as: UInt16.self)) }
+    }
+
+    /// Accepts every pending connection; stops at `EAGAIN` or when the listener closed.
+    private static func acceptPending(_ listener: Int32, _ accept: @Sendable (Int32) -> Void) {
+        while true {
+            let client = Darwin.accept(listener, nil, nil)
+            if client >= 0 {
+                if (try? RemoteSocket.prepareAccepted(client)) != nil {
+                    accept(client)
+                } else {
+                    _ = Darwin.close(client)
+                }
+            } else if errno != EINTR, errno != ECONNABORTED {
+                return
+            }
+        }
     }
 }
