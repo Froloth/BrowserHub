@@ -21,7 +21,9 @@ extension HumanInputParams {
     }
 
     /// The pointer actions whose point must lie inside the viewport quadrant.
-    private static let viewportPointActions: Set<HumanAction> = [.mouseClick, .mouseMove, .mouseDrag]
+    private static let viewportPointActions: Set<HumanAction> = [
+        .mouseClick, .mouseMove, .mouseDrag, .mouseDown, .mouseDragMove, .mouseUp
+    ]
 
     /// A click, a move and a drag need finite points of 0 or more; a wheel turn needs finite numbers.
     private func validateCoordinates() throws(ABError) {
@@ -56,7 +58,8 @@ extension HumanInputParams {
         case .tabSwitch: ["tab"]
         case .select: ["target", "values"]
         case .insertText: ["text"]
-        case .mouseClick, .mouseScroll, .mouseMove, .mouseDrag: requiredPointerFields
+        case .mouseClick, .mouseScroll, .mouseMove, .mouseDrag, .mouseDown, .mouseDragMove, .mouseUp:
+            requiredPointerFields
         }
     }
 

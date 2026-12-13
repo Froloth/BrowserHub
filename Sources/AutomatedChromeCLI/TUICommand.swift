@@ -140,6 +140,8 @@ final class TUISessionController: Sendable {
     let tookControl = Mutex(false)
     /// The cells of the pixel pane, so the stream can restart at the size another image protocol needs.
     let pixelCells = Mutex<TerminalSize?>(nil)
+    /// The intents in the work queue, so a drag move with a newer one right behind it is not sent.
+    private let backlog = Mutex(IntentBacklog())
 
     init(store: ObservableStore<BrowserTUIState>, context: CommandContext, owner: ControlOwner) {
         let workChannel = AsyncStream.makeStream(of: Work.self)
@@ -161,7 +163,11 @@ final class TUISessionController: Sendable {
             dispatch: { [self] intent in
                 requestCount.withLock { $0 &+= 1 }
                 let typedIntoPage = store.state.isTypingIntoPage
-                _ = queue.yield(.intent(intent, typedIntoPage: typedIntoPage))
+                // Noted and queued under one lock, so the backlog and the queue keep the same order.
+                backlog.withLock { waiting in
+                    waiting.enqueue(intent)
+                    _ = queue.yield(.intent(intent, typedIntoPage: typedIntoPage))
+                }
             },
             watch: { [self] in await watch() })
     }
@@ -208,6 +214,8 @@ final class TUISessionController: Sendable {
                     return waiting
                 })
             case let .intent(intent, typedIntoPage):
+                // The hand is ahead of the daemon: the page gets the newer position of the drag instead.
+                if backlog.withLock({ $0.dequeueIsSuperseded() }) { continue }
                 await perform(intent, typedIntoPage: typedIntoPage)
             }
         }

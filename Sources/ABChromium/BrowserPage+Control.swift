@@ -38,23 +38,34 @@ extension BrowserPage {
             url: value["url"]?.stringValue ?? "",
             frameURLs: strings("frames"),
             markers: strings("markers"),
-            labels: strings("labels"))
+            labels: strings("labels"),
+            texts: strings("texts"))
     }
 
-    /// Reads the title, the location, frame sources, `data-ab-gate` markers and short heading and
-    /// control labels. It reads no form value.
+    /// Reads the title, the location, frame sources, `data-ab-gate` markers, short heading and control
+    /// labels (with the caption of a slider challenge), and short runs of body text: the text directly in
+    /// the body and paragraphs. It reads no form value: a paragraph that holds a form control or an
+    /// editable region is skipped whole.
     static let gateEvidenceScript = """
         (() => {
           const take = (selector, limit, read) =>
             Array.from(document.querySelectorAll(selector)).slice(0, limit).map(read)
               .filter((text) => typeof text === 'string' && text.length > 0);
+          const controls = 'input, textarea, select, [contenteditable]';
+          const loose = Array.from(document.body ? document.body.childNodes : [])
+            .filter((node) => node.nodeType === Node.TEXT_NODE)
+            .map((node) => (node.textContent || '').trim().slice(0, 200))
+            .filter((text) => text.length > 0).slice(0, 8);
           return {
             title: document.title,
             url: location.href,
             frames: take('iframe[src]', 32, (frame) => frame.src),
             markers: take('[data-ab-gate]', 4, (node) => node.getAttribute('data-ab-gate') || 'captcha'),
-            labels: take('h1, h2, label, button, [role=button], [role=checkbox]', 40,
-              (node) => (node.innerText || '').slice(0, 120))
+            labels: take(
+              'h1, h2, label, button, [role=button], [role=checkbox], [role=slider], [data-nc-lang], .nc-lang-cnt',
+              40, (node) => (node.innerText || '').slice(0, 120)),
+            texts: loose.concat(take('p', 12,
+              (node) => node.querySelector(controls) ? '' : (node.innerText || '').trim().slice(0, 200)))
           };
         })()
         """
@@ -68,13 +79,34 @@ private enum PointerInput: Sendable {
     case wheel(at: TargetResolver.Point, deltaY: Double)
     case move(to: TargetResolver.Point)
     case drag(from: TargetResolver.Point, to: TargetResolver.Point)
+    /// One phase of a press the person holds while the pointer moves.
+    case held(HeldPointerPhase, at: TargetResolver.Point)
     /// Text for whatever has the focus; it names no point.
     case insertText(String)
+
+    /// True for the press and the moves of a held button: the gesture is not over, so nothing has settled.
+    var isMidPress: Bool {
+        switch self {
+        case .held(.down, _), .held(.move, _): true
+        default: false
+        }
+    }
+}
+
+/// The phases of a left-button press that a person holds: the button goes down, the pointer moves with
+/// it held, and the button comes up.
+private enum HeldPointerPhase: Sendable {
+    case down
+    case move
+    case up
 }
 
 extension BrowserPage {
     /// How long a pointer action waits for the screencast to show what it did.
     static let pointerFrameWait: Duration = .milliseconds(400)
+    /// How long the press and each move of a held button wait for the picture to follow. Short, so the
+    /// page receives the hand's moves close to when the hand made them.
+    static let heldPointerFrameWait: Duration = .milliseconds(80)
 
     /// Presses and releases a button at a viewport point in CSS pixels. The browser decides what is
     /// under the point, as it does for a real pointer.
@@ -97,6 +129,32 @@ extension BrowserPage {
         x: Double, y: Double, timeout: Duration = .seconds(10)
     ) async throws(ABError) -> ActionOutcome {
         try await runPointer(.move(to: TargetResolver.Point(x: x, y: y)), timeout: timeout)
+    }
+
+    /// Presses the left button at a viewport point and keeps it held: the first half of a click, or the
+    /// start of a drag the person makes with `viewportPointerMove(pressed: true)`. `viewportPointerUp`
+    /// ends it.
+    public func viewportPointerDown(
+        x: Double, y: Double, timeout: Duration = .seconds(10)
+    ) async throws(ABError) -> ActionOutcome {
+        try await runPointer(.held(.down, at: TargetResolver.Point(x: x, y: y)), timeout: timeout)
+    }
+
+    /// Moves the pointer to a viewport point. With `pressed` the left button is held, as during a drag:
+    /// the page sees each move where and when the person made it, not a line drawn afterwards.
+    public func viewportPointerMove(
+        x: Double, y: Double, pressed: Bool, timeout: Duration = .seconds(10)
+    ) async throws(ABError) -> ActionOutcome {
+        let point = TargetResolver.Point(x: x, y: y)
+        return try await runPointer(pressed ? .held(.move, at: point) : .move(to: point), timeout: timeout)
+    }
+
+    /// Releases the left button at a viewport point. At the point of `viewportPointerDown` the page gets
+    /// a click; anywhere else it ends a drag.
+    public func viewportPointerUp(
+        x: Double, y: Double, timeout: Duration = .seconds(10)
+    ) async throws(ABError) -> ActionOutcome {
+        try await runPointer(.held(.up, at: TargetResolver.Point(x: x, y: y)), timeout: timeout)
     }
 
     /// Presses the left button at one viewport point and releases it at another. When the element under
@@ -125,6 +183,14 @@ extension BrowserPage {
             let preLoaderID = mainLoaderID
             let preFrame = screencast.sequence
             try await dispatch(input, deadline: deadline)
+            if input.isMidPress {
+                let frameLimit = min(deadline, clock.now + Self.heldPointerFrameWait)
+                await waitForScreencastFrame(after: preFrame, until: frameLimit)
+                let navigated = refs.generation != preGeneration || currentURL != preURL
+                return ActionOutcome(
+                    tab: tabID.rawValue, url: currentURL, generation: refs.generation, navigated: navigated,
+                    domChanged: navigated, snapshot: nil)
+            }
             try await waitForActionSettle(preMainLoaderID: preLoaderID, deadline: deadline)
             let frameWait = if case .insertText = input { Self.actionFrameWait } else { Self.pointerFrameWait }
             await waitForScreencastFrame(after: preFrame, until: min(deadline, clock.now + frameWait))
@@ -163,10 +229,33 @@ extension BrowserPage {
             let gesture = ActionExecutor.DragGesture(from: start, to: end, sessionID: mainSessionID)
             let handles = try await viewportDragHandles(from: start, to: end)
             try await ActionExecutor.drag(gesture, handles: handles, deadline: deadline, on: self)
+        case let .held(phase, point):
+            try await dispatchHeld(phase, at: point, deadline: deadline)
         case .insertText(let text):
             let sessionID = await focusedFrameSessionID()
             _ = try await sendWithDeadline(deadline, what: "text input") { [self] in
                 try await self.send("Input.insertText", params: ["text": .string(text)], sessionID: sessionID)
+            }
+        }
+    }
+
+    /// Sends one phase of a held left button as trusted mouse events. The pointer is put at the point
+    /// before the press, as a hand has it there; a move says the button is down; the release says it is up.
+    private func dispatchHeld(
+        _ phase: HeldPointerPhase, at point: TargetResolver.Point, deadline: ContinuousClock.Instant
+    ) async throws(ABError) {
+        let place: [String: JSONValue] = ["x": .number(point.x), "y": .number(point.y)]
+        let pressed: [String: JSONValue] = ["button": "left", "buttons": 1]
+        let events: [[String: JSONValue]] =
+            switch phase {
+            case .down: [["type": "mouseMoved"], ["type": "mousePressed", "clickCount": 1].merging(pressed) { $1 }]
+            case .move: [["type": "mouseMoved"].merging(pressed) { $1 }]
+            case .up: [["type": "mouseReleased", "button": "left", "buttons": 0, "clickCount": 1]]
+            }
+        for event in events {
+            let params = JSONValue.object(event.merging(place) { $1 })
+            _ = try await sendWithDeadline(deadline, what: "pointer input") { [self] in
+                try await self.send("Input.dispatchMouseEvent", params: params, sessionID: self.mainSessionID)
             }
         }
     }

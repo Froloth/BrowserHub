@@ -2,7 +2,7 @@ import ABCore
 public import TerminalUI
 
 /// The keyboard and the mouse of the pixel view: `i` sends every key to the page, the left button
-/// clicks and drags, the right and middle buttons click, and the wheel scrolls.
+/// presses, drags and releases as the hand does, the right and middle buttons click, and the wheel scrolls.
 extension BrowserTUIState {
     public static let pixelInsertBanner =
         "PIXEL INSERT ▸ keys go straight to page [redacted] · Esc or Ctrl+] exits"
@@ -84,22 +84,21 @@ extension BrowserTUIState {
 
     // MARK: - Mouse
 
-    /// What a mouse event over the picture asks of the page. A left press clicks where it lands; a
-    /// release somewhere else after a move drags from the press to the release.
+    /// What a mouse event over the picture asks of the page. The left button goes to the page as the
+    /// hand works it: the press where it goes down, a move for every cell the pointer crosses while it
+    /// is held, and the release where it comes up. A press and a release at one point are a click;
+    /// whatever lies between them is the person's own drag, at the person's own pace.
     public mutating func handlePixelMouse(_ event: MouseEvent, imageRect: TerminalRect) -> [BrowserTUIIntent] {
         guard let frame = pixel else { return [] }
-        let point = PixelGeometry.viewportPoint(cell: event.location, imageRect: imageRect, frame: frame)
         switch (event.kind, event.button) {
         case (.down, .left):
-            pixelDragStart = event.location
-            pixelDidDrag = false
-            return point.map { admit(.pointerClick(x: $0.x, y: $0.y)) } ?? []
+            return beginPress(at: event.location, imageRect: imageRect, frame: frame)
         case (.drag, .left), (.drag, nil):
-            if let start = pixelDragStart, start != event.location { pixelDidDrag = true }
-            return []
-        case (.up, _):
-            return endDrag(at: event.location, imageRect: imageRect, frame: frame)
+            return movePress(to: event.location, imageRect: imageRect, frame: frame)
+        case (.up, .left), (.up, nil):
+            return endPress(at: event.location, imageRect: imageRect, frame: frame)
         case (.down, .right), (.down, .middle):
+            let point = PixelGeometry.viewportPoint(cell: event.location, imageRect: imageRect, frame: frame)
             let button: ABCore.MouseButton = event.button == .right ? .right : .middle
             return point.map { admit(.pointerButtonClick(x: $0.x, y: $0.y, button: button)) } ?? []
         default:
@@ -107,18 +106,49 @@ extension BrowserTUIState {
         }
     }
 
-    private mutating func endDrag(
+    /// The left button goes down. A press outside the picture, or without the lease, starts nothing.
+    private mutating func beginPress(
         at location: TerminalPoint, imageRect: TerminalRect, frame: PixelFrame
     ) -> [BrowserTUIIntent] {
-        let start = pixelDragStart
-        let moved = pixelDidDrag
+        // A release the terminal never reported must not leave the button down under a new press.
+        let stale = pixelDragPoint.map { admit(.pointerUp(x: $0.x, y: $0.y)) } ?? []
         pixelDragStart = nil
-        pixelDidDrag = false
-        guard moved, let start, start != location,
-            let from = PixelGeometry.viewportPoint(cell: start, imageRect: imageRect, frame: frame),
-            let end = PixelGeometry.viewportPoint(cell: location, imageRect: imageRect, frame: frame)
+        pixelDragPoint = nil
+        guard let point = PixelGeometry.viewportPoint(cell: location, imageRect: imageRect, frame: frame) else {
+            return stale
+        }
+        let press = admit(.pointerDown(x: point.x, y: point.y))
+        guard !press.isEmpty else { return stale }
+        pixelDragStart = location
+        pixelDragPoint = point
+        return stale + press
+    }
+
+    /// The pointer moves with the button held. A move inside the cell the page already knows is not
+    /// sent again; a pointer that leaves the picture stays at its edge.
+    private mutating func movePress(
+        to location: TerminalPoint, imageRect: TerminalRect, frame: PixelFrame
+    ) -> [BrowserTUIIntent] {
+        guard pixelDragStart != nil,
+            let point = PixelGeometry.clampedViewportPoint(cell: location, imageRect: imageRect, frame: frame),
+            point != pixelDragPoint
         else { return [] }
-        return admit(.pointerDrag(from: from, to: end))
+        pixelDragPoint = point
+        return admit(.pointerDragMove(x: point.x, y: point.y))
+    }
+
+    /// The left button comes up. A terminal that reported no move on the way still gets the pointer to
+    /// where the button is released before it is released there.
+    private mutating func endPress(
+        at location: TerminalPoint, imageRect: TerminalRect, frame: PixelFrame
+    ) -> [BrowserTUIIntent] {
+        guard pixelDragStart != nil else { return [] }
+        let moved = movePress(to: location, imageRect: imageRect, frame: frame)
+        let point = pixelDragPoint
+        let click = location == pixelDragStart
+        pixelDragStart = nil
+        pixelDragPoint = nil
+        return moved + (point.map { admit(.pointerUp(x: $0.x, y: $0.y, click: click)) } ?? [])
     }
 
     // MARK: - Graphics

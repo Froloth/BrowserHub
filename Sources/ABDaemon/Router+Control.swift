@@ -43,7 +43,7 @@ extension Router {
         ) { lease in lease.isHumanControlled }
         let actsOnPage = CommandCatalog.pageActingMethods.contains(method)
         guard settled.lease.admission(isMutating: true, actsOnPage: actsOnPage) == .proceed else {
-            throw ControlLease.humanRequired(settled.lease.state, session: session)
+            throw GateHandoff.paused(settled.lease.state, session: session)
         }
         var guarded = self
         guarded.rechecksLease = true
@@ -146,7 +146,7 @@ extension Router {
         }
         let after = await sessions.control.settle(params.session, timeout: timeout) { $0.state != .agentControl }
         guard after.lease.state == .agentControl else {
-            var error = ControlLease.humanRequired(after.lease.state, session: params.session)
+            var error = GateHandoff.paused(after.lease.state, session: params.session)
             error.message = "no handback within \(timeout); " + error.message
             error.retryable = true
             throw error

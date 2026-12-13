@@ -115,6 +115,18 @@ public enum PixelGeometry {
             y: row * frame.viewportHeight / Double(imageRect.height))
     }
 
+    /// The viewport point under the cell of the picture nearest to `cell`. A pointer that leaves the
+    /// picture while its button is held stays at the edge it crossed. Nil when there is no picture.
+    public static func clampedViewportPoint(
+        cell: TerminalPoint, imageRect: TerminalRect, frame: PixelFrame
+    ) -> ViewportPoint? {
+        guard !imageRect.isEmpty else { return nil }
+        let inside = TerminalPoint(
+            x: min(max(cell.x, imageRect.minX), imageRect.maxX - 1),
+            y: min(max(cell.y, imageRect.minY), imageRect.maxY - 1))
+        return viewportPoint(cell: inside, imageRect: imageRect, frame: frame)
+    }
+
     /// What a mouse event over the picture asks of the page: a click for a left press, a wheel turn for
     /// a scroll, and nothing for releases, moves and drags.
     public static func intent(

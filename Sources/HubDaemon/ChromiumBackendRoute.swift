@@ -154,38 +154,64 @@ public final class ChromiumBackendRoute: HostedEngine, Sendable {
             let presentation = try BackendArguments.presentation(args) ?? .offscreen
             return BackendArguments.capabilities(.chromium, presentation: presentation)
         case "control":
-            // Without --owner, the owner of `browserctl takeover` and `handback` ("cli"), so both release each other.
-            let request = try BackendArguments.control(args, defaultOwner: "cli")
-            let (op, owner, force) = (request.op, request.owner, request.force)
-            let backend = try chrome.currentBackend()
-            var params: [String: JSONValue] = ["session": .string(session.rawValue), "owner": .string(owner)]
-            let method: RPCMethod
-            switch op {
-            case "take": method = .controlTakeover
-            case "release":
-                method = .controlHandback
-                if force { params["force"] = .bool(true) }
-            default:
-                method = .controlStatus
-                params["owner"] = nil
-            }
-            let reply = try blocking { [params] () async throws(ABError) in try await backend.command(method, params) }
-            let state = reply["state"]?.stringValue ?? reply["control"]?.stringValue ?? "unknown"
-            switch op {
-            case "take":
-                return "\(owner) controls chromium session \(session) (\(state)). "
-                    + "Agent input and page reads are refused until handback. "
-                    + "Use the same page with `browserctl tui --session \(session)`; the browser is not relaunched. "
-                    + "A window needs a session opened with --presentation visible: a relaunch loses unsent input, "
-                    + "so only after the draft is sent or saved, quit and reopen it explicitly."
-            case "release":
-                return "Control of chromium session \(session) is back with the agent (\(state)). "
-                    + "The agent reads the page again before input."
-            default: return "chromium session \(session): \(state)."
-            }
+            return try control(args, session: session)
         default:
             return nil
         }
+    }
+
+    /// `control take|release|status`: the lease command of the daemon, and what it tells the person.
+    private func control(_ args: [String: Any], session: SessionID) throws -> String {
+        // Without --owner, the owner of `browserctl takeover` and `handback` ("cli"), so both release each other.
+        let request = try BackendArguments.control(args, defaultOwner: "cli")
+        let backend = try chrome.currentBackend()
+        var params: [String: JSONValue] = ["session": .string(session.rawValue), "owner": .string(request.owner)]
+        let method: RPCMethod
+        switch request.op {
+        case "take":
+            method = .controlTakeover
+            // Only on the person's word: a relaunch with a window loads every page again.
+            if request.headed { params["headed"] = .bool(true) }
+        case "release":
+            method = .controlHandback
+            if request.force { params["force"] = .bool(true) }
+        default:
+            method = .controlStatus
+            params["owner"] = nil
+        }
+        let reply = try blocking { [params] () async throws(ABError) in try await backend.command(method, params) }
+        let state = reply["state"]?.stringValue ?? reply["control"]?.stringValue ?? "unknown"
+        switch request.op {
+        case "take" where request.headed:
+            return Self.headedTakeText(owner: request.owner, session: session, state: state, reply: reply)
+        case "take":
+            return "\(request.owner) controls chromium session \(session) (\(state)). "
+                + "Agent input and page reads are refused until handback. "
+                + "Use the same page with `browserctl tui --session \(session)`; the browser is not relaunched. "
+                + "A window needs a session opened with --presentation visible: a relaunch loses unsent input, "
+                + "so only after the draft is sent or saved, quit and reopen it explicitly."
+        case "release":
+            return "Control of chromium session \(session) is back with the agent (\(state)). "
+                + "The agent reads the page again before input."
+        default: return "chromium session \(session): \(state)."
+        }
+    }
+
+    /// What `control take` with `headed` tells the person: whether BrowserHub's own Chromium now has a window, and
+    /// how to hand the session back.
+    private static func headedTakeText(owner: String, session: SessionID, state: String, reply: JSONValue) -> String {
+        let window =
+            if reply["relaunched"] == .bool(true) {
+                "BrowserHub's own Chromium was relaunched with a window, with the same cookies and tabs; "
+                    + "the pages were loaded again, so text typed into a form but not sent is gone. "
+            } else if reply["headless"] == .bool(false) {
+                "The session already has a window; nothing was relaunched. "
+            } else {
+                "The session has no window. "
+            }
+        return "\(owner) controls chromium session \(session) (\(state)). "
+            + "Agent input and page reads are refused until handback. " + window
+            + "Hand back with `browserctl browser --backend chromium --session \(session) control release`."
     }
 
     public func generation(_ args: [String: Any]) -> String? { arrival(args) }

@@ -240,13 +240,15 @@ extension TUISessionController {
             let result = try await call { connection throws(ABError) in
                 try await connection.call(.controlHumanInput, params: params, as: HumanInputResult.self)
             }
-            store.commit { $0.finishHumanInput(summary: result.summary, typedIntoPage: typedIntoPage) }
+            let status = intent.status(forReply: result.summary)
+            store.commit { $0.finishHumanInput(summary: status, typedIntoPage: typedIntoPage) }
         } catch {
             fail(error)
             return
         }
         if Self.isKeystroke(intent), store.state.mode == .pixel { return }
-        await refresh(.page)
+        // Between a press and its release the page is the same document: only the picture is read again.
+        await refresh(intent.isMidPress ? .frame : .page)
     }
 
     private static func isKeystroke(_ intent: BrowserTUIIntent) -> Bool {

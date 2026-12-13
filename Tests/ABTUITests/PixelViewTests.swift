@@ -105,8 +105,11 @@ import Testing
             .mouse(MouseEvent(kind: .drag, button: .left, location: cell)))
         await scene.renderer.shutdown()
         #expect((0..<800).contains(expected.x) && (0..<600).contains(expected.y))
+        // A click is the press and the release the hand made, at one point. A drag event with no press
+        // before it asks for nothing.
         #expect(scene.recorder.intents.dropFirst() == [
-            .pointerClick(x: expected.x, y: expected.y),
+            .pointerDown(x: expected.x, y: expected.y),
+            .pointerUp(x: expected.x, y: expected.y, click: true),
             .pointerScroll(x: expected.x, y: expected.y, deltaY: 100),
             .pointerScroll(x: expected.x, y: expected.y, deltaY: 100),
             .pointerScroll(x: expected.x, y: expected.y, deltaY: -100)

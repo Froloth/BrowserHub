@@ -40,11 +40,14 @@ enum BackendArguments {
         return try value { () throws(ABError) in try Presentation(parsing: name) }
     }
 
-    /// A `control` call: the operation, the person's name and whether to recover another owner's lease.
+    /// A `control` call: the operation, the person's name, whether to recover another owner's lease, and whether
+    /// `take` also asks for a window.
     struct ControlRequest {
         let op: String
         let owner: String
         let force: Bool
+        /// True only when `take` was given `headed`. Nothing relaunches a session unless a person asks for it.
+        let headed: Bool
     }
 
     /// The control request of `args`. Only a terminal takes or releases.
@@ -67,6 +70,10 @@ enum BackendArguments {
                 .invalidRequest, "owner is 1-64 letters, digits, '.', '-' or '_'.", code: "invalid_arguments")
         }
         let force = args["force"] as? Bool == true || args["force"] as? String == "true"
+        let headed = args["headed"] as? Bool == true || args["headed"] as? String == "true"
+        if headed, op != "take" {
+            throw BrowserError(.invalidRequest, "headed goes with control take only.", code: "invalid_arguments")
+        }
         if op != "status", args["_interface"] as? String != "terminal" {
             throw BrowserError(
                 .refused,
@@ -74,7 +81,7 @@ enum BackendArguments {
                     + "browserctl browser --backend B --session S control take|release.",
                 code: "policy_blocked")
         }
-        return ControlRequest(op: op, owner: owner, force: force)
+        return ControlRequest(op: op, owner: owner, force: force, headed: headed)
     }
 
     static func capabilities(_ backend: BackendKind, presentation: Presentation) -> String {

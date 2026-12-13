@@ -100,7 +100,7 @@ extension SessionManager {
         if outcome.changed {
             eventHub(for: id).post(CommandEvents.controlRequested(.gateDetected(gate), session: id))
         }
-        return ControlLease.humanRequired(.handoffRequested(.gateDetected(gate)), session: id)
+        return GateHandoff.paused(.handoffRequested(.gateDetected(gate)), session: id)
     }
 
     /// Withdraws the request of a gate the agent navigated away from.
@@ -118,6 +118,24 @@ extension SessionManager {
                 hint: "run `browserctl open <url>` or `browserctl session open`",
                 details: ["session": .string(id.rawValue)])
         }
+    }
+}
+
+/// The `human_required` of a gate, with what a person runs to pass it without leaving BrowserHub.
+enum GateHandoff {
+    /// The two ways to take over, ready to run: in the terminal, or in BrowserHub's own Chromium window.
+    static func hint(session: SessionID) -> String {
+        "ask a person to pass it inside BrowserHub: `browserctl tui --session \(session)` "
+            + "(in the terminal: t takes control, p shows the page, h hands back) or "
+            + "`browserctl tui --session \(session) --headed` (BrowserHub's own Chromium window, same cookies "
+            + "and tabs); then run `browserctl wait --for human-done`"
+    }
+
+    /// `ControlLease.humanRequired`, naming the handoff commands when a gate is what waits for a person.
+    static func paused(_ state: ControlState, session: SessionID) -> ABError {
+        var error = ControlLease.humanRequired(state, session: session)
+        if case .handoffRequested(.gateDetected) = state { error.hint = hint(session: session) }
+        return error
     }
 }
 
