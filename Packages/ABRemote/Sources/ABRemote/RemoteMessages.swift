@@ -43,6 +43,14 @@ public enum RemoteServerMessage: Codable, Sendable, Equatable {
     case controlState(session: String, phase: String, detail: String?)
     case frame(sequence: Int, jpeg: Data, pixelWidth: Int, pixelHeight: Int, viewport: ViewportSize)
     case tabs([TabSummary], active: String?)
+    case pageState(
+        session: String,
+        url: String,
+        title: String,
+        gateKind: String?,
+        gateMarker: String?,
+        tabCount: Int
+    )
     case inputResult(seq: UInt64, summary: String)
     case error(seq: UInt64?, code: String, message: String)
     case heartbeat

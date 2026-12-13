@@ -147,6 +147,14 @@ struct WireMessageTests {
             sequence: 9, jpeg: Data([0xFF, 0xD8, 0xFF, 0xD9]), pixelWidth: 2560, pixelHeight: 1600,
             viewport: ViewportSize(width: 1280, height: 800)),
         .tabs([TabSummary(id: "tab-1", title: "Cart", url: "https://example.com", active: true)], active: "tab-1"),
+        .pageState(
+            session: "shop",
+            url: "https://s.taobao.com/search?q=running",
+            title: "Search",
+            gateKind: "captcha",
+            gateMarker: "frame:alibaba-punish",
+            tabCount: 2
+        ),
         .inputResult(seq: 12, summary: "clicked"),
         .error(seq: nil, code: "not_in_control", message: "Take control first."),
         .heartbeat
@@ -163,7 +171,7 @@ struct WireMessageTests {
     }
 
     @Test func everyServerMessageRoundTrips() throws {
-        #expect(serverMessages.count == 9)
+        #expect(serverMessages.count == 10)
         for message in serverMessages {
             let data = try RemoteWireCoder.encode(message)
             #expect(try RemoteWireCoder.decode(RemoteServerMessage.self, from: data) == message)
