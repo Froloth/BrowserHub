@@ -11,6 +11,7 @@ final class SwiftailNodeManager {
     }
 
     private(set) var state: State = .stopped
+    private(set) var tailnetLock = TailnetLockStatus()
     private let directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("BrowserHubMobile/swiftail", isDirectory: true)
     private var node: TailnetNode?
@@ -21,6 +22,9 @@ final class SwiftailNodeManager {
         if case .running = state { return true }
         return false
     }
+
+    var isLockedOut: Bool { tailnetLock.isLockedOut }
+    var lockedOutNodeKey: String? { tailnetLock.signingRequest?.nodeKey }
 
     func start(authKey: String? = nil) {
         guard !resetting, supervisor == nil else { return }
@@ -50,6 +54,9 @@ final class SwiftailNodeManager {
                         let status = await current.status
                         guard !Task.isCancelled else { return }
                         update(status)
+                    case .tailnetLockChanged(let lock):
+                        guard !Task.isCancelled else { return }
+                        tailnetLock = lock
                     default: break
                     }
                 }
@@ -62,6 +69,7 @@ final class SwiftailNodeManager {
     }
 
     private func update(_ status: NodeStatus) {
+        tailnetLock = status.tailnetLock
         switch status.state {
         case .starting: state = .starting
         case .needsLogin(let url): state = .needsLogin(url)
@@ -73,12 +81,19 @@ final class SwiftailNodeManager {
     }
 
     func connect(to host: String, port: UInt16) async throws -> TailnetConnection {
+        if isLockedOut { throw BridgeError.tailnetLocked(lockedOutNodeKey) }
         guard isRunning, let node else { throw BridgeError.offline }
         return try await withThrowingTaskGroup(of: TailnetConnection.self) { group in
-            group.addTask { try await node.connect(to: host, port: port) }
+            group.addTask {
+                do {
+                    return try await node.connect(to: host, port: port)
+                } catch {
+                    throw BridgeError.tailnetFailed(String(describing: error))
+                }
+            }
             group.addTask {
                 try await Task.sleep(for: .seconds(15))
-                throw BridgeError.offline
+                throw BridgeError.tailnetFailed("연결 시간 초과 (15초)")
             }
             defer { group.cancelAll() }
             guard let connection = try await group.next() else { throw BridgeError.offline }
@@ -91,6 +106,7 @@ final class SwiftailNodeManager {
         resetting = true
         defer { resetting = false }
         state = .stopped
+        tailnetLock = TailnetLockStatus()
         supervisor?.cancel()
         await supervisor?.value
         do {

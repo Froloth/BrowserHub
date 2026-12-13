@@ -67,7 +67,7 @@ final class BrowserModel {
     var controlling = false
     var image: UIImage?
     var tabs: [TabSummary] = []
-    var remoteSudoURL: URL { URL(string: "remote-sudo://")! }
+    var remoteSudoURL: URL { URL(string: "remote-sudo://approvals")! }
     var address: String { connected ? client.address : host?.hosts.first ?? "" }
 
     let tailnet = SwiftailNodeManager()

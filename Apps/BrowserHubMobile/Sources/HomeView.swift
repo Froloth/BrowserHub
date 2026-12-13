@@ -202,8 +202,21 @@ struct SwiftailStatusCard: View {
         case .needsMachineAuth:
             Label("Tailscale 관리 콘솔에서 기기 승인이 필요합니다.", systemImage: "clock")
         case let .running(fqdn, addresses, peerCount):
-            Badge(text: "Swiftail 연결됨 · \(fqdn ?? addresses.first ?? "Tailnet") (피어 \(peerCount))",
-                  color: .green)
+            if manager.isLockedOut {
+                VStack(alignment: .leading, spacing: 6) {
+                    Badge(text: "Tailnet Lock 서명 필요 · \(fqdn ?? addresses.first ?? "Tailnet")", color: .orange)
+                    if let key = manager.lockedOutNodeKey {
+                        Text(key).font(.caption2.monospaced()).foregroundStyle(.secondary).lineLimit(1)
+                            .truncationMode(.middle)
+                        Button("노드 키 복사", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = key
+                        }.font(.caption).buttonStyle(.bordered)
+                    }
+                }
+            } else {
+                Badge(text: "Swiftail 연결됨 · \(fqdn ?? addresses.first ?? "Tailnet") (피어 \(peerCount))",
+                      color: .green)
+            }
         case .failed(let message):
             VStack(alignment: .leading) {
                 Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red)

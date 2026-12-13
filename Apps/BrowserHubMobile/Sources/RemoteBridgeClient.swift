@@ -6,13 +6,21 @@ import SwiftailBase
 import UIKit
 
 enum BridgeError: LocalizedError {
-    case expired, invalidLink, needsLogin, offline, unexpected, rejected(String, String)
+    case expired, invalidLink, needsLogin, tailnetLocked(String?), tailnetFailed(String), offline, unexpected
+    case rejected(String, String)
 
     var errorDescription: String? {
         switch self {
         case .expired: "페어링 시간이 지났습니다. Mac에서 새 QR 코드를 만드세요."
         case .invalidLink: "BrowserHub 페어링 링크를 확인하세요."
         case .needsLogin: "Swiftail Tailnet 로그인이 필요합니다. 상단 'Tailnet 로그인' 버튼을 눌러 한 번만 로그인하세요."
+        case .tailnetLocked(let key):
+            if let key {
+                "이 기기가 Tailnet Lock에 잠겨 있습니다. 서명 노드에서 승인해 주세요 (\(key.prefix(24))…)."
+            } else {
+                "이 기기가 Tailnet Lock에 잠겨 있습니다. 서명 노드에서 이 기기를 승인해 주세요."
+            }
+        case .tailnetFailed(let detail): "Swiftail로 Mac에 연결하지 못했습니다 (\(detail))."
         case .offline: "Mac에 연결할 수 없습니다. Tailscale 또는 로컬 네트워크와 Mac의 BrowserHub를 확인하세요."
         case .unexpected: "Mac의 응답을 확인할 수 없습니다."
         case let .rejected(code, message): "\(message) (\(code))"
@@ -206,10 +214,27 @@ final class RemoteBridgeClient {
             }
         }
 
+        var lastTailnetError: Error?
+
         func tryTailnet() async throws -> T? {
+            if tailnet.isLockedOut {
+                throw BridgeError.tailnetLocked(tailnet.lockedOutNodeKey)
+            }
             for host in hosts {
                 try Task.checkCancellation()
-                guard let peer = try? await tailnet.connect(to: host, port: port) else { continue }
+                let peer: TailnetConnection
+                do {
+                    peer = try await tailnet.connect(to: host, port: port)
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch let error as BridgeError {
+                    if case .tailnetLocked = error { throw error }
+                    lastTailnetError = error
+                    continue
+                } catch {
+                    lastTailnetError = BridgeError.tailnetFailed(String(describing: error))
+                    continue
+                }
                 if let reply = try await attempt(TailnetFramedStream(peer), host: host) { return reply }
             }
             return nil
@@ -231,6 +256,8 @@ final class RemoteBridgeClient {
         try Task.checkCancellation()
         if !triedTailnet && tailnet.isRunning, let reply = try await tryTailnet() { return reply }
         if case .needsLogin = tailnet.state { throw BridgeError.needsLogin }
+        if tailnet.isLockedOut { throw BridgeError.tailnetLocked(tailnet.lockedOutNodeKey) }
+        if let lastTailnetError { throw lastTailnetError }
         throw BridgeError.offline
     }
 
