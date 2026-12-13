@@ -68,7 +68,7 @@ let package = Package(
         // `browser` tool never import it.
         .target(
             name: "HubDaemon",
-            dependencies: ["BrowserKit", "ABCore", "ABProtocol", "ABChromium", "ABDaemon", "ABSystem"],
+            dependencies: ["BrowserKit", "ABCore", "ABProtocol", "ABChromium", "ABDaemon", "ABSystem", "ABWebKit"],
             path: "Sources/HubDaemon",
             swiftSettings: strict
         ),
@@ -90,6 +90,8 @@ let package = Package(
         engineTarget("ABProtocol", ["ABCore"]),
         engineTarget("ABTUI", ["ABCore", "ABProtocol", terminalUILib]),
         engineTarget("ABSystem"),
+        // The WebKit backend of the agent browser plan (AB-02/04): WKWebView on the daemon's main thread.
+        engineTarget("ABWebKit", ["ABCore", "BrowserKit"]),
         engineTarget("ABTransport", ["ABCore", nioCore, nioPosix]),
         engineTarget("ABCDP", ["ABCore", "ABTransport", nioCore, nioPosix, nioHTTP1]),
         engineTarget("ABChromium", ["ABCore", "ABCDP", "ABSystem", "ABTransport", nioPosix]),
@@ -112,6 +114,7 @@ let package = Package(
             name: "ab-fake-browser", dependencies: ["ABCore"], swiftSettings: strict),
 
         engineTests("ABCoreTests", ["ABCore"]),
+        engineTests("ABWebKitTests", ["ABCore", "ABWebKit"]),
         engineTests("ABProtocolTests", ["ABCore", "ABProtocol"]),
         engineTests("ABCDPTests", ["ABCore", "ABCDP"]),
         engineTests("ABTUITests", ["ABCore", "ABProtocol", "ABTUI", terminalUILib]),

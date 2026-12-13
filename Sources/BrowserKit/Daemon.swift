@@ -52,6 +52,11 @@ public final class DaemonActivity: Sendable {
     public let queue = QueueCoordination()
     fileprivate let connections = Mutex<[Int32: SessionIdentity]>([:])
     public var sessions: [SessionIdentity] { connections.withLock { Array($0.values) } }
+    fileprivate let backendRoutes = Mutex<[HostedEngine]>([])
+    /// The open sessions of the backend routes. Call it off the main thread: a route may wait for it.
+    public func backendSessions() -> [BackendSessionRow] {
+        backendRoutes.withLock { $0 }.flatMap { $0.sessionRows() }
+    }
 }
 
 /// Runs the daemon until it has had no client for `idleSeconds` and `daemonExtension` has nothing open. Exits when
@@ -71,6 +76,8 @@ public func runBrowserDaemon(home: BrowserHome = .standard, idleSeconds: Double 
     let queue = activity.queue, engines = DevToolsEngines(home: home), extensions = ExtensionEngines(home: home)
     let appleEvents = AppleEventsEngines(), engineLock = NSLock()
     daemonExtension?.start(coordination: queue, exit: { unlink(home.daemonSocket.path); exit(0) })
+    let routes = (daemonExtension?.hostedEngines ?? [:]).filter { $0.key.hasPrefix("backend:") }.sorted { $0.key < $1.key }
+    activity.backendRoutes.withLock { $0 = routes.map(\.value) }
     let state = NSLock(); var clients = 0, lastSeen = Date()
     if let menu {
         // Only the lock owner enters AppKit. The menu stays until Quit or daemon stop.

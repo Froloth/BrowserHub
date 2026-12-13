@@ -43,3 +43,26 @@ struct MenuContentTests {
         #expect(korean.profiles([true, true]) == "2개 연결됨")
     }
 }
+
+@Suite struct BackendMenuRowsTests {
+    @Test func rowsNameTheBackendSessionAndHowAPersonReturnsControl() {
+        let english = MenuContent(korean: false)
+        let rows = english.backends([
+            BackendSessionRow(backend: "webkit", session: "live", detail: "visible · private", person: "tui-1"),
+            BackendSessionRow(backend: "chromium", session: "live", detail: "headless · private", person: nil),
+            BackendSessionRow(backend: "chromium", session: "work", detail: "headed · work", person: "terminal")
+        ])
+        let release = "browserctl browser --backend webkit --session live control release"
+        #expect(rows[0].hasPrefix("webkit · live · visible · private · tui-1 controls it. Return: "))
+        // The viewer's own owner name releases; after it exits, only a person's --force recovers.
+        #expect(rows[0].contains(release + " --owner tui-1."))
+        #expect(rows[0].hasSuffix("If that terminal is gone, the person recovers with: " + release + " --force"))
+        #expect(rows[1] == "chromium · live · headless · private · Agent")
+        #expect(rows[2].contains("browserctl tui --session work → h"))
+        #expect(rows[2].hasSuffix("browserctl handback --session work --force"))
+        let korean = MenuContent(korean: true).backends([
+            BackendSessionRow(backend: "webkit", session: "s", detail: "offscreen · private", person: nil)
+        ])
+        #expect(korean == ["webkit · s · offscreen · private · 에이전트"])
+    }
+}

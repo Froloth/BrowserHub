@@ -131,6 +131,13 @@ public final class CDPEngine: BrowserEngine {
     public func console(limit: Int) throws -> String {
         throw BrowserError(.unsupported, "console needs Runtime.enable, which pages can detect. BrowserHub does not read console messages; use js to read page state.")
     }
+    /// The cookies of this tab without their values, for routes whose results an agent reads.
+    public func cookieNames() throws -> String {
+        listing("Cookies of this tab (values hidden):", (try cdp("Network.getCookies", [:]).dicts("cookies") ?? []).map { c in
+            let fl = [c.bool("httpOnly") == true ? "HttpOnly" : nil, c.bool("secure") == true ? "Secure" : nil].compactMap { $0 }.joined(separator: " ")
+            return "\(c["name"] ?? "") domain=\(c["domain"] ?? "") \(fl)"
+        })
+    }
     public func cookies() throws -> String {
         listing("Cookies of this tab:", (try cdp("Network.getCookies", [:]).dicts("cookies") ?? []).map { c in
             let v = "\(c["value"] ?? "")"

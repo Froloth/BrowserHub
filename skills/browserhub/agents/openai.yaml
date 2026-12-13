@@ -1,0 +1,4 @@
+interface:
+  display_name: "BrowserHub"
+  short_description: "Browse desktop web pages with BrowserHub"
+  default_prompt: "Use $browserhub to inspect a desktop web page and summarize its links."

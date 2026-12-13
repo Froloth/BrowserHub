@@ -2,6 +2,8 @@
 
 목표: mac-pilot(`mac-cu`) 2.3.0의 `browser` 도구(`apple_events`, `extension`, `devtools` 엔진), Chrome 확장과 네이티브 메시징 호스트를 BrowserHub로 옮긴다. BrowserHub 1.0.0이 기능 동등성을 증명한 다음에 mac-pilot 4.0.0에서 브라우저 기능을 제거한다(3.0.0은 OpenAI `decide`/`verify` 제거). GestureHub 분리(mac-pilot 2.0.0)와 같은 순서다.
 
+[표준 용어집](GLOSSARY.md)은 현재 도구의 `engine` 값과 목표 백엔드를 구분한다. [에이전트 중심 브라우저 설계](AGENT_BROWSER_PLAN.md)는 확장 없이 작업하는 구조를 제안한다. 이 설계만으로 BH-6 릴리스와 MP-1의 선후 관계, 기존 확장 지원 또는 완료 기준을 바꾸지 않는다. 검증 결과는 [기능 대장](CAPABILITY_LEDGER.md)에 기록한다.
+
 원본 기준점: `Froloth/mac-pilot` `6965390` (mac-computer-use 2.3.0)
 - `mac-cu-src/Browser.swift` (856줄): 세 엔진, 페이지 스크립트, `browserTool`, 네이티브 호스트 `runNativeHost`
 - `chrome-extension/` (`manifest.json`, `background.js` 99줄)

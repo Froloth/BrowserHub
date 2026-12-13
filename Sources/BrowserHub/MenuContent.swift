@@ -32,6 +32,25 @@ struct MenuContent {
         )
     }
 
+    /// One line per open backend session, with who controls it and how a person returns control.
+    func backends(_ rows: [BackendSessionRow]) -> [String] {
+        rows.map { row in
+            let name = "\(row.backend) · \(row.session) · \(row.detail)"
+            guard let person = row.person else { return name + " · " + text("Agent", "에이전트") }
+            let release: String, recover: String
+            if row.backend == "chromium" {
+                release = "browserctl tui --session \(row.session) → h"
+                recover = "browserctl handback --session \(row.session) --force"
+            } else {
+                let command = "browserctl browser --backend webkit --session \(row.session) control release"
+                release = command + " --owner \(person)"
+                recover = command + " --force"
+            }
+            return name + " · " + text("\(person) controls it. Return: ", "\(person) 제어 중. 돌려주기: ") + release
+                + text(". If that terminal is gone, the person recovers with: ", ". 그 터미널이 없으면 사람이 복구: ") + recover
+        }
+    }
+
     func profiles(_ flags: [Bool]) -> String {
         let count = flags.filter(\.self).count
         let linked = text("\(count) connected", "\(count)개 연결됨")

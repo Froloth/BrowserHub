@@ -2,7 +2,7 @@ import Foundation
 
 /// Where `browserctl` sends its command-line words (BH-7.4b, option A).
 ///
-/// - `browserctl browser <action>` and the `--batch` / leading `--engine` / leading `--browser` forms run the `browser`
+/// - `browserctl browser <action>` and the `--batch` / leading `--engine` / `--backend` / `--browser` forms run the `browser`
 ///   tool. Its errors exit 1, usage errors exit 64.
 /// - Every other word is an automated Chrome command at the top level, with exit codes 2–10.
 /// - Words that mix the two forms are refused with a hint to the right one.
@@ -31,7 +31,7 @@ public enum CommandLineRoute: Equatable {
         case "daemon" where words.count == 1: return .daemon
         case "status" where words.count == 1: return .status
         case "mcp" where words.count == 1: return .mcp
-        case "--batch", "--engine", "--browser": return browserRoute(words)
+        case "--batch", "--engine", "--backend", "--browser": return browserRoute(words)
         case "browser": return browserRoute(Array(words.dropFirst()))
         default: break
         }

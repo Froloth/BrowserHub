@@ -91,7 +91,15 @@ extension TUISessionController {
     private func startOwnBrowser(_ launch: TUILaunch, sessionExists: Bool) async throws(ABError) {
         let policy = try PolicyConfig.fromEnvironment(context.environment)
         _ = try PolicyEngine(policy)
-        let opening = SessionOpenParams(session: session, policy: policy, headless: launch.headed ? false : nil)
+        // Under the standalone launcher (chromium by default) a TUI that starts the session opens the same
+        // per-session profile the chromium backend would, so the agent's later calls find the same storage.
+        var profile: ProfileName?
+        if context.environment["BROWSERHUB_DEFAULT_BACKEND"] == "chromium",
+            case .named(let name) = ProfileChoice.sessionDefault(session.rawValue) {
+            profile = try ProfileName(name)
+        }
+        let opening = SessionOpenParams(
+            session: session, profile: profile, policy: policy, headless: launch.headed ? false : nil)
         let page = launch.url.map { PageOpenParams(session: session, url: $0) }
         let lease = ControlTakeoverParams(session: session, owner: owner, headed: launch.headed ? true : nil)
         let result = try await context.daemon(autoStart: true) { connection throws(ABError) in

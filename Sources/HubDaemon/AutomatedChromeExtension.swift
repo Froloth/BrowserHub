@@ -1,6 +1,7 @@
 internal import ABCore
 public import ABDaemon
 internal import ABSystem
+internal import ABWebKit
 public import BrowserKit
 internal import Darwin
 public import Foundation
@@ -16,9 +17,15 @@ public final class AutomatedChromeExtension: DaemonExtension, Sendable {
     private let hosted = Mutex<HostedDaemon?>(nil)
     private let stopped = Mutex(false)
     private let automatedChrome = AutomatedChromeEngine()
+    private let chromiumRoute: ChromiumBackendRoute
+    private let webKitRoute = WebKitBackendRoute()
 
     public init(configuration: DaemonConfiguration) {
         self.configuration = configuration
+        chromiumRoute = ChromiumBackendRoute(
+            chrome: automatedChrome, environment: configuration.environment, home: configuration.paths.home)
+        let home = configuration.paths.home
+        DispatchQueue.main.async { MainActor.assumeIsolated { WebKitHost.shared.configure(home: home) } }
     }
 
     public func start(coordination: QueueCoordination, exit: @escaping @Sendable () -> Never) {
@@ -56,7 +63,12 @@ public final class AutomatedChromeExtension: DaemonExtension, Sendable {
     }
 
     /// The `browser` tool's `automated_chrome` engine, on the same sessions as the JSON-RPC connections.
-    public var hostedEngines: [String: any HostedEngine] { [AutomatedChrome.engine: automatedChrome] }
+    public var hostedEngines: [String: any HostedEngine] {
+        [
+            AutomatedChrome.engine: automatedChrome, backendEngineName("chromium"): chromiumRoute,
+            backendEngineName("webkit"): webKitRoute
+        ]
+    }
 
     /// A connection is the engine's when its first line is a JSON-RPC request. BrowserHub's own clients
     /// start with `{"hello": …}` or `{"status": …}` and never send `jsonrpc`.

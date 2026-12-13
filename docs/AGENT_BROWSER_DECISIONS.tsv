@@ -1,0 +1,17 @@
+ts	phase	decision	why	evidence	result
+2026-12-12T17:07:35Z	frame	Keep wire selectors separate from backend names	Four current selectors mix execution and connection choices	Sources/BrowserKit/MCP.swift:12	inventory verified
+2026-12-12T17:07:35Z	contract	Propose shared session ownership	MCP already reaches the hosted session queue	Sources/ABDaemon/HostedDaemon+Engine.swift:6	proposed
+2026-12-12T17:07:35Z	continuity	Test terminal takeover separately from headed relaunch	A restored tab can lose an unsent draft	docs/automated-chrome/README.md:131	test designed
+2026-12-12T17:07:35Z	coverage	Start both independent backends as not measured	A schema entry does not prove execution	docs/CAPABILITY_LEDGER.md	open
+2026-12-12T17:25:53Z	AB-03	Keep development snapshots separate from release runtimes	Bundle verification failed on the pinned snapshot	scripts/provision-chromium.py	production blocked
+2026-12-12T17:25:53Z	AB-04	Route new backend selectors through the session owner	The agent and the terminal must see the same draft	Sources/HubDaemon/BackendRoutes.swift	local implementation
+2026-12-12T17:25:53Z	AB-08	Stage an opt-in standalone launcher	Existing signed-in profiles and rollback must survive evaluation	docs/AGENT_SETUP.md	owner review before promotion
+2026-12-12T17:38:35Z	AB-05	Invalidate page references across control changes	Reproduced a successful stale click after handback on the first build	scripts/agent-browser-check.py	verified refusal after fix
+2026-12-12T17:38:35Z	AB-05	Block legacy page reads during takeover	The old selector reaches the same Chromium browser	session live via automated_chrome	verified refusal
+2026-12-12T17:38:35Z	AB-07	Keep optional schema fields under a separate byte budget	Original 256-byte contract and new discovery fields must be measurable independently	scripts/check-mcp-tools.py	250 of 256 plus 316 of 320
+2026-12-13T00:08:33Z	defaults	Launcher defaults to the chromium backend	Agents should not reach a desktop browser by omission; legacy callers keep their default without the launcher	scripts/install-standalone.py	owner approved
+2026-12-13T00:08:33Z	defaults	Open both backends without a window	A person sees the page only when taking control; WebKit hides it again on release	Sources/ABWebKit/WebKitHost.swift	owner approved
+2026-12-13T00:08:33Z	defaults	Never relaunch a Chromium session as headed implicitly	A relaunch can lose an unsent draft; the TUI shows the same page	Sources/HubDaemon/ChromiumBackendRoute.swift	owner approved
+2026-12-13T00:08:33Z	defaults	Give each session a generated persistent profile	Case-insensitive volumes and hand-made profiles must not collide	Sources/ABCore/BackendSession.swift	owner approved
+2026-12-13T00:08:33Z	retirement	Remove apple_events, extension and devtools only after parity	Callers need verified replacements and rollback	docs/CAPABILITY_LEDGER.md#legacy-route-removal-criteria	owner approved, not removed
+2026-12-13T00:08:33Z	runtime	Provision notarized ungoogled-chromium on install	A pinned publisher identity replaces development snapshots	docs/CHROMIUM_RUNTIME.md	owner approved

@@ -1,0 +1,17 @@
+{
+  "name": "browserhub",
+  "owner": {
+    "name": "Froloth"
+  },
+  "plugins": [
+    {
+      "name": "browserhub",
+      "source": "./",
+      "version": "0.2.1",
+      "description": "Use BrowserHub for desktop web browsing on macOS via the browser MCP tool, browserctl CLI and terminal handoff. Read pages, follow links, fill forms, and inspect tabs. 웹페이지 탐색, 링크·폼 조작, 터미널 브라우저 제어권 인계. Excludes native apps and device automation."
+    }
+  ],
+  "metadata": {
+    "description": "Local BrowserHub desktop browser tools for macOS"
+  }
+}

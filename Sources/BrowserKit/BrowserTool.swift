@@ -31,6 +31,9 @@ public final class BrowserTool {
     private var pages: [String: BrowserPage] = [:]
     private var pageOrder: [String] = []
     private var lastPage: [String: String] = [:]
+    /// Backend routes: the control generation and document of this caller's latest `page` read per engine and session. Element numbers are
+    /// used only against that document, so a number read elsewhere or before a navigation is refused.
+    private var readDocuments: [String: String] = [:]
 
     public init(devTools: DevToolsEngines = DevToolsEngines(), extensions: ExtensionEngines = ExtensionEngines(),
                 appleEvents: AppleEventsEngines = AppleEventsEngines(), hosted: [String: HostedEngine] = [:],
@@ -70,8 +73,20 @@ public final class BrowserTool {
     private func pageResponse(_ engine: BrowserEngine, engineName: String, args: [String: Any]) throws -> String {
         let page = BrowserPage(try engine.pageData(textLimit: args.int("text_limit") ?? 4000))
         guard let documentID = page.documentID else { return page.fullPage }
-        let key = engineName + "\n" + (args.str("browser") ?? "") + "\n" + documentID
-        let lastKey = engineName + "\n" + (args.str("browser") ?? "")
+        if let hostedEngine = hosted[engineName], args["backend"] != nil {
+            let generation = hostedEngine.generation(args)
+            guard let ref = hostedEngine.pageRef(args, generation: generation, document: documentID) else {
+                return try pageText(page, engineName: engineName, args: args, documentID: documentID)
+            }
+            readDocuments[engineName + "\n" + (args.str("session") ?? "default")] = (generation ?? "?") + "\n" + documentID
+            return try pageText(page, engineName: engineName, args: args, documentID: documentID) + "\nref: " + ref
+        }
+        return try pageText(page, engineName: engineName, args: args, documentID: documentID)
+    }
+
+    private func pageText(_ page: BrowserPage, engineName: String, args: [String: Any], documentID: String) throws -> String {
+        let lastKey = engineName + "\n" + (args.str("browser") ?? "") + (args["backend"] != nil ? "\n" + (args.str("session") ?? "default") : "")
+        let key = lastKey + "\n" + documentID
         let priorTab = lastPage[lastKey]
         let previous = pages.updateValue(page, forKey: key)
         lastPage[lastKey] = key
@@ -86,10 +101,17 @@ public final class BrowserTool {
     public func call(_ args: [String: Any]) throws -> BrowserResult {
         guard let requestedAction = args.str("action") else { throw BrowserError(.invalidRequest, "browser needs \"action\".") }
         let action = requestedAction == "select" ? "select_tab" : requestedAction
-        let engineName = args.str("engine") ?? "apple_events"
+        let engineName = try resolvedEngineName(args)
         // Migration plan Q1: BrowserHub sends no page to a decision service, so verify is refused before anything runs.
         if args["verify"] != nil {
             throw BrowserError(.unsupported, "BrowserHub has no verify: it does not send pages to a decision service. Read the page with the page action instead.")
+        }
+        if let hostedEngine = hosted[engineName], let text = try hostedEngine.perform(action: action, args: args) {
+            return BrowserResult(text: text, jpeg: nil)
+        }
+        if args["backend"] != nil {
+            guard browserActions.contains(action) else { throw BrowserError(.invalidRequest, "Unknown browser action \"\(action)\".") }
+            if action == "click" || action == "fill", let hostedEngine = hosted[engineName] { try checkScope(hostedEngine, engineName, args) }
         }
         let engine = try self.engine(engineName, action: action, browser: args.str("browser"), profile: args.str("profile"), args: args)
         let appleEngine = engine as? AppleEventsEngine
@@ -120,8 +142,8 @@ public final class BrowserTool {
         case "back", "forward", "reload": try engine.nav(action, ""); text = "\(action): " + (try wait15())
         case "js": text = json(try engine.runJS(try req("code")))
         case "page": text = try pageResponse(engine, engineName: engineName, args: args)
-        case "click": text = try engine.click(try idx())
-        case "fill": text = try engine.fill(try idx(), args.str("text") ?? "")
+        case "click": let i = try idx(); try checkDocument(engine, engineName, args); text = try engine.click(i)
+        case "fill": let i = try idx(); try checkDocument(engine, engineName, args); text = try engine.fill(i, args.str("text") ?? "")
         case "key": text = try engine.press(try req("key"))
         case "wait": text = try waitForPage(engine, selector: args.str("selector"), seconds: args.dbl("seconds") ?? 10)
         case "screenshot":
@@ -130,7 +152,12 @@ public final class BrowserTool {
         case "network": text = try engine.network(filter: args.str("filter"), limit: limit)
         case "response_body": text = try engine.responseBody(try req("request_id"))
         case "console": text = try engine.console(limit: limit)
-        case "cookies": text = try engine.cookies()
+        case "cookies":
+            // Backend routes never show cookie values to the agent.
+            if args["backend"] != nil {
+                guard let cdp = engine as? CDPEngine else { throw BrowserError(.unsupported, "cookies are not available here.") }
+                text = try cdp.cookieNames()
+            } else { text = try engine.cookies() }
         case "quit": try engine.quit(); text = hosted[engineName]?.quitText(args) ?? "Closed the devtools Chrome."
         default: throw BrowserError(.invalidRequest, "Unknown browser action \"\(action)\".")
         }
@@ -146,5 +173,34 @@ public final class BrowserTool {
         }
         if action != "quit", let pid = engine.pid, let label = host?.windowLabel(pid: pid) { text = label + "\n" + text }
         return BrowserResult(text: text, jpeg: image)
+    }
+
+    /// Backend routes: refuses, before an engine is made or a browser started, an element of a read that names another
+    /// session or backend, or of a session this caller never read.
+    private func checkScope(_ hostedEngine: HostedEngine, _ engineName: String, _ args: [String: Any]) throws {
+        if args["ref"] != nil, args.str("ref") == nil { throw BrowserError(.invalidRequest, "ref must be a string.", code: "invalid_arguments") }
+        if let ref = args.str("ref") { return try hostedEngine.checkRef(ref, generation: nil, document: nil, args: args) }
+        guard readDocuments[engineName + "\n" + (args.str("session") ?? "default")] != nil else {
+            throw BrowserError(.refused, "Read this session's page with the page action before you click or fill.", code: "stale_ref")
+        }
+    }
+
+    /// Backend routes: refuses, before any input, an element number of another session, another document or a read
+    /// this caller did not make. A `ref` argument names the read; without one the caller's latest read counts.
+    private func checkDocument(_ engine: BrowserEngine, _ engineName: String, _ args: [String: Any]) throws {
+        guard let hostedEngine = hosted[engineName], args["backend"] != nil else { return }
+        let current = try engine.evaluate("globalThis.__bhPage?.document === document ? globalThis.__bhPage.id : null") as? String
+        guard let current else {
+            throw BrowserError(.refused, "This tab has no current page read; nothing was sent. Read the page again.", code: "stale_ref")
+        }
+        // Read after the page check: a takeover and handback with the page unchanged still makes earlier reads stale.
+        let generation = hostedEngine.generation(args)
+        if let ref = args.str("ref") { return try hostedEngine.checkRef(ref, generation: generation ?? "?", document: current, args: args) }
+        guard let read = readDocuments[engineName + "\n" + (args.str("session") ?? "default")] else {
+            throw BrowserError(.refused, "Read this session's page with the page action before you click or fill.", code: "stale_ref")
+        }
+        guard let generation, read == generation + "\n" + current else {
+            throw BrowserError(.refused, "The page changed since your last page read; nothing was sent. Read the page again.", code: "stale_ref")
+        }
     }
 }

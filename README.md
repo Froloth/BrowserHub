@@ -1,12 +1,19 @@
 # BrowserHub
 
-Desktop browser automation for AI agents on macOS. BrowserHub reads and operates web pages in the user's own browsers through three engines, and serves them as a CLI (`browserctl browser <action>`) and an MCP server (`browserctl mcp`). `browserctl` also carries the automated Chrome commands of the merged FrolothBrowser (`browserctl snapshot`, `browserctl har`, `browserctl tui`, …).
+Desktop browser automation for AI agents on macOS. BrowserHub exposes four browser access routes through a CLI (`browserctl browser <action>`) and an MCP server (`browserctl mcp`). `browserctl` also carries the automated Chrome commands of the merged FrolothBrowser (`browserctl snapshot`, `browserctl har`, `browserctl tui`, …).
 
-| Engine | Browser | Gives |
+| Route (`engine`) | Browser | Gives |
 | --- | --- | --- |
 | `apple_events` | The user's own Chrome, other Chromium browsers or Safari, with their logins | Tabs, numbered page elements, click, fill and key as macOS input, JavaScript, readable cookies, window screenshot |
 | `extension` | The user's own Chrome through the BrowserHub Chrome extension | Real mouse and key input, `await` JavaScript, network requests and response bodies, all cookies |
 | `devtools` | A separate Chrome profile started by BrowserHub | Everything above without the user's logins, plus `quit` |
+| `automated_chrome` | A headless Chrome per named session | Browser actions in the same session as the automated Chrome CLI and terminal UI |
+
+**Design target.** The [agent browser plan](docs/AGENT_BROWSER_PLAN.md) describes using Chromium and WebKit without a Chrome extension. See the [glossary](docs/GLOSSARY.md) for terminology and the [capability ledger](docs/CAPABILITY_LEDGER.md) for verification status.
+
+**Independent backends (experimental, AB-04).** Pass `backend: "chromium"` (a pinned Chromium from `BROWSERHUB_AUTOMATED_CHROME`, never the installed Chrome) or `backend: "webkit"` (a WKWebView in the daemon) instead of `engine`; under the standalone launcher a call without either uses Chromium. Sessions run without a window and keep a persistent profile derived from the session name (`bh-auto-…`; `profile: "private"` for none). No extension is used. The four legacy engines stay until the backends reach parity. Sites can tell the Chromium backend is automated. Setup, upgrade and rollback: [docs/AGENT_SETUP.md](docs/AGENT_SETUP.md) and [docs/CHROMIUM_RUNTIME.md](docs/CHROMIUM_RUNTIME.md).
+
+**Handoff.** Only a person takes or returns control. Chromium: `browserctl tui --session live`, then `t` to take control and `h` to hand back. WebKit: `browserctl browser --backend webkit --session live control take` shows the window, work in it, then `control release` hides it again. Either way the agent reads the page again before its next input; writes that waited across a handoff are refused, not replayed.
 
 > **Status: migration in progress.** This repository is new. The browser engines are moving here from the `browser` tool of [mac-pilot](https://github.com/Froloth/mac-pilot) (`mac-cu`), the same way Xcode Simulator and Apple device automation moved to [GestureHub](https://github.com/Froloth/GestureHub). Until BrowserHub 1.0.0 is released, use the `browser` tool of mac-cu. The plan and its progress are in [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md).
 

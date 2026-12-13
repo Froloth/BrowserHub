@@ -37,7 +37,7 @@ import Testing
         }
     }
 
-    @Test func mixedFormsAreRefusedWithTheRightCall() throws {
+    @Test func mixedFormsAreRefusedWithTheRightCall() {
         for action in CommandLineRoute.browserOnlyActions {
             guard case let .usage(message, status) = CommandLineRoute.resolve([action]) else {
                 Issue.record("\(action) was not refused"); continue
@@ -52,5 +52,10 @@ import Testing
             Issue.record("browser fill @e2 was not refused"); return
         }
         #expect(refStatus == 64 && ref.contains("`browserctl fill @e2 hi`"))
+    }
+
+    @Test func aLeadingBackendRunsTheBrowserTool() {
+        #expect(CommandLineRoute.resolve(["--backend", "webkit", "--batch"]) == .browser(["--backend", "webkit", "--batch"]))
+        #expect(CommandLineRoute.resolve(["browser", "--backend", "chromium", "tabs"]) == .browser(["--backend", "chromium", "tabs"]))
     }
 }

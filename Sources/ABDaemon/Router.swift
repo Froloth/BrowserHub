@@ -18,6 +18,9 @@ struct Router: Sendable {
     /// True on the copy of the router that runs a command the control lease holds back while a person
     /// has the session: the lease is read again when the command reaches the front of the queue.
     var rechecksLease = false
+    /// Set by a backend route's write: the lease epoch when the call arrived. The command is refused, before it acts,
+    /// when the lease changed hands since then (a takeover and a handback while it waited count too).
+    var expectedEpoch: UInt64?
     /// The write queue between agent sessions, or nil where there is none, as in in-process tests.
     var turns: (any WriteTurns)?
 
@@ -206,11 +209,15 @@ struct Router: Sendable {
         _ body: @escaping @Sendable (BrowserTabs) async throws(ABError) -> T
     ) async throws(ABError) -> T {
         let coordinator = rechecksLease ? sessions.control : nil
+        let epochs = expectedEpoch.map { ($0, sessions.control) }
         return try await sessions.withPage(
             of: session, autoOpen: autoOpen, timeout: timeout
         ) { browser, _ async throws(ABError) in
             // A person may have taken over while the command waited in the queue.
             try await coordinator?.requireAgent(session)
+            if let (expected, control) = epochs, await control.settled(session).epoch != expected {
+                throw HostedDaemon.staleIntention(session)
+            }
             return try await body(browser.tabs)
         }
     }

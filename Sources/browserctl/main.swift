@@ -9,6 +9,7 @@ import HubDaemon
 
 let usage = """
 usage: browserctl browser [--engine apple_events|extension|devtools|automated_chrome] [--browser B] <action> [arguments] [options]
+       browserctl browser --backend chromium|webkit [--session S] [--profile P] [--presentation visible|offscreen] <action> …
        browserctl [--engine E] [--browser B] --batch   one JSON object of browser tool arguments per stdin line
        browserctl <command> [arguments] [options]      automated Chrome commands (list below)
        browserctl mcp                            MCP server over stdio with the browser tool
@@ -24,7 +25,27 @@ browser engines
                           connected Chrome profiles. scripts/install-extension.sh sets it up.
   devtools                a separate Chrome with the BrowserHub profile, on an owned loopback port
   automated_chrome        a headless Chrome per --session (default "default"), opened on first use; sites can tell
-                          it is automated (navigator.webdriver, HeadlessChrome). quit closes the session.
+                          it is automated (navigator.webdriver, HeadlessChrome). quit closes the session. Legacy:
+                          kept until the independent backends reach parity (docs/AGENT_BROWSER_PLAN.md).
+
+independent backends (experimental; instead of --engine, no extension)
+  chromium                the automated Chrome session of --session, launched only from a pinned Chromium
+                          (BROWSERHUB_AUTOMATED_CHROME; docs/AGENT_SETUP.md), never an installed Chrome. Same queue
+                          and control as automated_chrome and `browserctl tui --session S`. Sites can tell it is automated.
+  webkit                  a WKWebView window in the daemon per --session. No network inspection or console.
+  --presentation offscreen (default) or visible, --profile NAME or private; both fixed when a session opens. By
+                          default a session uses its own persistent profile, bh-auto-<24 hex of SHA-256(session)>.
+                          An offscreen session takes no agent input on webkit; control take shows its window to the
+                          person and release hides it again. On chromium control take keeps the same headless page
+                          (watch it with `browserctl tui --session S`); nothing relaunches it.
+  capabilities            what the backend implements in this build (not proof; see docs/CAPABILITY_LEDGER.md)
+  control take|release|status [--owner NAME] [--force]
+                          a person takes or returns control (terminal only; MCP may only read status). While a person
+                          controls a session, agent input and page reads are refused; writes that waited are refused
+                          after a handoff. --force recovers a lease left by an owner that went away.
+  click/fill on a backend accept --ref from the page result; without it, your own latest page read of the session counts.
+  BROWSERHUB_DEFAULT_BACKEND=chromium|webkit|required makes a launcher use a backend when neither is given
+                          (the standalone launcher sets chromium; unset keeps apple_events for older callers).
 
 browser actions
   tabs | open <url> | navigate <url> | select_tab <id> | close_tab <id> | back | forward | reload
@@ -53,14 +74,23 @@ Exit codes
 BROWSERHUB_HOME sets the folder of the profiles and state (default ~/Library/Application Support/BrowserHub).
 """
 
+/// Keeps the real main thread in its run loop for the WebKit backend. dispatchMain() would end the main thread, and
+/// WebKit initializes only on it. A timer keeps the run loop alive while nothing else is scheduled.
+func runMainLoop() -> Never {
+    precondition(Thread.isMainThread, "the daemon's main loop runs on the main thread")
+    let keepAlive = Timer(timeInterval: 3600, repeats: true) { _ in }
+    RunLoop.main.add(keepAlive, forMode: .default)
+    while true { CFRunLoopRun() }
+}
+
 func fail(_ message: String, _ status: Int32) -> Never {
     FileHandle.standardError.write(Data((message + "\n").utf8)); exit(status)
 }
 
 /// Command-line words to tool arguments: positionals by action, `--name value` options, `--read` as a flag.
-func toolArguments(_ words: [String], engine: String) -> [String: Any] {
-    var args: [String: Any] = ["engine": engine], rest: [String] = [], i = 0
-    let integers: Set = ["element", "limit", "text_limit"], flags: Set = ["read"]
+func toolArguments(_ words: [String]) -> [String: Any] {
+    var args: [String: Any] = [:], rest: [String] = [], i = 0
+    let integers: Set = ["element", "limit", "text_limit"], flags: Set = ["read", "force"]
     while i < words.count {
         let w = words[i]
         if w.hasPrefix("--") {
@@ -80,6 +110,7 @@ func toolArguments(_ words: [String], engine: String) -> [String: Any] {
     let positional: [String: [String]] = [
         "open": ["url"], "navigate": ["url"], "select_tab": ["tab"], "select": ["tab"], "close_tab": ["tab"],
         "click": ["element"], "fill": ["element", "text"], "key": ["key"], "js": ["code"], "response_body": ["request_id"],
+        "control": ["op"],
     ]
     let names = positional[action] ?? []
     let values = Array(rest.dropFirst())
@@ -115,8 +146,10 @@ case .help:
     print(usage + "\n" + AutomatedChromeCLI.help)
     exit(arguments.isEmpty || arguments == ["browser"] ? 64 : 0)
 case .daemon:
-    // The daemon also hosts the automated Chrome engine (BH-7.3).
-    runHubDaemon(executable: executable)
+    // The daemon also hosts the automated Chrome engine (BH-7.3). Its main thread runs a plain run loop for the
+    // WebKit backend, which starts AppKit there only when a WebKit session opens.
+    Thread.detachNewThread { runHubDaemon(executable: executable) }
+    runMainLoop()
 case .status:
     let reply = DaemonClient(identity: SessionIdentity.detect(), executable: executable).status()
     let data = reply.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.prettyPrinted, .sortedKeys]) }
@@ -137,9 +170,20 @@ case let .browser(arguments):
     words = arguments
 }
 var engine = "apple_events"
+var explicitEngine = false
 if let at = words.firstIndex(of: "--engine") {
     guard at + 1 < words.count else { fail(usage, 64) }
-    engine = words[at + 1]; words.removeSubrange(at...at + 1)
+    engine = words[at + 1]; words.removeSubrange(at...at + 1); explicitEngine = true
+}
+var backend: String?
+if let at = words.firstIndex(of: "--backend") {
+    guard at + 1 < words.count, !explicitEngine else { fail("Use either --backend or --engine.\n\n" + usage, 64) }
+    backend = words[at + 1]; words.removeSubrange(at...at + 1)
+}
+/// Tool arguments of a command-line call or `--batch` line: see `commandLineArguments`.
+func routed(_ args: [String: Any]) throws -> [String: Any] {
+    try commandLineArguments(args, backendFlag: backend, engineFlag: explicitEngine ? engine : nil,
+                             environment: ProcessInfo.processInfo.environment)
 }
 var batchBrowser: String?
 // Command-line calls go through the daemon too, so they wait for MCP sessions and keep the engine state between runs.
@@ -160,11 +204,17 @@ if words == ["--batch"] {
         guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
         var reply: [String: Any]
         if var args = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any] {
-            if args["engine"] == nil { args["engine"] = engine }
-            if args["browser"] == nil, let batchBrowser { args["browser"] = batchBrowser }
-            let r = unpack(client.call(args))
-            reply = r.error ? ["error": r.text, "kind": r.kind ?? "browser"] : ["text": r.text]
-            if let jpeg = r.jpeg { reply["jpeg"] = jpeg }
+            do {
+                args = try routed(args)
+                if args["browser"] == nil, let batchBrowser { args["browser"] = batchBrowser }
+                let r = unpack(client.call(args))
+                reply = r.error ? ["error": r.text, "kind": r.kind ?? "browser"] : ["text": r.text]
+                if let jpeg = r.jpeg { reply["jpeg"] = jpeg }
+            } catch let error as BrowserError {
+                reply = ["error": error.message, "kind": error.kind.rawValue]
+            } catch {
+                reply = ["error": "\(error)", "kind": "invalidRequest"]
+            }
         } else {
             reply = ["error": "Each line is one JSON object of browser tool arguments.", "kind": "invalidRequest"]
         }
@@ -174,7 +224,8 @@ if words == ["--batch"] {
     exit(0)
 }
 
-var args = toolArguments(words, engine: engine)
+var args: [String: Any]
+do { args = try routed(toolArguments(words)) } catch { fail("error: \(error)", 64) }
 let out = args.removeValue(forKey: "out") as? String
 if args.str("action") == "screenshot", out == nil { fail("screenshot needs --out <file.jpg>.", 64) }
 let result = unpack(client.call(args))

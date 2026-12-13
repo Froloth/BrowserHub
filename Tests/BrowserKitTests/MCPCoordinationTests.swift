@@ -7,8 +7,9 @@ private let macCUActions = ["tabs", "open", "navigate", "select_tab", "close_tab
                             "key", "wait", "js", "screenshot", "network", "response_body", "console", "cookies", "quit"]
 private let macCUProperties: Set = ["action", "engine", "url", "text", "browser", "tab", "element", "key", "code", "selector", "seconds",
                                     "text_limit", "filter", "limit", "request_id", "read", "tree", "wait"]
-/// What BrowserHub adds to it (owner decision, BH-7.4): one engine and the session of that engine.
-private let addedProperties: Set = ["session"]
+/// What BrowserHub adds to it (owner decision, BH-7.4): one engine and the session of that engine; the agent browser
+/// plan (AB-04) adds the independent `backend` and the `ref` of a page read. The 20 actions stay.
+private let addedProperties: Set = ["session", "backend", "ref"]
 private let engines = ["apple_events", "extension", "devtools", "automated_chrome"]
 
 private func identity(_ name: String, pid: Int32 = getpid()) -> SessionIdentity {
@@ -25,6 +26,7 @@ private func identity(_ name: String, pid: Int32 = getpid()) -> SessionIdentity 
         #expect(Set(props.keys) == macCUProperties.union(addedProperties))
         #expect(props["action"]?["enum"] as? [String] == macCUActions)
         #expect(props["engine"]?["enum"] as? [String] == engines)
+        #expect(props["backend"]?["enum"] as? [String] == ["chromium", "webkit"])
         let description = try #require(tools[0]["description"] as? String)
         #expect(description.contains("navigator.webdriver and HeadlessChrome"), "the automated engine says sites can detect it")
         #expect(schema["required"] as? [String] == ["action"])
@@ -37,6 +39,25 @@ private func identity(_ name: String, pid: Int32 = getpid()) -> SessionIdentity 
         let call = try #require(mcpReply(["jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": ["name": "act"]], version: "t") { _ in [:] })
         #expect((call["result"] as? [String: Any])?["isError"] as? Bool == true)
         #expect(mcpReply(["jsonrpc": "2.0", "method": "notifications/initialized"], version: "t") { _ in [:] } == nil)
+    }
+
+    @Test func initializeInstructionsFollowTheLauncherDefault() throws {
+        func instructions(_ choice: String?) throws -> String {
+            let environment = choice.map { ["BROWSERHUB_DEFAULT_BACKEND": $0] } ?? [:]
+            let reply = try #require(mcpReply(["jsonrpc": "2.0", "id": 1, "method": "initialize"], version: "t", environment: environment) { _ in [:] })
+            return try #require((reply["result"] as? [String: Any])?["instructions"] as? String)
+        }
+        #expect(try instructions(nil) == serverInstructions, "without a launcher the legacy text stays")
+        #expect(try instructions("bogus") == serverInstructions)
+        #expect(serverInstructions.contains("apple_events (user's Chrome/Safari; default)"))
+        #expect(try instructions("chromium").contains("Default backend chromium"))
+        #expect(try instructions("webkit").contains("Default backend webkit"))
+        #expect(try instructions("required").contains("calls without one are refused"))
+        for choice in ["chromium", "webkit", "required"] {
+            let text = try instructions(choice)
+            #expect(text.count <= 400 && !text.contains("; default)"), "\(choice)")
+            #expect(text.hasSuffix("Hand CAPTCHAs and human checks to the user."))
+        }
     }
 }
 

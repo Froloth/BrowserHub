@@ -1,12 +1,19 @@
 # BrowserHub
 
-macOS에서 AI 에이전트가 데스크톱 브라우저를 다루는 도구입니다. 세 가지 엔진으로 사용자의 브라우저에서 웹 페이지를 읽고 조작하며, CLI(`browserctl browser <동작>`)와 MCP 서버(`browserctl mcp`)로 제공합니다. 합쳐 들어온 FrolothBrowser의 자동화 Chrome 명령도 `browserctl`에 있습니다(`browserctl snapshot`, `browserctl har`, `browserctl tui` 등).
+macOS에서 AI 에이전트가 데스크톱 브라우저를 다루는 도구입니다. CLI(`browserctl browser <동작>`)와 MCP 서버(`browserctl mcp`)에서 네 가지 실행 경로를 제공합니다. 합쳐 들어온 FrolothBrowser의 자동화 Chrome 명령도 `browserctl`에 있습니다(`browserctl snapshot`, `browserctl har`, `browserctl tui` 등).
 
-| 엔진 | 브라우저 | 할 수 있는 일 |
+| 실행 경로 (`engine`) | 브라우저 | 할 수 있는 일 |
 | --- | --- | --- |
 | `apple_events` | 사용자의 Chrome, 다른 Chromium 브라우저, Safari(로그인 유지) | 탭, 번호 붙은 페이지 요소, macOS 입력으로 하는 클릭·입력·키, JavaScript, 읽을 수 있는 쿠키, 창 스크린숏 |
 | `extension` | BrowserHub Chrome 확장을 설치한 사용자의 Chrome | 실제 마우스·키 입력, `await` JavaScript, 네트워크 요청과 응답 본문, 모든 쿠키 |
 | `devtools` | BrowserHub가 띄우는 별도 프로필의 Chrome | 위 기능 전부(사용자 로그인 제외)와 `quit` |
+| `automated_chrome` | 이름 있는 세션마다 헤드리스 Chrome 한 개 | 자동화 Chrome CLI·터미널 UI와 같은 세션에서 브라우저 조작 |
+
+**설계 목표**는 Chrome 확장 없이 Chromium과 WebKit으로 웹 작업을 수행하는 것입니다. [표준 용어집](docs/GLOSSARY.md), [작업 설계](docs/AGENT_BROWSER_PLAN.md), [기능 검증 대장](docs/CAPABILITY_LEDGER.md)에서 현재 지원 범위와 계획을 구분해 볼 수 있습니다.
+
+**독립 백엔드(실험 단계, AB-04).** `engine` 대신 `backend: "chromium"`(`BROWSERHUB_AUTOMATED_CHROME`로 고정한 Chromium만 쓰며, 설치된 Chrome으로 넘어가지 않습니다) 또는 `backend: "webkit"`(데몬 안의 WKWebView)을 지정합니다. 독립 설치 launcher에서는 둘 다 지정하지 않으면 Chromium을 씁니다. 세션은 창 없이 실행되고, 세션 이름에서 만든 영속 프로필(`bh-auto-…`)을 씁니다(남기지 않으려면 `profile: "private"`). 확장 프로그램은 쓰지 않습니다. 기존 엔진 네 가지는 독립 백엔드가 같은 기능을 갖출 때까지 유지합니다. Chromium 백엔드는 사이트가 자동화임을 알 수 있습니다. 설치·업그레이드·되돌리기는 [docs/AGENT_SETUP.md](docs/AGENT_SETUP.md)와 [docs/CHROMIUM_RUNTIME.md](docs/CHROMIUM_RUNTIME.md)에 있습니다.
+
+**제어권 인계.** 제어권은 사람만 가져가고 돌려줍니다. Chromium은 `browserctl tui --session live`에서 `t`로 가져오고 `h`로 돌려줍니다. WebKit은 `browserctl browser --backend webkit --session live control take`로 가져오면 창이 나타나고, 창에서 작업한 뒤 `control release`로 돌려주면 창이 다시 숨겨집니다. 돌려받은 뒤 에이전트는 페이지를 다시 읽고 입력합니다. 인계 중에 기다리던 쓰기는 다시 실행하지 않고 거절합니다.
 
 > **상태: 이전 작업 중.** 브라우저 엔진을 [mac-pilot](https://github.com/Froloth/mac-pilot)(`mac-cu`)의 `browser` 도구에서 이곳으로 옮기고 있습니다. Xcode 시뮬레이터와 Apple 기기 자동화를 [GestureHub](https://github.com/Froloth/GestureHub)로 옮긴 것과 같은 방식입니다. BrowserHub 1.0.0이 나오기 전까지는 mac-cu의 `browser` 도구를 사용하세요. 계획과 진행 상황은 [docs/MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md)에 있습니다.
 

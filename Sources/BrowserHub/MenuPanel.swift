@@ -15,6 +15,8 @@ struct MenuPanel: View {
     @State private var sessionsOpen = false
     @State private var queueOpen = false
     @State private var summary = ActivitySummary(sessions: [], waiting: 0, writes: [])
+    @State private var backendsOpen = false
+    @State private var backends: [String] = []
 
     var body: some View {
         ScrollView {
@@ -25,6 +27,10 @@ struct MenuPanel: View {
                 }
                 if queueOpen {
                     details(summary.writes, empty: copy.text("No pending actions", "대기 중인 작업 없음"))
+                }
+                metric("browsers", copy.text("Browsers", "브라우저 세션"), "macwindow", backends.count, $backendsOpen)
+                if backendsOpen {
+                    details(backends, empty: copy.text("No chromium or webkit sessions", "열린 chromium·webkit 세션 없음"))
                 }
                 ChromePanel(copy: copy)
                 PermissionsPanel(copy: copy)
@@ -42,6 +48,9 @@ struct MenuPanel: View {
             while !Task.isCancelled {
                 let queue = activity.queue.snapshot()
                 summary = copy.snapshot(sessions: activity.sessions, holders: queue.holders, queues: queue.queues)
+                // The routes may wait for the main thread, so they are read off it.
+                let rows = await Task.detached { [activity] in activity.backendSessions() }.value
+                backends = copy.backends(rows)
                 do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
             }
         }

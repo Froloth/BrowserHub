@@ -24,6 +24,32 @@ public protocol AutomatedChromeBackend: Sendable {
     ) async throws(ABError) -> JSONValue
     /// The requests recorded on the active tab of `session`, credentials masked.
     func networkRecords(session: SessionID) async throws(ABError) -> [NetworkRecord]
+    /// The control lease of `session`: whether a person holds it and how often it changed hands.
+    func leaseEpoch(session: SessionID) async -> LeaseEpoch
+    /// `command`, refused when the lease changed hands since `expectedEpoch`.
+    func command(
+        _ method: RPCMethod, _ params: [String: JSONValue], expectedEpoch: UInt64?
+    ) async throws(ABError) -> JSONValue
+    /// `pageCommand`, refused inside the session's queue when the lease changed hands since `expectedEpoch`.
+    func pageCommand(
+        session: SessionID, checkingLease: Bool, expectedEpoch: UInt64?, method: String, params: JSONValue
+    ) async throws(ABError) -> JSONValue
+}
+
+extension AutomatedChromeBackend {
+    public func leaseEpoch(session _: SessionID) -> LeaseEpoch { LeaseEpoch(human: false, epoch: 0) }
+
+    public func command(
+        _ method: RPCMethod, _ params: [String: JSONValue], expectedEpoch _: UInt64?
+    ) async throws(ABError) -> JSONValue {
+        try await command(method, params)
+    }
+
+    public func pageCommand(
+        session: SessionID, checkingLease: Bool, expectedEpoch _: UInt64?, method: String, params: JSONValue
+    ) async throws(ABError) -> JSONValue {
+        try await pageCommand(session: session, checkingLease: checkingLease, method: method, params: params)
+    }
 }
 
 extension HostedDaemon: AutomatedChromeBackend {
@@ -34,9 +60,18 @@ extension HostedDaemon: AutomatedChromeBackend {
     public func pageCommand(
         session: SessionID, checkingLease: Bool, method: String, params: JSONValue
     ) async throws(ABError) -> JSONValue {
+        try await pageCommand(
+            session: session, checkingLease: checkingLease, expectedEpoch: nil, method: method, params: params)
+    }
+
+    public func pageCommand(
+        session: SessionID, checkingLease: Bool, expectedEpoch: UInt64?, method: String, params: JSONValue
+    ) async throws(ABError) -> JSONValue {
         // Checked before the session's queue is reached, so a refused command costs no wait.
         try BrowserPage.validateHostedEngineCommand(method, params: params)
-        return try await withActivePage(session: session, checkingLease: checkingLease) { page async throws(ABError) in
+        return try await withActivePage(
+            session: session, checkingLease: checkingLease, expectedEpoch: expectedEpoch
+        ) { page async throws(ABError) in
             try await page.hostedEngineCommand(method, params: params)
         }
     }
@@ -74,10 +109,25 @@ public final class AutomatedChromeEngine: HostedEngine, Sendable {
     }
 
     public func engine(action: String, args: [String: Any]) throws -> any BrowserEngine {
+        try engine(action: action, args: args, expectedEpoch: nil)
+    }
+
+    /// The engine for one call. With `expectedEpoch` every command of the call is refused, also inside the session's
+    /// queue, when the control lease changed hands since that epoch. Reads that can show what a person types are
+    /// refused while a person controls the session.
+    func engine(action: String, args: [String: Any], expectedEpoch: UInt64?) throws -> any BrowserEngine {
         let transport = AutomatedChromeTransport(
             owner: self, backend: try currentBackend(), session: try Self.session(args),
-            writes: Self.pageWrites.contains(action))
+            writes: Self.pageWrites.contains(action), expectedEpoch: expectedEpoch)
         let started = transport.backend, session = transport.session
+        if BackendActions.privateReads.contains(action) {
+            let lease = try blocking { () async in await started.leaseEpoch(session: session) }
+            if lease.human {
+                throw BrowserError(
+                    .refused, "A person controls session \(session); reading the page is refused until the handback.",
+                    code: "human_required")
+            }
+        }
         if action != "quit" {
             try blocking { () async throws(ABError) in try await started.openIfNeeded(session: session) }
         }
@@ -111,7 +161,7 @@ public final class AutomatedChromeEngine: HostedEngine, Sendable {
         worlds.withLock { $0[session.rawValue] = world }
     }
 
-    private func currentBackend() throws -> any AutomatedChromeBackend {
+    func currentBackend() throws -> any AutomatedChromeBackend {
         guard let started = backend.withLock({ $0 }) else {
             throw BrowserError(.browser, "The automated Chrome engine has not started yet. Retry.")
         }
@@ -135,9 +185,15 @@ final class AutomatedChromeTransport: CDPTransport {
     let session: SessionID
     /// True for click, fill and key: every CDP command checks the lease again once the session's queue reaches it.
     let writes: Bool
+    /// A backend route's write: the lease epoch when the call arrived. Every command refuses when it changed.
+    let expectedEpoch: UInt64?
 
-    init(owner: AutomatedChromeEngine, backend: any AutomatedChromeBackend, session: SessionID, writes: Bool) {
+    init(
+        owner: AutomatedChromeEngine, backend: any AutomatedChromeBackend, session: SessionID, writes: Bool,
+        expectedEpoch: UInt64? = nil
+    ) {
         (self.owner, self.backend, self.session, self.writes) = (owner, backend, session, writes)
+        self.expectedEpoch = expectedEpoch
     }
 
     var world: IsolatedWorld? {
@@ -149,8 +205,14 @@ final class AutomatedChromeTransport: CDPTransport {
 
     func cdp(_ method: String, _ params: [String: Any]) throws -> [String: Any] {
         let encoded = try JSONBridge.value(params)
-        let reply = try blocking { [backend, session, writes] () async throws(ABError) in
-            try await backend.pageCommand(session: session, checkingLease: writes, method: method, params: encoded)
+        let reply = try blocking { [backend, session, writes, expectedEpoch] () async throws(ABError) in
+            if let expectedEpoch {
+                return try await backend.pageCommand(
+                    session: session, checkingLease: writes, expectedEpoch: expectedEpoch, method: method,
+                    params: encoded)
+            }
+            return try await backend.pageCommand(
+                session: session, checkingLease: writes, method: method, params: encoded)
         }
         return JSONBridge.object(reply)
     }
@@ -201,8 +263,9 @@ final class AutomatedChromeTransport: CDPTransport {
     private func command(_ method: RPCMethod, _ params: [String: JSONValue]) throws -> JSONValue {
         var request = params
         request["session"] = .string(session.rawValue)
-        return try blocking { [backend, request] () async throws(ABError) in
-            try await backend.command(method, request)
+        return try blocking { [backend, request, expectedEpoch] () async throws(ABError) in
+            if let expectedEpoch { return try await backend.command(method, request, expectedEpoch: expectedEpoch) }
+            return try await backend.command(method, request)
         }
     }
 }
@@ -236,7 +299,7 @@ func browserError(_ error: ABError) -> BrowserError {
         }
     var message = error.message + " [\(error.code.rawValue)]"
     if let hint = error.hint { message += "\nhint: " + hint }
-    return BrowserError(kind, message)
+    return BrowserError(kind, message, code: error.code.rawValue)
 }
 
 /// Converts between the tool's Foundation values and the engine's `JSONValue`.

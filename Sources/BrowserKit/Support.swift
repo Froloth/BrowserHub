@@ -25,7 +25,11 @@ public struct BrowserError: Error, Equatable, CustomStringConvertible {
     public let message: String
     /// Input that the action had already sent when it stopped (for example "clicked element 1"); empty when it sent none.
     public var sent: [String] = []
-    public init(_ kind: Kind, _ message: String, sent: [String] = []) { (self.kind, self.message, self.sent) = (kind, message, sent) }
+    /// The engine's error code, such as "stale_ref" or "human_required", when a hosted engine gave one.
+    public var code: String?
+    public init(_ kind: Kind, _ message: String, sent: [String] = [], code: String? = nil) {
+        (self.kind, self.message, self.sent, self.code) = (kind, message, sent, code)
+    }
     public var description: String { message }
 }
 
