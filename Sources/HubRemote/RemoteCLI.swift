@@ -6,8 +6,10 @@ internal import Foundation
 /// `browserctl remote`: pair a BrowserHubMobile phone and serve its handoff sessions.
 public enum RemoteCLI {
     public static let usage = """
-        usage: browserctl remote pair [--host <ip>] [--port <port>] [--ttl <seconds>] [--print-only] [--auto-approve]
-               browserctl remote serve [--host <ip>] [--port <port>] [--require-remotesudo | --no-remotesudo]
+        usage: browserctl remote pair [--transport swiftail|direct] [--host <ip>] [--port <port>] [--ttl <seconds>]
+                                      [--print-only] [--auto-approve]
+               browserctl remote serve [--transport swiftail|direct] [--hostname <name>] [--auth-key <key>]
+                                       [--host <ip>] [--port <port>] [--require-remotesudo | --no-remotesudo]
                browserctl remote devices
                browserctl remote revoke <device-uuid>
 
@@ -17,11 +19,16 @@ public enum RemoteCLI {
                    six-digit code the phone shows.
           serve    listens for paired phones (port \(RemoteCLIOptions.defaultPort)) and completes pairings of a live
                    offer. A takeover needs a RemoteSudo approval unless --no-remotesudo.
+                   The default transport, swiftail, runs an in-process Tailscale node named --hostname (default
+                   \(RemoteCLIOptions.defaultHostname)) that phones reach from any network, without the Tailscale app.
+                   It prints a login URL once, or logs in with --auth-key or \(RemoteCLIOptions.authKeyVariable).
           devices  lists the paired phones without their keys.
           revoke   refuses a paired phone from now on.
 
-        Without --host the bridge listens on this Mac's Tailscale address (100.64.0.0/10); --host 0.0.0.0 listens
-        on every interface. The files live in BROWSERHUB_HOME, owner-only.
+        Without --host, pair offers the Swiftail node's name and address that serve recorded in
+        remote-swiftail.json, and serve completes the pairing. --transport direct (implied by --host) listens on this
+        Mac's Tailscale address (100.64.0.0/10) instead; --host 0.0.0.0 listens on every interface. The files live
+        in BROWSERHUB_HOME, owner-only; the node's identity stays in its swiftail folder.
         """
 
     /// Runs `browserctl remote <arguments>` and returns the exit status: 0 ok, 1 failure, 64 usage.
@@ -52,26 +59,34 @@ public enum RemoteCLI {
         let store = try RemoteHostStore.resolve(
             environment: CurrentProcess.environment, userHome: CurrentProcess.userHomeDirectory)
         let identity = try store.loadOrCreateIdentity()
-        let addresses = try options.addresses(interfaces: RemoteNetworkAddresses.interfaces())
+        let route = try options.pairingRoute(
+            endpoint: options.transport == .swiftail ? try store.loadSwiftailEndpoint() : nil,
+            interfaces: RemoteNetworkAddresses.interfaces())
         let expiresAt = Date().addingTimeInterval(TimeInterval(options.ttl))
         let offer = try RemotePairingResponder(identity: identity).makeOffer(
-            macName: macName, hosts: addresses.offer, port: options.port, expiresAt: expiresAt)
+            macName: macName, hosts: route.hosts, port: route.port, expiresAt: expiresAt)
         try store.saveOffer(offer)
         let link = offer.deepLinkURL().absoluteString
         if let modules = RemoteQRCode.modules(for: link) {
             print(RemoteQRCode.render(modules, colored: isatty(STDOUT_FILENO) != 0))
         }
         print(link)
-        print("Scan with BrowserHubMobile. The offer works once and expires in \(options.ttl) s.")
+        RemoteConsole.say("Scan with BrowserHubMobile. The offer works once and expires in \(options.ttl) s.")
         guard !options.printOnly else { return 0 }
+        guard let bind = route.bind else {
+            RemoteConsole.say(
+                "Keep `browserctl remote serve` running: its Swiftail node completes the pairing at "
+                    + "\(route.hosts.joined(separator: ", ")) port \(route.port).")
+            return 0
+        }
         let confirm = options.autoApprove || isatty(STDIN_FILENO) == 0 ? nil : RemoteConsole.confirmPairing
         let server = RemoteBridgeServer(
-            configuration: try configuration(
-                options, host: addresses.bind, store: store, identity: identity, confirm: confirm))
+            configuration: try configuration(options, host: bind, store: store, identity: identity, confirm: confirm))
         do {
             _ = try await server.start()
         } catch {
-            print("Port \(options.port) is in use; a running `browserctl remote serve` completes the pairing.")
+            RemoteConsole.say(
+                "Port \(options.port) is in use; a running `browserctl remote serve` completes the pairing.")
             return 0
         }
         return await waitForPairing(server, store: store, offer: offer)
@@ -98,7 +113,8 @@ public enum RemoteCLI {
             RemoteConsole.error("The pairing offer expired.")
             return 1
         }
-        print("Paired \(paired.name) (\(paired.id.uuidString)). Run `browserctl remote serve` for its sessions.")
+        RemoteConsole.say(
+            "Paired \(paired.name) (\(paired.id.uuidString)). Run `browserctl remote serve` for its sessions.")
         return 0
     }
 
@@ -106,16 +122,51 @@ public enum RemoteCLI {
         let store = try RemoteHostStore.resolve(
             environment: CurrentProcess.environment, userHome: CurrentProcess.userHomeDirectory)
         let identity = try store.loadOrCreateIdentity()
+        guard options.transport == .direct else { return try await serveSwiftail(options, store, identity) }
         let addresses = try options.addresses(interfaces: RemoteNetworkAddresses.interfaces())
         let server = RemoteBridgeServer(
             configuration: try configuration(
                 options, host: addresses.bind, store: store, identity: identity, confirm: nil))
         let port = try await server.start()
-        let approval = options.usesRemoteSudo ? "RemoteSudo approves each takeover" : "no RemoteSudo approval"
-        print("Listening on \(addresses.bind):\(port) (\(approval)). Ctrl-C stops and hands every session back.")
+        RemoteConsole.say(
+            "Listening on \(addresses.bind):\(port) (\(approvalNote(options))). Ctrl-C stops and hands every "
+                + "session back.")
         await RemoteConsole.waitForTermination()
         await server.stop()
         return 0
+    }
+
+    /// `serve` over the in-process Swiftail node: runs until Ctrl-C or until the node fails.
+    private static func serveSwiftail(
+        _ options: RemoteCLIOptions, _ store: RemoteHostStore, _ identity: RemoteHostIdentity
+    ) async throws -> Int32 {
+        let server = RemoteBridgeServer(
+            configuration: try configuration(
+                options, host: options.hostname, store: store, identity: identity, confirm: nil))
+        let host = RemoteSwiftailHost(
+            store: store,
+            settings: .init(
+                hostname: options.hostname, authKey: options.resolvedAuthKey(environment: CurrentProcess.environment),
+                port: options.port),
+            server: server, report: RemoteConsole.say)
+        try await host.start()
+        RemoteConsole.say(
+            "Swiftail node \(options.hostname) is starting (\(approvalNote(options))); phones reach tailnet port "
+                + "\(options.port). Ctrl-C stops and hands every session back.")
+        let signals = Task {
+            await RemoteConsole.waitForTermination()
+            await host.stop()
+        }
+        let failure = await host.waitUntilStopped()
+        signals.cancel()
+        await signals.value
+        guard let failure else { return 0 }
+        RemoteConsole.error("error: the Swiftail node stopped: \(failure)")
+        return 1
+    }
+
+    private static func approvalNote(_ options: RemoteCLIOptions) -> String {
+        options.usesRemoteSudo ? "RemoteSudo approves each takeover" : "no RemoteSudo approval"
     }
 
     private static func devices() throws -> Int32 {
@@ -190,6 +241,12 @@ private struct RemoteDeviceListing: Encodable {
 enum RemoteConsole {
     static func error(_ line: String) {
         FileHandle.standardError.write(Data((line + "\n").utf8))
+    }
+
+    /// A status line on stdout, flushed at once so a log that pipes it sees it now.
+    static let say: @Sendable (String) -> Void = { line in
+        print(line)
+        fflush(nil)
     }
 
     /// Status lines go to stderr with a time stamp, so stdout keeps only command output.

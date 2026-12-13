@@ -45,7 +45,13 @@ struct TestPhone: Sendable {
     func pair(
         _ offer: RemotePairingOffer, port: UInt16, secret: Data? = nil
     ) async throws -> (sas: String, done: Data) {
-        let stream = try connect(port: port)
+        try await pair(offer, over: try connect(port: port), secret: secret)
+    }
+
+    /// ``pair(_:port:secret:)`` over a stream that is already connected, such as one end of a socket pair.
+    func pair(
+        _ offer: RemotePairingOffer, over stream: RemoteFrameStream, secret: Data? = nil
+    ) async throws -> (sas: String, done: Data) {
         defer { stream.cancel() }
         let hello = hello(for: offer)
         try await stream.sendTagged(.pairHello, hello)

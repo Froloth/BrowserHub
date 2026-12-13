@@ -11,7 +11,8 @@ enum RemoteBridgeEvent: Sendable, Equatable {
 }
 
 struct RemoteBridgeConfiguration: Sendable {
-    /// The address to listen on. Never `0.0.0.0` unless the owner passed it.
+    /// The address ``RemoteBridgeServer/start()`` listens on. Never `0.0.0.0` unless the owner passed it. Swiftail
+    /// hands its tailnet connections to ``RemoteBridgeServer/accept(transport:)`` instead and leaves it unused.
     var host: String
     /// Zero picks a free port.
     var port: UInt16
@@ -25,8 +26,9 @@ struct RemoteBridgeConfiguration: Sendable {
     var handshakeTimeout: Duration = .seconds(120)
 }
 
-/// The TCP listener of `browserctl remote`: pairing (`0x01`…`0x04`) and authenticated sessions (`0x10`…`0x12`,
-/// then AES-GCM frames) on one port.
+/// The bridge of `browserctl remote`: pairing (`0x01`…`0x04`) and authenticated sessions (`0x10`…`0x12`, then AES-GCM
+/// frames) on one port, over the kernel's TCP stack (``start()``) or any other byte transport
+/// (``accept(transport:)``), such as a Swiftail tailnet connection.
 final class RemoteBridgeServer: Sendable {
     struct State {
         var listener: RemoteSocketListener?
@@ -51,7 +53,7 @@ final class RemoteBridgeServer: Sendable {
     func start() async throws -> UInt16 {
         let (host, port) = (configuration.host, configuration.port)
         let accept: @Sendable (Int32) -> Void = { [weak self] descriptor in
-            self?.accept(RemoteSocketConnection(descriptor: descriptor))
+            self?.accept(transport: RemoteSocketConnection(descriptor: descriptor))
         }
         // Off the cooperative pool: resolving a host name may block.
         let listener = try await withCheckedThrowingContinuation { continuation in
@@ -79,8 +81,9 @@ final class RemoteBridgeServer: Sendable {
         eventSink.finish()
     }
 
-    private func accept(_ connection: RemoteSocketConnection) {
-        let stream = RemoteFrameStream(connection)
+    /// Serves one connected transport: pairing or an authenticated session. ``stop()`` cancels it.
+    func accept(transport: any RemoteByteTransport) {
+        let stream = RemoteFrameStream(transport)
         let key = ObjectIdentifier(stream)
         state.withLock { $0.streams[key] = stream }
         stream.start()
