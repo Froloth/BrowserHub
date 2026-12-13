@@ -6,13 +6,35 @@ struct RemoteUsageError: Error, Equatable, CustomStringConvertible {
     var description: String { message }
 }
 
+/// How the bridge reaches the phone.
+enum RemoteTransport: String, Equatable, Sendable {
+    /// An in-process Swiftail node: outbound WireGuard and DERP from any network, no system Tailscale app.
+    case swiftail
+    /// A socket on this Mac's own interfaces: the Tailscale app's address, a LAN address or loopback.
+    case direct
+}
+
+/// What `browserctl remote pair` puts in the offer, and where it listens itself.
+struct RemotePairingRoute: Equatable {
+    var hosts: [String]
+    var port: UInt16
+    /// The address `pair` listens on, or nil when the Swiftail node of a running `serve` completes the pairing.
+    var bind: String?
+}
+
 /// The options of `browserctl remote <command>`.
 struct RemoteCLIOptions: Equatable {
     static let defaultPort: UInt16 = 49_588
     static let defaultTTL = 300
     static let ttlRange = 30...3600
+    static let defaultHostname = "browserhub-mac"
+    static let authKeyVariable = "SWIFTAIL_AUTH_KEY"
 
     var host: String?
+    /// Nil until `--transport` is given: then Swiftail, or the direct socket when `--host` names an address.
+    var requestedTransport: RemoteTransport?
+    var hostname = Self.defaultHostname
+    var authKey: String?
     var port = Self.defaultPort
     var ttl = Self.defaultTTL
     var printOnly = false
@@ -23,6 +45,14 @@ struct RemoteCLIOptions: Equatable {
 
     /// Whether a takeover needs a RemoteSudo approval: yes unless `--no-remotesudo`.
     var usesRemoteSudo: Bool { !noRemoteSudo }
+
+    /// Swiftail unless `--transport direct` or `--host` asks for a socket on this Mac.
+    var transport: RemoteTransport { requestedTransport ?? (host == nil ? .swiftail : .direct) }
+
+    /// `--auth-key`, else a non-empty `SWIFTAIL_AUTH_KEY`. Nil logs in interactively (or reuses the stored node).
+    func resolvedAuthKey(environment: [String: String]) -> String? {
+        authKey ?? environment[Self.authKeyVariable].flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     static func parse(_ words: [String]) throws(RemoteUsageError) -> Self {
         var options = Self()
@@ -42,6 +72,9 @@ struct RemoteCLIOptions: Equatable {
         }
         guard !(options.requireRemoteSudo && options.noRemoteSudo) else {
             throw RemoteUsageError(message: "use either --require-remotesudo or --no-remotesudo")
+        }
+        guard !(options.requestedTransport == .swiftail && options.host != nil) else {
+            throw RemoteUsageError(message: "--host needs --transport direct; Swiftail listens on the tailnet")
         }
         return options
     }
@@ -72,8 +105,30 @@ struct RemoteCLIOptions: Equatable {
                 throw RemoteUsageError(message: "--ttl needs seconds from 30 to 3600")
             }
             ttl = seconds
+        case "--transport", "--hostname", "--auth-key":
+            try setSwiftail(name, value)
         default:
             throw RemoteUsageError(message: "unknown option \(name)")
+        }
+    }
+
+    private mutating func setSwiftail(_ name: String, _ value: String) throws(RemoteUsageError) {
+        switch name {
+        case "--transport":
+            guard let requested = RemoteTransport(rawValue: value) else {
+                throw RemoteUsageError(message: "--transport needs swiftail or direct")
+            }
+            requestedTransport = requested
+        case "--hostname":
+            guard Self.isValidHostname(value) else {
+                throw RemoteUsageError(message: "--hostname needs 1 to 63 letters, digits or inner hyphens")
+            }
+            hostname = value
+        default:
+            guard !value.isEmpty, !value.contains(where: \.isWhitespace) else {
+                throw RemoteUsageError(message: "--auth-key needs a Tailscale auth key")
+            }
+            authKey = value
         }
     }
 
@@ -86,8 +141,8 @@ struct RemoteCLIOptions: Equatable {
         guard let host else {
             guard let first = tailscale.first else {
                 throw RemoteUsageError(
-                    message: "no Tailscale address (100.64.0.0/10 on utun) was found; connect Tailscale or pass "
-                        + "--host <LAN IPv4>")
+                    message: "no Tailscale address was found: run `browserctl remote serve` once so Swiftail records "
+                        + "its tailnet address, connect the Tailscale app, or pass --host <LAN IPv4>")
             }
             return (first, [first])
         }
@@ -95,5 +150,23 @@ struct RemoteCLIOptions: Equatable {
         let reachable = tailscale + RemoteNetworkAddresses.lanAddresses(in: interfaces)
         guard !reachable.isEmpty else { throw RemoteUsageError(message: "no reachable IPv4 address was found") }
         return (host, reachable)
+    }
+
+    /// The offer's hosts and port. Swiftail's recorded endpoint wins when `--host` is absent; otherwise, or before
+    /// `serve` recorded one, `pair` listens itself on ``addresses(interfaces:)``.
+    func pairingRoute(
+        endpoint: RemoteSwiftailEndpoint?, interfaces: [RemoteNetworkAddresses.Interface]
+    ) throws(RemoteUsageError) -> RemotePairingRoute {
+        if transport == .swiftail, let endpoint, !endpoint.offerHosts.isEmpty {
+            return RemotePairingRoute(hosts: endpoint.offerHosts, port: endpoint.port, bind: nil)
+        }
+        let direct = try addresses(interfaces: interfaces)
+        return RemotePairingRoute(hosts: direct.offer, port: port, bind: direct.bind)
+    }
+
+    /// A DNS label as Tailscale takes it for a machine name.
+    static func isValidHostname(_ name: String) -> Bool {
+        guard (1...63).contains(name.count), name.first != "-", name.last != "-" else { return false }
+        return name.unicodeScalars.allSatisfy { $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-") }
     }
 }

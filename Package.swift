@@ -4,7 +4,8 @@ import PackageDescription
 
 // The automated Chrome engine (imported from FrolothBrowser in BH-7.1) builds as part of this package from
 // BH-7.3 on, and its folders sit in the root `Sources/` and `Tests/` from BH-7.5b on. Its targets keep their Swift 6
-// strict settings. Apple's Swift packages and the Froloth-owned TerminalUI are its only dependencies.
+// strict settings. Apple's Swift packages, the Froloth-owned TerminalUI and the owner's Swiftail are its only
+// dependencies.
 let strict: [SwiftSetting] = [
     .treatAllWarnings(as: .error),
     .enableUpcomingFeature("ExistentialAny"),
@@ -19,11 +20,20 @@ let terminalUILib: Target.Dependency = .product(name: "TerminalUI", package: "Te
 let terminalDriverLib: Target.Dependency = .product(name: "TerminalDriver", package: "TerminalUI")
 /// The wire protocol the Mac shares with the BrowserHubMobile iOS app, in its own local package.
 let abRemote: Target.Dependency = .product(name: "ABRemote", package: "ABRemote")
+let swiftailLib: Target.Dependency = .product(name: "Swiftail", package: "Swiftail")
+let swiftailBaseLib: Target.Dependency = .product(name: "SwiftailBase", package: "Swiftail")
 
 /// TerminalUI by URL and tag; `TERMINAL_UI_PATH` points local development at a checkout. No path is committed.
 let terminalUIDependency: Package.Dependency = {
     if let path = Context.environment["TERMINAL_UI_PATH"], !path.isEmpty { return .package(path: path) }
     return .package(url: "https://github.com/Froloth/TerminalUI.git", from: "0.2.2")
+}()
+
+/// Swiftail, the in-process Tailscale node of `browserctl remote serve`, by URL and version; `SWIFTAIL_PATH` points
+/// local development at a checkout. No path is committed.
+let swiftailDependency: Package.Dependency = {
+    if let path = Context.environment["SWIFTAIL_PATH"], !path.isEmpty { return .package(path: path) }
+    return .package(url: "https://github.com/oozoofrog/Swiftail.git", .upToNextMinor(from: "0.1.4"))
 }()
 
 /// A target of the imported engine, in its default folder, with the strict settings.
@@ -45,6 +55,7 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.3"),
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
         terminalUIDependency,
+        swiftailDependency,
         .package(path: "Packages/ABRemote"),
     ],
     targets: [
@@ -75,8 +86,11 @@ let package = Package(
             path: "Sources/HubDaemon",
             swiftSettings: strict
         ),
-        // `browserctl remote`: the paired phone's bridge to the daemon's sessions, with RemoteSudo approval.
-        engineTarget("HubRemote", [abRemote, "ABClient", "ABCore", "ABProtocol", "ABSystem", nioPosix]),
+        // `browserctl remote`: the paired phone's bridge to the daemon's sessions, with RemoteSudo approval. Swiftail
+        // carries it over the tailnet from any network without the system Tailscale app.
+        engineTarget(
+            "HubRemote",
+            [abRemote, "ABClient", "ABCore", "ABProtocol", "ABSystem", nioPosix, swiftailLib, swiftailBaseLib]),
         .testTarget(
             name: "HubRemoteTests",
             dependencies: ["HubRemote", abRemote, "ABCore", "ABProtocol"],

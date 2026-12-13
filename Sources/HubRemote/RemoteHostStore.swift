@@ -24,16 +24,22 @@ struct RemoteHostIdentity: Sendable {
 /// - `remote-host.json`: the Mac's private keys.
 /// - `remote-devices.json`: the ``RemoteDeviceRegistry`` of paired phones (public keys only).
 /// - `remote-offer.json`: the one live pairing offer, deleted when a phone pairs or the offer expires.
+/// - `remote-swiftail.json`: the ``RemoteSwiftailEndpoint`` where the Swiftail node was last reachable.
+/// - `swiftail/`: the Swiftail node's own state (its tailnet identity), `0700`. Nothing here deletes it.
 struct RemoteHostStore: Sendable {
     static let hostFileName = "remote-host.json"
     static let devicesFileName = "remote-devices.json"
     static let offerFileName = "remote-offer.json"
+    static let swiftailEndpointFileName = "remote-swiftail.json"
+    static let swiftailStateDirectoryName = "swiftail"
 
     let directory: String
 
     var hostPath: String { directory + "/" + Self.hostFileName }
     var devicesPath: String { directory + "/" + Self.devicesFileName }
     var offerPath: String { directory + "/" + Self.offerFileName }
+    var swiftailEndpointPath: String { directory + "/" + Self.swiftailEndpointFileName }
+    var swiftailStatePath: String { directory + "/" + Self.swiftailStateDirectoryName }
 
     /// The store in the BrowserHub home of `environment`.
     static func resolve(environment: [String: String], userHome: String) throws(ABError) -> Self {
@@ -92,6 +98,14 @@ struct RemoteHostStore: Sendable {
 
     func deleteOffer() {
         RemotePrivateFile.remove(offerPath)
+    }
+
+    func loadSwiftailEndpoint() throws -> RemoteSwiftailEndpoint? {
+        try load(RemoteSwiftailEndpoint.self, from: swiftailEndpointPath)
+    }
+
+    func saveSwiftailEndpoint(_ endpoint: RemoteSwiftailEndpoint) throws {
+        try save(endpoint, to: swiftailEndpointPath)
     }
 
     private func load<Value: Decodable>(_ type: Value.Type, from path: String) throws -> Value? {
