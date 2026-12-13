@@ -37,12 +37,14 @@ independent backends (experimental; instead of --engine, no extension)
                           default a session uses its own persistent profile, bh-auto-<24 hex of SHA-256(session)>.
                           An offscreen session takes no agent input on webkit; control take shows its window to the
                           person and release hides it again. On chromium control take keeps the same headless page
-                          (watch it with `browserctl tui --session S`); nothing relaunches it.
+                          (watch it with `browserctl tui --session S`); only control take --headed relaunches it.
   capabilities            what the backend implements in this build (not proof; see docs/CAPABILITY_LEDGER.md)
-  control take|release|status [--owner NAME] [--force]
+  control take|release|status [--owner NAME] [--force] [--headed]
                           a person takes or returns control (terminal only; MCP may only read status). While a person
                           controls a session, agent input and page reads are refused; writes that waited are refused
-                          after a handoff. --force recovers a lease left by an owner that went away.
+                          after a handoff. --force recovers a lease left by an owner that went away. take --headed
+                          (chromium) relaunches a headless session with a window, keeping cookies and tabs; pages
+                          load again, so unsent form text is lost.
   click/fill on a backend accept --ref from the page result; without it, your own latest page read of the session counts.
   BROWSERHUB_DEFAULT_BACKEND=chromium|webkit|required makes a launcher use a backend when neither is given
                           (the standalone launcher sets chromium; unset keeps apple_events for older callers).
@@ -90,7 +92,7 @@ func fail(_ message: String, _ status: Int32) -> Never {
 /// Command-line words to tool arguments: positionals by action, `--name value` options, `--read` as a flag.
 func toolArguments(_ words: [String]) -> [String: Any] {
     var args: [String: Any] = [:], rest: [String] = [], i = 0
-    let integers: Set = ["element", "limit", "text_limit"], flags: Set = ["read", "force"]
+    let integers: Set = ["element", "limit", "text_limit"], flags = commandLineFlags
     while i < words.count {
         let w = words[i]
         if w.hasPrefix("--") {

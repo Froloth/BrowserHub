@@ -100,6 +100,9 @@ public func applyingDefaultBackend(_ args: [String: Any], environment: [String: 
     }
 }
 
+/// The `browserctl browser` options that take no value: `--read`, `--force` and `--headed` stand for `true`.
+public let commandLineFlags: Set<String> = ["read", "force", "headed"]
+
 /// The `browser` tool arguments of one command-line call or `--batch` line. Internal (`_…`) keys are dropped. A call
 /// that names neither `backend` nor `engine` takes the `--backend` or `--engine` flag, else the launcher's
 /// `BROWSERHUB_DEFAULT_BACKEND`, else the legacy default. The call is marked as a terminal's, which may take or release

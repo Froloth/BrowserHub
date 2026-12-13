@@ -28,6 +28,14 @@ import Testing
         #expect(chosen["backend"] as? String == "chromium")
     }
 
+    @Test func bareHeadedIsAFlagThatReachesControlTakeAsTrue() throws {
+        #expect(commandLineFlags.isSuperset(of: ["read", "force", "headed"]), "browserctl reads --headed without a value")
+        let take = try commandLineArguments(["action": "control", "op": "take", "headed": true], backendFlag: "chromium",
+                                            engineFlag: nil, environment: [:])
+        #expect(take["headed"] as? Bool == true)
+        #expect(take["_interface"] as? String == "terminal")
+    }
+
     @Test func internalKeysFromALineAreDroppedAndMalformedSelectorsRefused() throws {
         let line = try commandLineArguments(["action": "tabs", "backend": "webkit", "_arrival": "0"], backendFlag: nil, engineFlag: nil, environment: [:])
         #expect(line["_arrival"] == nil)
