@@ -1,15 +1,18 @@
 import ABRemote
 import Foundation
 import Network
+import Swiftail
+import SwiftailBase
 import UIKit
 
 enum BridgeError: LocalizedError {
-    case expired, invalidLink, offline, unexpected, rejected(String, String)
+    case expired, invalidLink, needsLogin, offline, unexpected, rejected(String, String)
 
     var errorDescription: String? {
         switch self {
         case .expired: "페어링 시간이 지났습니다. Mac에서 새 QR 코드를 만드세요."
         case .invalidLink: "BrowserHub 페어링 링크를 확인하세요."
+        case .needsLogin: "Swiftail Tailnet 로그인이 필요합니다. 상단 'Tailnet 로그인' 버튼을 눌러 한 번만 로그인하세요."
         case .offline: "Mac에 연결할 수 없습니다. Tailscale 또는 로컬 네트워크와 Mac의 BrowserHub를 확인하세요."
         case .unexpected: "Mac의 응답을 확인할 수 없습니다."
         case let .rejected(code, message): "\(message) (\(code))"
@@ -27,11 +30,73 @@ private struct Receipt: Decodable {
     let macName: String
 }
 
-// One reader per socket. Keep the codec across the transition to encrypted frames.
 @MainActor
-private final class FramedConnection {
-    let socket: NWConnection
-    private var codec = RemoteFrameCodec()
+private protocol FramedStream {
+    func read() async throws -> Data
+    func write(_ data: Data) throws
+    func close()
+}
+
+@MainActor
+private final class TailnetFramedStream: FramedStream {
+    private let connection: TailnetConnection
+    private let writes: AsyncStream<Data>.Continuation
+    private let writer: Task<Void, Never>
+
+    init(_ connection: TailnetConnection) {
+        self.connection = connection
+        // Swiftail allows a single writer. Drain frames in AES-GCM counter order.
+        let (stream, continuation) = AsyncStream<Data>.makeStream(bufferingPolicy: .bufferingOldest(256))
+        writes = continuation
+        writer = Task {
+            do {
+                for await data in stream {
+                    try Task.checkCancellation()
+                    try await connection.write(Array(data))
+                }
+            } catch {
+                continuation.finish()
+                await connection.close()
+            }
+        }
+    }
+
+    func read() async throws -> Data {
+        guard let bytes = try? await connection.read(upTo: 65_536), !bytes.isEmpty else {
+            throw BridgeError.offline
+        }
+        return Data(bytes)
+    }
+
+    func write(_ data: Data) throws {
+        // A dropped frame would desynchronize every subsequent counter.
+        guard case .enqueued = writes.yield(data) else {
+            close()
+            throw BridgeError.offline
+        }
+    }
+
+    func close() {
+        writes.finish()
+        writer.cancel()
+        Task { [connection] in await connection.close() }
+    }
+}
+
+@MainActor
+private final class DirectFramedStream: FramedStream {
+    private let socket: NWConnection
+
+    private static let localNetworks = [
+        "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8",
+        "::1/128", "fe80::/10", "fc00::/7"
+    ].compactMap(IPPrefix.init)
+
+    static func isLocal(_ host: String) -> Bool {
+        guard let ip = SwiftailBase.IPAddress(host),
+              IPPrefix("fd7a:115c:a1e0::/48")?.contains(ip) != true else { return false }
+        return localNetworks.contains { $0.contains(ip) }
+    }
 
     init(host: String, port: NWEndpoint.Port) {
         let tcp = NWProtocolTCP.Options()
@@ -40,11 +105,38 @@ private final class FramedConnection {
         socket.start(queue: .global(qos: .userInitiated))
     }
 
-    func send(_ payload: Data) throws {
-        try Task.checkCancellation()
-        socket.send(content: try RemoteFrameCodec.frame(payload), completion: .contentProcessed { [socket] error in
+    func read() async throws -> Data {
+        try await withCheckedThrowingContinuation { continuation in
+            socket.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, _, _ in
+                guard let data, !data.isEmpty else {
+                    continuation.resume(throwing: BridgeError.offline)
+                    return
+                }
+                continuation.resume(returning: data)
+            }
+        }
+    }
+
+    func write(_ data: Data) {
+        socket.send(content: data, completion: .contentProcessed { [socket] error in
             if error != nil { socket.cancel() }
         })
+    }
+
+    func close() { socket.cancel() }
+}
+
+// One reader per socket. Keep the codec across the transition to encrypted frames.
+@MainActor
+private final class FramedConnection {
+    let stream: any FramedStream
+    private var codec = RemoteFrameCodec()
+
+    init(_ stream: any FramedStream) { self.stream = stream }
+
+    func send(_ payload: Data) throws {
+        try Task.checkCancellation()
+        try stream.write(RemoteFrameCodec.frame(payload))
     }
 
     func send(_ tag: UInt8, _ body: some Encodable) throws {
@@ -52,23 +144,15 @@ private final class FramedConnection {
     }
 
     func read(timeout: Duration = .seconds(35)) async throws -> Data {
-        let deadline = Task { [socket] in
+        let deadline = Task { [stream] in
             try await Task.sleep(for: timeout)
-            socket.cancel()
+            stream.close()
         }
         defer { deadline.cancel() }
         while true {
             try Task.checkCancellation()
             if let frame = try codec.nextFrame() { return frame }
-            let chunk: Data = try await withCheckedThrowingContinuation { continuation in
-                socket.receive(minimumIncompleteLength: 1, maximumLength: 256 * 1024) { data, _, _, _ in
-                    guard let data, !data.isEmpty else {
-                        continuation.resume(throwing: BridgeError.offline)
-                        return
-                    }
-                    continuation.resume(returning: data)
-                }
-            }
+            let chunk = try await stream.read()
             codec.append(chunk)
         }
     }
@@ -86,13 +170,16 @@ private final class FramedConnection {
 
 @MainActor
 final class RemoteBridgeClient {
+    private let tailnet: SwiftailNodeManager
     private var connection: FramedConnection?
     private var pending: (host: PairedMacHost, proof: RemotePairComplete, expiresAt: Date)?
     private var cipher: RemoteSessionCipher?
     private(set) var address = ""
 
+    init(tailnet: SwiftailNodeManager) { self.tailnet = tailnet }
+
     func close() {
-        connection?.socket.cancel()
+        connection?.stream.close()
         connection = nil
         pending = nil
         cipher = nil
@@ -102,19 +189,48 @@ final class RemoteBridgeClient {
         hosts: [String], port: UInt16, tag: UInt8, hello: some Encodable
     ) async throws -> T {
         guard port != 0, let endpoint = NWEndpoint.Port(rawValue: port) else { throw BridgeError.invalidLink }
-        for host in hosts {
-            try Task.checkCancellation()
-            let stream = FramedConnection(host: host, port: endpoint)
-            connection = stream
+        func attempt(_ stream: any FramedStream, host: String) async throws -> T? {
+            let framed = FramedConnection(stream)
+            connection = framed
             do {
-                try stream.send(tag, hello)
-                let response: T = try await stream.reply(tag + 1, timeout: .seconds(7))
+                try framed.send(tag, hello)
+                let response: T = try await framed.reply(tag + 1, timeout: .seconds(7))
                 address = host
                 return response
             } catch BridgeError.offline {
                 close()
+                return nil
+            } catch {
+                close()
+                throw error
             }
         }
+
+        func tryTailnet() async throws -> T? {
+            for host in hosts {
+                try Task.checkCancellation()
+                guard let peer = try? await tailnet.connect(to: host, port: port) else { continue }
+                if let reply = try await attempt(TailnetFramedStream(peer), host: host) { return reply }
+            }
+            return nil
+        }
+
+        var triedTailnet = false
+        for host in hosts {
+            // Login may finish while a direct connection is pending.
+            if !triedTailnet && tailnet.isRunning {
+                triedTailnet = true
+                if let reply = try await tryTailnet() { return reply }
+            }
+            guard !tailnet.isRunning || DirectFramedStream.isLocal(host) else { continue }
+            try Task.checkCancellation()
+            if let reply = try await attempt(DirectFramedStream(host: host, port: endpoint), host: host) {
+                return reply
+            }
+        }
+        try Task.checkCancellation()
+        if !triedTailnet && tailnet.isRunning, let reply = try await tryTailnet() { return reply }
+        if case .needsLogin = tailnet.state { throw BridgeError.needsLogin }
         throw BridgeError.offline
     }
 

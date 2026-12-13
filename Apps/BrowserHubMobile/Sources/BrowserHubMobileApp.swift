@@ -14,6 +14,12 @@ struct BrowserHubMobileApp: App {
                         .interactiveDismissDisabled()
                         .privacyShield()
                 }
+                .task { model.tailnet.start() }
+                .onChange(of: model.tailnet.isRunning) {
+                    if model.tailnet.isRunning && !model.pairing && !model.connected && model.host != nil {
+                        model.reconnect()
+                    }
+                }
                 .onOpenURL { model.openPairing(link: $0) }
                 .onChange(of: phase, initial: true) {
                     if phase == .active { model.activate() }
@@ -64,10 +70,23 @@ final class BrowserModel {
     var remoteSudoURL: URL { URL(string: "remote-sudo://")! }
     var address: String { connected ? client.address : host?.hosts.first ?? "" }
 
-    private var client = RemoteBridgeClient()
+    let tailnet = SwiftailNodeManager()
+    private var client: RemoteBridgeClient
+
     private var operation: Task<Void, Never>?
     private var authorization: Task<Void, Never>?
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
+
+    init() {
+        client = RemoteBridgeClient(tailnet: tailnet)
+    }
+
+    func switchTailnetAccount() async {
+        stop()
+        error = nil
+        await tailnet.resetIdentity()
+        if case .stopped = tailnet.state { tailnet.start() }
+    }
 
     func openApproval() {
         guard approval != nil else { return }
@@ -98,7 +117,7 @@ final class BrowserModel {
         operation?.cancel()
         operation = nil
         client.close()
-        client = RemoteBridgeClient()
+        client = RemoteBridgeClient(tailnet: tailnet)
         connecting = false
         connected = false
         sessions = []

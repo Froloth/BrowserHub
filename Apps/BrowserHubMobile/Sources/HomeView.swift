@@ -1,9 +1,11 @@
 import ABRemote
+import SafariServices
 import SwiftUI
 
 struct HomeView: View {
     let model: BrowserModel
     @State private var resetting = false
+    @State private var switchingAccount = false
 
     var body: some View {
         Group {
@@ -12,6 +14,22 @@ struct HomeView: View {
             } else {
                 NavigationStack {
                     List {
+                        Section {
+                            HStack {
+                                SwiftailStatusCard(manager: model.tailnet)
+                                Spacer(minLength: 0)
+                                Menu("Swiftail 설정", systemImage: "ellipsis.circle") {
+                                    Button("Tailnet 계정 변경") { switchingAccount = true }
+                                }
+                                .labelStyle(.iconOnly)
+                                .confirmationDialog("Mac 연결을 종료하고 이 기기의 Swiftail 로그인 정보를 삭제할까요?",
+                                                    isPresented: $switchingAccount, titleVisibility: .visible) {
+                                    Button("Tailnet 계정 변경", role: .destructive) {
+                                        Task { await model.switchTailnetAccount() }
+                                    }
+                                }
+                            }
+                        }
                         if let host = model.host { mac(host) }
                         else { onboarding }
                         if let error = model.error {
@@ -160,4 +178,47 @@ struct Badge: View {
         Text(text).font(.caption.weight(.semibold)).foregroundStyle(color)
             .padding(.horizontal, 10).padding(.vertical, 5).background(color.opacity(0.12), in: Capsule())
     }
+}
+
+struct SwiftailStatusCard: View {
+    let manager: SwiftailNodeManager
+    @State private var loggingIn = false
+
+    var body: some View {
+        switch manager.state {
+        case .stopped:
+            Button("Swiftail 연결") { manager.start() }
+        case .starting:
+            HStack {
+                ProgressView()
+                Text("Swiftail 네트워크 연결 중...")
+            }
+        case .needsLogin(let url):
+            Button { loggingIn = true } label: {
+                Label("Tailnet 로그인", systemImage: "network").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .sheet(isPresented: $loggingIn) { TailnetLogin(url: url).privacyShield() }
+        case .needsMachineAuth:
+            Label("Tailscale 관리 콘솔에서 기기 승인이 필요합니다.", systemImage: "clock")
+        case let .running(fqdn, addresses, peerCount):
+            Badge(text: "Swiftail 연결됨 · \(fqdn ?? addresses.first ?? "Tailnet") (피어 \(peerCount))",
+                  color: .green)
+        case .failed(let message):
+            VStack(alignment: .leading) {
+                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                Button("다시 연결") { manager.start() }.buttonStyle(.bordered)
+            }
+        }
+    }
+}
+
+private struct TailnetLogin: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        SFSafariViewController(url: url)
+    }
+
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }

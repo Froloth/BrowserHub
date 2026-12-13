@@ -14,6 +14,7 @@ struct PairingView: View {
                         Text(offer.hosts.joined(separator: ", ")).font(.callout.monospaced())
                         if model.host != nil { Text("완료하면 기존 Mac 연결을 교체합니다.").foregroundStyle(.secondary) }
                     }
+                    Section { SwiftailStatusCard(manager: model.tailnet) }
                     Section {
                         if let code = model.sas {
                             VStack(spacing: 14) {
@@ -31,6 +32,7 @@ struct PairingView: View {
                         }
                     }
                 } else {
+                    Section { SwiftailStatusCard(manager: model.tailnet) }
                     if model.scan {
                         Section("Mac의 QR 코드를 화면 안에 맞추세요") {
                             QRScanner { value in

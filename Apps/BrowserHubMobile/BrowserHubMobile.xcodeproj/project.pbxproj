@@ -7,6 +7,9 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		7C78E30D8A074334BA79AC07 /* Swiftail in Frameworks */ = {isa = PBXBuildFile; productRef = 7C78E30D8A074334BA79AC06 /* Swiftail */; };
+		7C78E30D8A074334BA79AC05 /* SwiftailBase in Frameworks */ = {isa = PBXBuildFile; productRef = 7C78E30D8A074334BA79AC04 /* SwiftailBase */; };
+		7C78E30D8A074334BA79AC01 /* SwiftailNodeManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C78E30D8A074334BA79AC02 /* SwiftailNodeManager.swift */; };
 		136B8C8F4700D5E0B70C3762 /* PairingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D57FA61A1494288F3C2C7CA /* PairingView.swift */; };
 		2076642D866A5936F39E9FBA /* RemoteBridgeClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = FD6B74A883EFDCBD3BF0E733 /* RemoteBridgeClient.swift */; };
 		3F713CCD9EE4B2D333964F1D /* PairedHostStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E019335C23CCCE6EECFCD25C /* PairedHostStore.swift */; };
@@ -19,6 +22,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		7C78E30D8A074334BA79AC02 /* SwiftailNodeManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwiftailNodeManager.swift; sourceTree = "<group>"; };
 		1A877DC18140F4AD5852780D /* BrowserHubMobileApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserHubMobileApp.swift; sourceTree = "<group>"; };
 		4622A93F4BAC5F33E82BE037 /* BrowserHubMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = BrowserHubMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		6D57FA61A1494288F3C2C7CA /* PairingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingView.swift; sourceTree = "<group>"; };
@@ -37,6 +41,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				B6BB2EF5A520A265E0D44DC6 /* ABRemote in Frameworks */,
+				7C78E30D8A074334BA79AC07 /* Swiftail in Frameworks */,
+				7C78E30D8A074334BA79AC05 /* SwiftailBase in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -53,6 +59,7 @@
 				6D57FA61A1494288F3C2C7CA /* PairingView.swift */,
 				FD6B74A883EFDCBD3BF0E733 /* RemoteBridgeClient.swift */,
 				D3C1CE81A93794F48C68945E /* RemoteCanvasView.swift */,
+				7C78E30D8A074334BA79AC02 /* SwiftailNodeManager.swift */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -100,6 +107,8 @@
 			);
 			name = BrowserHubMobile;
 			packageProductDependencies = (
+				7C78E30D8A074334BA79AC06 /* Swiftail */,
+				7C78E30D8A074334BA79AC04 /* SwiftailBase */,
 				D7C6D6AE909793010864CAD5 /* ABRemote */,
 			);
 			productName = BrowserHubMobile;
@@ -131,6 +140,7 @@
 			mainGroup = DEB26B7C210D1F3B5F51D6E3;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
+				7C78E30D8A074334BA79AC03 /* XCRemoteSwiftPackageReference "Swiftail" */,
 				74FF53FF405A4FB6E3805E63 /* XCLocalSwiftPackageReference "../../Packages/ABRemote" */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -166,6 +176,7 @@
 				136B8C8F4700D5E0B70C3762 /* PairingView.swift in Sources */,
 				2076642D866A5936F39E9FBA /* RemoteBridgeClient.swift in Sources */,
 				4DA67566D3BB26EE7DB5683E /* RemoteCanvasView.swift in Sources */,
+				7C78E30D8A074334BA79AC01 /* SwiftailNodeManager.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -179,7 +190,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = HY47J4787Q;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -266,7 +277,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				DEVELOPMENT_TEAM = HY47J4787Q;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -369,7 +380,28 @@
 		};
 /* End XCLocalSwiftPackageReference section */
 
+/* Begin XCRemoteSwiftPackageReference section */
+		7C78E30D8A074334BA79AC03 /* XCRemoteSwiftPackageReference "Swiftail" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/oozoofrog/Swiftail.git";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 0.1.4;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
 /* Begin XCSwiftPackageProductDependency section */
+		7C78E30D8A074334BA79AC06 /* Swiftail */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C78E30D8A074334BA79AC03 /* XCRemoteSwiftPackageReference "Swiftail" */;
+			productName = Swiftail;
+		};
+		7C78E30D8A074334BA79AC04 /* SwiftailBase */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 7C78E30D8A074334BA79AC03 /* XCRemoteSwiftPackageReference "Swiftail" */;
+			productName = SwiftailBase;
+		};
 		D7C6D6AE909793010864CAD5 /* ABRemote */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = ABRemote;
