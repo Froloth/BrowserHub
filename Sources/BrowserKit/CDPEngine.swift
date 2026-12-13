@@ -148,21 +148,54 @@ public final class CDPEngine: BrowserEngine {
 
     /// Clicks the center of element `index` with real mouse events. Refuses, before any input, an element that is
     /// detached, hidden, sizeless or covered, one whose target changes on hover, and any element of a tab that is not
-    /// shown (it takes no mouse events, and a script click would be an untrusted event).
+    /// shown (it takes no mouse events, and a script click would be an untrusted event). An element of a same-origin
+    /// frame is hit-tested in every document from the page down to it. A tab the click opened is named in the result.
     public func click(_ index: Int) throws -> String {
+        let before = tabIDs()
+        let (text, link) = try clickElement(index)
+        guard let before else { return text }
+        // Only a link waits for its tab, at most 200 ms; other clicks look once.
+        var opened = Set<String>()
+        for attempt in 0..<(link ? 5 : 1) {
+            if attempt > 0 { usleep(50_000) }
+            opened = (tabIDs() ?? before).subtracting(before)
+            if !opened.isEmpty { break }
+        }
+        return opened.isEmpty ? text : text + " (opened tab \(opened.sorted().joined(separator: ", ")); use select_tab to switch)"
+    }
+
+    /// The tab ids of the tab list, or nil when the engine has none to give.
+    private func tabIDs() -> Set<String>? {
+        guard let list = try? transport.tabs(), list.hasPrefix("Tabs") else { return nil }
+        return Set(list.split(separator: "\n").dropFirst().compactMap { $0.split(separator: " ").first.map(String.init) })
+    }
+
+    /// The click of `click`, and whether the element is in a link (which may open a tab).
+    private func clickElement(_ index: Int) throws -> (text: String, link: Bool) {
         func hitTest(afterMove: Bool = false) throws -> [String: Any] {
             let result = try evaluate(elementScript(index, """
+                const covered = hit => 'Element \(index) is covered by ' + hit.tagName.toLowerCase() + classHint(hit) +
+                  ' "' + String(hit.getAttribute('aria-label') || hit.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 40) + '".' +
+                  (inOverlay(hit) ? ' Dismiss the overlay first (click its close control or press Escape).' : '');
                 function center() {
-                  if (!el.isConnected || el.ownerDocument !== document) return 'Element \(index) is detached.';
-                  const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+                  const chain = frameChain(el);
+                  if (!el.isConnected || !chain) return 'Element \(index) is detached.';
+                  const r = el.getBoundingClientRect();
                   if (!r.width || !r.height || !el.checkVisibility({checkOpacity:true, checkVisibilityCSS:true}))
                     return 'Element \(index) is hidden or has no size.';
-                  const hit = document.elementFromPoint(x, y);
-                  if (!hit) return 'No hit at the center of element \(index).';
-                  if (hit !== el && !el.contains(hit))
-                    return 'Element \(index) is covered by ' + hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '') +
-                      ' "' + (hit.getAttribute('aria-label') || hit.textContent || '').trim().slice(0, 40) + '".';
-                  return {x, y, documentID:state?.id};
+                  let x = r.left + r.width / 2, y = r.top + r.height / 2;
+                  const points = [[el.ownerDocument, x, y, el]];
+                  for (const frame of chain) {
+                    const b = frame.getBoundingClientRect();
+                    x += b.left + (frame.clientLeft || 0); y += b.top + (frame.clientTop || 0);
+                    points.push([frame.ownerDocument, x, y, frame]);
+                  }
+                  for (let i = points.length - 1; i >= 0; i--) {
+                    const [doc, px, py, target] = points[i], hit = doc.elementFromPoint(px, py);
+                    if (!hit) return 'No hit at the center of element \(index).';
+                    if (hit !== target && !target.contains(hit)) return covered(hit);
+                  }
+                  return {x, y, documentID:state?.id, link: !!(el.closest && el.closest('a[href],area[href]'))};
                 }
                 if (document.visibilityState === 'hidden') return 'The tab is not shown, so it takes no mouse events. Select it with select_tab and show its window.';
                 return center();
@@ -179,7 +212,7 @@ public final class CDPEngine: BrowserEngine {
             throw BrowserError(.refused, "Could not confirm the click target after hover.")
         }
         for t in ["mousePressed", "mouseReleased"] { _ = try cdp("Input.dispatchMouseEvent", ["type": t, "x": x, "y": y, "button": "left", "clickCount": 1]) }
-        return String(format: "clicked at (%.0f, %.0f)", x.rounded(.towardZero), y.rounded(.towardZero))
+        return (String(format: "clicked at (%.0f, %.0f)", x.rounded(.towardZero), y.rounded(.towardZero)), point.bool("link") == true)
     }
 
     /// Replaces the text of a text field the way a person does: a real click on it (refused when covered), cmd+a, then
@@ -193,7 +226,7 @@ public final class CDPEngine: BrowserEngine {
         case "other": throw BrowserError(.invalidRequest, "Element \(index) is not a text field.")
         default: return json(kind)
         }
-        _ = try click(index)
+        _ = try clickElement(index)
         _ = try press("cmd+a")
         if text.isEmpty { _ = try press("Backspace") } else { _ = try cdp("Input.insertText", ["text": text]) }
         return "filled"
