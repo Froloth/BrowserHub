@@ -4,10 +4,10 @@ internal import ABRemote
 internal import Foundation
 
 struct RemoteSessionSettings: Sendable {
-    var framePollInterval: Duration = .milliseconds(100)
+    var framePollInterval: Duration = .milliseconds(33)
     /// Frames sent and not yet acknowledged before the pump waits for the phone.
-    var maxUnackedFrames = 2
-    var jpegQuality = RemoteFrameTranscoder.defaultQuality
+    var maxUnackedFrames = 3
+    var jpegQuality = 0.72
     /// How long an approval request is valid, in seconds.
     var approvalTTL: TimeInterval = 60
     var screencastMaxWidth = 1280
@@ -41,6 +41,9 @@ actor RemoteSessionController {
         var pointer = RemotePointerState()
         var lastSentSequence = 0
         var unacked: [Int] = []
+        var lastPageState: RemoteServerMessage?
+        var lastTabs: (count: Int, active: TabID?)?
+        var revision = 0
     }
 
     private let device: PairedMobileDevice
@@ -48,6 +51,7 @@ actor RemoteSessionController {
     private let send: RemoteMessageSink
     private var active: ActiveControl?
     private var pump: Task<Void, Never>?
+    private var statePoll: Task<Void, Never>?
     private var disconnected = false
 
     init(device: PairedMobileDevice, context: RemoteBridgeContext, send: @escaping RemoteMessageSink) {
@@ -134,7 +138,14 @@ actor RemoteSessionController {
         }
         try await send(.controlState(session: session.rawValue, phase: "controlling", detail: nil))
         startPump()
-        try await sendTabs()
+        await publishPageState(force: true)
+        guard active?.owner == owner else { return }
+        statePoll = Task { [weak self] in
+            while (try? await Task.sleep(for: .milliseconds(1500))) != nil {
+                guard let self else { return }
+                await self.publishPageState()
+            }
+        }
     }
 
     /// The RemoteSudo approval, or nil without a gate. The phone shows the pending card first.
@@ -170,6 +181,8 @@ actor RemoteSessionController {
         active = nil
         pump?.cancel()
         pump = nil
+        statePoll?.cancel()
+        statePoll = nil
         if control.pointer.buttonHeld, let point = control.pointer.lastPoint {
             var release = HumanInputParams(session: control.session, owner: control.owner, action: .mouseUp)
             release.x = point.x
@@ -192,12 +205,14 @@ actor RemoteSessionController {
         notePointer(params, completed: false)
         let result = try await daemon.call(.controlHumanInput, params, as: HumanInputResult.self)
         notePointer(params, completed: true)
-        if params.action == .tabSwitch {
-            try await startScreencast()
-            try await sendTabs()
-        }
+        if params.action == .tabSwitch { try await startScreencast() }
         if case .pointerMove = envelope.message { return }
         try await send(.inputResult(seq: envelope.seq, summary: result.summary))
+        switch envelope.message {
+        case .tap, .pointerUp, .insertText, .key, .navigate, .openURL, .switchTab:
+            await publishPageState()
+        default: break
+        }
     }
 
     /// A press counts as held before the daemon answers, so a lost answer still gets a release at the end.
@@ -211,11 +226,46 @@ actor RemoteSessionController {
     private func sendHandoffs() async throws {
         try await send(.handoffs(try await RemoteHandoffCatalog.handoffs(daemon)))
     }
+}
 
+// MARK: - Live page state
+
+extension RemoteSessionController {
     private func sendTabs() async throws {
         guard let control = active else { throw RemoteBridgeError.notControlling }
-        let tabs = try await daemon.call(.tabList, TabListParams(session: control.session), as: TabListResult.self)
-        try await send(RemoteHandoffCatalog.tabsMessage(tabs.tabs))
+        let result = try await daemon.call(.tabList, TabListParams(session: control.session), as: TabListResult.self)
+        guard active?.owner == control.owner else { return }
+        try await sendTabs(result.tabs)
+    }
+
+    private func sendTabs(_ tabs: [TabInfo]) async throws {
+        active?.lastTabs = (tabs.count, tabs.first(where: \.active)?.id)
+        try await send(RemoteHandoffCatalog.tabsMessage(tabs))
+    }
+
+    /// A newer input can supersede a poll while the daemon is answering.
+    private func publishPageState(force: Bool = false) async {
+        active?.revision += 1
+        guard let control = active, !Task.isCancelled else { return }
+        let params = TabListParams(session: control.session)
+        guard let tabs = try? await daemon.call(.tabList, params, as: TabListResult.self).tabs,
+              active?.owner == control.owner, active?.revision == control.revision else { return }
+        let selected = tabs.first(where: \.active)
+        if active?.lastTabs?.count != tabs.count || active?.lastTabs?.active != selected?.id {
+            try? await sendTabs(tabs)
+        }
+        let query = ControlStatusParams(session: control.session, owner: control.owner)
+        guard let status = try? await daemon.call(.controlStatus, query, as: ControlStatusResult.self),
+              active?.owner == control.owner, active?.revision == control.revision else { return }
+        let gate = status.liveGate ?? status.gate
+        let shown = selected ?? tabs.first
+        let state = RemoteServerMessage.pageState(
+            session: control.session.rawValue, url: String((shown?.url ?? "").prefix(2048)),
+            title: String((shown?.title ?? "").prefix(RemoteHandoffCatalog.maxTitleLength)),
+            gateKind: gate?.kind.rawValue, gateMarker: gate?.marker, tabCount: tabs.count)
+        guard force || active?.lastPageState != state else { return }
+        active?.lastPageState = state
+        try? await send(state)
     }
 }
 

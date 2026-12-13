@@ -21,6 +21,8 @@ final class MockDaemon: RemoteDaemonLink {
     /// True makes every `page.screencast frame` a new frame; false repeats sequence 1.
     let advancingFrames: Bool
     private let calls = Mutex<[DaemonCall]>([])
+    let liveGate = Mutex<GateInfo?>(GateInfo(kind: .captcha, marker: "frame:challenges"))
+    let tabs = Mutex([TabInfo(id: .first, url: "https://example.com/", title: "Example", active: true)])
     private let frameSequence = Mutex(0)
 
     init(advancingFrames: Bool = false) {
@@ -50,6 +52,16 @@ final class MockDaemon: RemoteDaemonLink {
     func call(_ method: RPCMethod, params: JSONValue?) async throws -> JSONValue {
         await Task.yield()
         calls.withLock { $0.append(DaemonCall(method: method, params: params)) }
+        if method == .tabList {
+            return try JSONValue(encoding: TabListResult(tabs: tabs.withLock { $0 }))
+        }
+        if method == .controlStatus, let name = params?["owner"]?.stringValue {
+            let owner = try ControlOwner(name)
+            let status = ControlStatusResult(
+                session: try SessionID("work"), state: .humanControl(owner: owner, preTakeoverURL: ""),
+                heldBy: owner, liveGate: liveGate.withLock { $0 })
+            return try JSONValue(encoding: status)
+        }
         return try Self.json(try answer(method, params: params))
     }
 
@@ -61,8 +73,6 @@ final class MockDaemon: RemoteDaemonLink {
         case .controlStatus:
             return #"{"session":"work","state":"handoffRequested","reason":"gateDetected","#
                 + #""gate":{"kind":"captcha","marker":"frame:challenges"}}"#
-        case .tabList:
-            return #"{"tabs":[{"id":"t1","url":"https://example.com/","title":"Example","active":true}]}"#
         case .controlTakeover:
             return #"{"session":"work","state":"humanControl","changed":true,"relaunched":false,"headless":true}"#
         case .controlHandback:

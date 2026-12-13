@@ -20,10 +20,15 @@ public struct ControlStatusResult: Sendable, Equatable, Codable {
     /// What the agent said when it asked for a person.
     public var reasonText: String?
     public var gate: GateInfo?
+    /// Gate currently visible to the human holding this lease.
+    public var liveGate: GateInfo?
     /// Whether the `owner` of the request holds the lease. Nil when the request named no owner.
     public var held: Bool?
 
-    public init(session: SessionID, state: ControlState, heldBy owner: ControlOwner? = nil) {
+    public init(
+        session: SessionID, state: ControlState, heldBy owner: ControlOwner? = nil, liveGate: GateInfo? = nil
+    ) {
+        self.liveGate = liveGate
         self.session = session
         self.state = state.name
         if case .handoffRequested(let reason) = state {

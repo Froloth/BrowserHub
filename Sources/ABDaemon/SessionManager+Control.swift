@@ -9,7 +9,16 @@ internal import ABProtocol
 extension SessionManager {
     func controlStatus(of id: SessionID, owner: ControlOwner?) async throws(ABError) -> ControlStatusResult {
         try requireSession(id)
-        return ControlStatusResult(session: id, state: await control.lease(of: id).state, heldBy: owner)
+        let lease = await control.lease(of: id)
+        var liveGate: GateInfo?
+        if let owner, lease.state.isHeld(by: owner), sessions[id]?.info.state == .running {
+            let coordinator = control
+            liveGate = try? await withPage(of: id, timeout: .seconds(2)) { browser, _ in
+                guard await coordinator.lease(of: id).isHeld(by: owner) else { return nil }
+                return try? await browser.tabs.activePage().detectGate(timeout: .milliseconds(800))
+            }
+        }
+        return ControlStatusResult(session: id, state: lease.state, heldBy: owner, liveGate: liveGate)
     }
 
     /// Offers control of the session to a person on behalf of the agent.

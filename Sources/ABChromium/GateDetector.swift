@@ -56,6 +56,11 @@ public enum GateDetector {
         if let marker = signInWallMarker(evidence.url) {
             return GateInfo(kind: .auth, marker: marker, tab: tab)
         }
+        for frame in evidence.frameURLs {
+            if let marker = signInWallMarker(frame, embedded: true) {
+                return GateInfo(kind: .auth, marker: marker, tab: tab)
+            }
+        }
         return nil
     }
 
@@ -161,6 +166,7 @@ extension GateDetector {
     private static let signInWalls: [(host: String, paths: [String])] = [
         (naverSignInHost, ["/nidlogin"]),
         ("login.aliexpress.com", []),
+        ("login.taobao.com", []),
         ("accounts.google.com", ["/v3/signin", "/signin/", "/servicelogin", "/interactivelogin"]),
         ("accounts.kakao.com", ["/login"])
     ]
@@ -204,13 +210,12 @@ extension GateDetector {
         return refused ? "text:akamai-access-denied" : nil
     }
 
-    static func signInWallMarker(_ url: String) -> String? {
+    static func signInWallMarker(_ url: String, embedded: Bool = false) -> String? {
         guard let location = location(of: url) else { return nil }
         for wall in signInWalls where wall.host == location.host {
-            if wall.paths.isEmpty { return "url:\(wall.host)" }
-            if let path = wall.paths.first(where: { location.path.hasPrefix($0) }) {
-                return "url:\(wall.host)\(path)"
-            }
+            let path = wall.paths.first { location.path.hasPrefix($0) }
+            guard wall.paths.isEmpty || path != nil else { return nil }
+            return embedded ? "frame:\(wall.host)" : "url:\(wall.host)\(path ?? "")"
         }
         return nil
     }

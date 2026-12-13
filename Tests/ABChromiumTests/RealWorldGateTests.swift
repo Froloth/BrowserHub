@@ -60,6 +60,22 @@ import Testing
         }
     }
 
+    @Test func taobaoChallengesTakePriorityOverEmbeddedSignIn() {
+        let search = "https://s.taobao.com/search"
+        let login = "https://login.taobao.com/member/login.jhtml?style=mini"
+        let punish = "https://s.taobao.com/_____tmd_____/punish"
+        #expect(Self.classify(GateEvidence(url: search, frameURLs: [login, punish]))
+            == GateInfo(kind: .captcha, marker: "frame:alibaba-punish", tab: .first))
+        #expect(Self.classify(GateEvidence(url: search, frameURLs: [login]))
+            == GateInfo(kind: .auth, marker: "frame:login.taobao.com", tab: .first))
+        #expect(Self.classify(GateEvidence(url: search)) == nil)
+        #expect(Self.classify(GateEvidence(url: login))
+            == GateInfo(kind: .auth, marker: "url:login.taobao.com", tab: .first))
+        #expect(Self.classify(GateEvidence(frameURLs: ["https://accounts.google.com/"])) == nil)
+        #expect(Self.classify(GateEvidence(frameURLs: ["https://accounts.google.com/ServiceLogin"]))?.marker
+            == "frame:accounts.google.com")
+    }
+
     @Test func onlyDedicatedSignInPagesAreAuthGates() {
         let walls: [(String, String)] = [
             ("https://nid.naver.com/nidlogin.login?mode=form&url=https://blog.naver.com/", "url:nid.naver.com/nidlogin"),

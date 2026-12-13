@@ -4,6 +4,7 @@ import ABRemote
 import CryptoKit
 import Foundation
 @testable import HubRemote
+import Synchronization
 import Testing
 
 /// The SIGMA handshake (`0x10` to `0x12`) and the encrypted session over a real loopback TCP connection, against a
@@ -116,6 +117,63 @@ import Testing
         await bridge.stop()
     }
 
+    @Test func pageStateFollowsTheLiveGateAndPopupTabs() async throws {
+        let daemon = MockDaemon()
+        let bridge = try await TestBridge.start(daemon: daemon, gate: nil)
+        let (_, session) = try await bridge.connectedPhone()
+        try await session.send(.takeControl(session: "work"))
+        try await expectPage(session, kind: "captcha", marker: "frame:challenges")
+        let owner = try #require(daemon.calls(.controlTakeover).first?.owner)
+        #expect(daemon.calls(.controlStatus).last?.owner == owner)
+
+        daemon.liveGate.withLock { $0 = GateInfo(kind: .auth, marker: "frame:login.taobao.com") }
+        try await session.send(.tap(try point(0.5, 0.5), count: 1))
+        try await expectPage(session, kind: "auth", marker: "frame:login.taobao.com")
+        daemon.liveGate.withLock { $0 = nil }
+        try await session.send(.key("Enter"))
+        try await expectPage(session, kind: nil, marker: nil)
+
+        // A popup can appear later without another phone input.
+        let popup = TabInfo(id: try TabID(number: 2), url: "https://example.org/", title: "OAuth", active: false)
+        daemon.tabs.withLock { $0.append(popup) }
+        let ids = try await session.expect("popup tabs") { message in
+            if case let .tabs(tabs, "t1") = message { return tabs.map(\.id) }
+            return nil
+        }
+        #expect(ids == ["t1", "t2"])
+        try await expectPage(session, kind: nil, marker: nil, count: 2)
+        session.close()
+        await bridge.stop()
+    }
+
+    @Test func switchingBetweenIdenticalPagesOnlyRepublishesTabs() async throws {
+        let daemon = MockDaemon()
+        var second = try #require(daemon.tabs.withLock { $0.first })
+        second.id = try TabID(number: 2)
+        second.active = false
+        daemon.tabs.withLock { $0.append(second) }
+        let messages = Mutex<[RemoteServerMessage]>([])
+        let context = RemoteBridgeContext(macName: "Mac", daemon: daemon, gate: nil)
+        let controller = RemoteSessionController(device: TestPhone().device, context: context) { message in
+            messages.withLock { $0.append(message) }
+        }
+        await controller.handle(RemoteClientEnvelope(seq: 1, message: .takeControl(session: "work")))
+        await controller.handle(RemoteClientEnvelope(seq: 2, message: .key("Enter")))
+        daemon.tabs.withLock { tabs in
+            tabs[0].active = false
+            tabs[1].active = true
+        }
+        await controller.handle(RemoteClientEnvelope(seq: 3, message: .switchTab("t2")))
+        await controller.close()
+        let sent = messages.withLock { $0 }
+        let selections = sent.compactMap { message -> String? in
+            if case .tabs(_, let active) = message { return active }
+            return nil
+        }
+        #expect(selections == ["t1", "t2"])
+        #expect(sent.count { if case .pageState = $0 { true } else { false } } == 1)
+    }
+
     @Test func framesWaitForAcknowledgements() async throws {
         let daemon = MockDaemon(advancingFrames: true)
         let bridge = try await TestBridge.start(daemon: daemon, gate: nil)
@@ -123,15 +181,16 @@ import Testing
         try await session.send(.takeControl(session: "work"))
         let first = try await nextFrameSequence(session)
         let second = try await nextFrameSequence(session)
-        #expect(second > first)
-        try await Task.sleep(for: .milliseconds(150))
-        let polls = daemon.calls(.pageScreencast).count { $0.action == "frame" }
-        try await Task.sleep(for: .milliseconds(400))
-        #expect(daemon.calls(.pageScreencast).count { $0.action == "frame" } == polls, "two frames wait for an ack")
-
-        try await session.send(.frameAck(sequence: second))
         let third = try await nextFrameSequence(session)
-        #expect(third > second)
+        #expect(second > first && third > second)
+        let polls = daemon.calls(.pageScreencast).count { $0.action == "frame" }
+        #expect(polls == 3)
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(daemon.calls(.pageScreencast).count { $0.action == "frame" } == polls, "three frames wait for an ack")
+
+        try await session.send(.frameAck(sequence: third))
+        let fourth = try await nextFrameSequence(session)
+        #expect(fourth > third)
         session.close()
         await bridge.stop()
     }
@@ -240,6 +299,16 @@ private func errorCode(_ session: PhoneSession, seq: UInt64) async throws -> Str
         if case let .error(answered, code, _) = message, answered == seq { return code }
         return nil
     }
+}
+
+private func expectPage(_ session: PhoneSession, kind: String?, marker: String?, count: Int = 1) async throws {
+    let state = try await session.expect("pageState") { message in
+        if case .pageState = message { return message }
+        return nil
+    }
+    #expect(state == .pageState(
+        session: "work", url: "https://example.com/", title: "Example",
+        gateKind: kind, gateMarker: marker, tabCount: count))
 }
 
 private func nextFrameSequence(_ session: PhoneSession) async throws -> Int {

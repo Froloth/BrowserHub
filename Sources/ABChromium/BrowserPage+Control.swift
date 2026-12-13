@@ -104,9 +104,8 @@ private enum HeldPointerPhase: Sendable {
 extension BrowserPage {
     /// How long a pointer action waits for the screencast to show what it did.
     static let pointerFrameWait: Duration = .milliseconds(400)
-    /// How long the press and each move of a held button wait for the picture to follow. Short, so the
-    /// page receives the hand's moves close to when the hand made them.
-    static let heldPointerFrameWait: Duration = .milliseconds(80)
+    /// Give the initial press one frame at 60 Hz. Drag moves never wait for the screencast.
+    static let pressFrameWait: Duration = .milliseconds(16)
 
     /// Presses and releases a button at a viewport point in CSS pixels. The browser decides what is
     /// under the point, as it does for a real pointer.
@@ -184,8 +183,10 @@ extension BrowserPage {
             let preFrame = screencast.sequence
             try await dispatch(input, deadline: deadline)
             if input.isMidPress {
-                let frameLimit = min(deadline, clock.now + Self.heldPointerFrameWait)
-                await waitForScreencastFrame(after: preFrame, until: frameLimit)
+                if case .held(.down, _) = input {
+                    let frameLimit = min(deadline, clock.now + Self.pressFrameWait)
+                    await waitForScreencastFrame(after: preFrame, until: frameLimit)
+                }
                 let navigated = refs.generation != preGeneration || currentURL != preURL
                 return ActionOutcome(
                     tab: tabID.rawValue, url: currentURL, generation: refs.generation, navigated: navigated,

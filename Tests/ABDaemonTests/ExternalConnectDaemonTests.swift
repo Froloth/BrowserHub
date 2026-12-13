@@ -68,6 +68,32 @@ import Testing
         }
     }
 
+    @Test func onlyTheLeaseHolderCanReadTheLiveGate() async throws {
+        try await Self.withManager { manager, endpoint, _ in
+            let session = try SessionID("ext")
+            _ = try await manager.connect(session, endpoint: endpoint.browserURL)
+            _ = try await manager.takeOver(session, owner: .cli, headed: false)
+            let unattached = try await manager.controlStatus(of: session, owner: .cli)
+            #expect(unattached.held == true && unattached.liveGate == nil)
+
+            let router = Router(
+                configuration: try DaemonConfiguration(paths: await manager.paths, buildID: "test", environment: [:]),
+                sessions: manager, shutdown: ShutdownRequest())
+            var move = HumanInputParams(session: session, owner: .cli, action: .mouseMove)
+            move.x = 10
+            move.y = 10
+            _ = try await router.humanInput(move)
+            let before = endpoint.methods
+            let anonymous = try await manager.controlStatus(of: session, owner: nil)
+            let other = try await manager.controlStatus(of: session, owner: ControlOwner("other"))
+            #expect(anonymous.liveGate == nil && other.liveGate == nil)
+            #expect(endpoint.methods == before)
+            let status = try await manager.controlStatus(of: session, owner: .cli)
+            #expect(status.held == true && status.gate == nil)
+            #expect(status.liveGate == GateInfo(kind: .auth, marker: "url:login.taobao.com", tab: .first))
+        }
+    }
+
     @Test func relaunchIsRefusedForAnExternalBrowser() async throws {
         try await Self.withManager { manager, endpoint, _ in
             let params = SessionConnectParams(
@@ -249,10 +275,16 @@ final class FakeBrowserHandler: ChannelInboundHandler {
             let id = command["id"], let method = command["method"]?.stringValue
         else { return }
         owner?.record(method)
-        let result: JSONValue =
-            method == "Browser.getVersion"
-            ? ["product": "FakeChrome/1.0", "protocolVersion": "1.3", "userAgent": "Mozilla/5.0 HeadlessChrome/1"]
-            : [:]
+        let result: JSONValue = switch method {
+        case "Browser.getVersion":
+            ["product": "FakeChrome/1.0", "protocolVersion": "1.3", "userAgent": "Mozilla/5.0 HeadlessChrome/1"]
+        case "Target.createTarget": ["targetId": "page"]
+        case "Target.attachToTarget": ["sessionId": "attached"]
+        case "Page.getFrameTree": ["frameTree": ["frame": ["id": "frame", "loaderId": "loader"]]]
+        case "Page.createIsolatedWorld": ["executionContextId": 1]
+        case "Runtime.evaluate": ["result": ["type": "object", "value": ["url": "https://login.taobao.com/"]]]
+        default: [:]
+        }
         let bytes = (try? JSONCoding.encode(JSONValue.object(["id": id, "result": result]))) ?? []
         write(WebSocketFrameEncoder.encode(.text, payload: bytes, mask: nil), context: context)
     }
