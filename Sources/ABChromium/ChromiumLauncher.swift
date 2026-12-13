@@ -72,7 +72,7 @@ public enum ChromiumArguments {
         return ([language.lowercased()] + (region.map { [$0.uppercased()] } ?? [])).joined(separator: "-")
     }
 
-    /// Command line for a launch. No flag here hides automation from web pages.
+    /// Command line for a launch. Disables `AutomationControlled` so `navigator.webdriver` stays false.
     public static func make(_ options: ChromiumLaunchOptions) -> [String] {
         let hostLanguage = language(of: options)
         var arguments = [
@@ -89,6 +89,7 @@ public enum ChromiumArguments {
             "--disable-background-timer-throttling",
             "--disable-backgrounding-occluded-windows",
             "--disable-renderer-backgrounding",
+            "--disable-blink-features=AutomationControlled",
             "--lang=\(hostLanguage)",
             "--accept-lang=\(hostLanguage)",
             "--window-size=1280,800"

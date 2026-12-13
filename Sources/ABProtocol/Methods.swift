@@ -119,10 +119,8 @@ public struct BrowserInfo: Sendable, Equatable, Codable {
     public var protocolVersion: String
     public var pid: Int32
     public var headless: Bool
-    /// What lets a site recognize this browser as automated. A browser driven over a debugging connection
-    /// always reports `navigator.webdriver`; a headless one also names `HeadlessChrome` in its user agent.
-    /// browserctl does not hide these signals; work that must not look automated belongs in the user's
-    /// own browser.
+    /// What lets a site recognize a headless Chromium browser: its user agent includes `HeadlessChrome`.
+    /// `AutomationControlled` is disabled so `navigator.webdriver` remains false.
     public var detectable: [String]?
 
     public init(product: String, protocolVersion: String, pid: Int32, headless: Bool, detectable: [String]? = nil) {
@@ -135,7 +133,7 @@ public struct BrowserInfo: Sendable, Equatable, Codable {
 
     /// The signals a page can read from a browser in this mode.
     public static func automationSignals(headless: Bool) -> [String] {
-        headless ? ["navigator.webdriver", "HeadlessChrome user agent"] : ["navigator.webdriver"]
+        headless ? ["HeadlessChrome user agent"] : []
     }
 }
 

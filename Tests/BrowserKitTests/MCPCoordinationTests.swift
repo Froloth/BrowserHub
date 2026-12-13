@@ -28,7 +28,7 @@ private func identity(_ name: String, pid: Int32 = getpid()) -> SessionIdentity 
         #expect(props["engine"]?["enum"] as? [String] == engines)
         #expect(props["backend"]?["enum"] as? [String] == ["chromium", "webkit"])
         let description = try #require(tools[0]["description"] as? String)
-        #expect(description.contains("navigator.webdriver and HeadlessChrome"), "the automated engine says sites can detect it")
+        #expect(description.contains("HeadlessChrome"), "the automated engine says headless mode is detectable")
         #expect(schema["required"] as? [String] == ["action"])
     }
 

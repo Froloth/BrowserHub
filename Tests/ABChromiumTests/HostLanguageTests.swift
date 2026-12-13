@@ -54,9 +54,10 @@ import Testing
         #expect(ChromiumArguments.normalizedLanguage(host) == host)
         let hostFlags = Self.languageFlags(ChromiumArguments.make(Self.options()))
         #expect(hostFlags == ["--lang=\(host)", "--accept-lang=\(host)"])
-        // The language is the host's; no flag hides automation or names another device.
+        // The language is the host's; AutomationControlled is disabled and no flag overrides the user agent.
         for arguments in [korean, fromEnvironment] {
-            #expect(!arguments.contains { $0.hasPrefix("--user-agent") || $0.contains("AutomationControlled") })
+            #expect(!arguments.contains { $0.hasPrefix("--user-agent") })
+            #expect(arguments.contains("--disable-blink-features=AutomationControlled"))
         }
     }
 }

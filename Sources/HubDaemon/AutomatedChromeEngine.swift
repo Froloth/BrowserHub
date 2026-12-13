@@ -85,7 +85,7 @@ extension HostedDaemon: AutomatedChromeBackend {
 
 /// The `browser` tool's `automated_chrome` engine: BrowserKit's `CDPEngine` on the active tab of one automated Chrome
 /// session. Page reads run in BrowserHub's isolated world and input goes through `Input.*`, as with `devtools`.
-/// Sites can tell this Chrome is automated (`navigator.webdriver`, `HeadlessChrome`); every result says so.
+/// Sites can tell headless Chrome is automated (`HeadlessChrome` user agent); every result says so.
 public final class AutomatedChromeEngine: HostedEngine, Sendable {
     /// Actions that send input to the page itself. Navigation and tab actions run as router commands, which check
     /// the lease and the gate on their own.
@@ -150,7 +150,7 @@ public final class AutomatedChromeEngine: HostedEngine, Sendable {
     public func label(_ args: [String: Any]) -> String? {
         let session = args["session"] as? String ?? SessionID.default.rawValue
         return "automated_chrome session \"\(session)\" "
-            + "(sites can tell it is automated: navigator.webdriver, HeadlessChrome)"
+            + "(sites can tell it is automated: HeadlessChrome)"
     }
 
     public func quitText(_ args: [String: Any]) -> String {

@@ -169,7 +169,7 @@ def main():
         text, cold = batch.ok({"action": "open", "url": base + "/signals.html"}, timeout=90)
         report["open (cold: daemon, Chrome, session)"] = round(cold)
         print(f"open: {text.splitlines()[0]} ({cold:.0f} ms)")
-        if "navigator.webdriver" not in text or "HeadlessChrome" not in text:
+        if "HeadlessChrome" not in text:
             raise Failure(f"the detectability label is missing: {text}")
         page, _ = batch.ok({"action": "page"})
         name, go, covered = element(page, r"input"), element(page, r'"Go"'), element(page, r'"Covered"')
@@ -227,8 +227,8 @@ def main():
         total = int(re.search(r"SIGNALS (\d+)", full).group(1))
         webdriver = int(re.search(r"^webdriver (\d+)", full, re.M).group(1))
         report["signals"] = total
-        if total - webdriver != 0 or total > 1:
-            raise Failure(f"signals {total}, more than navigator.webdriver")
+        if total != 0 or webdriver != 0:
+            raise Failure(f"signals {total}, webdriver {webdriver}")
 
         text, _ = batch.ok({"action": "quit"})
         print(f"quit: {text.splitlines()[0]}")
@@ -251,7 +251,7 @@ def main():
         if left:
             raise Failure(f"processes remain: {left}")
         print("PASS automated_chrome: actions, covered refusal, both isolated worlds, world after a tab switch, "
-              "signals only navigator.webdriver, no Chrome or daemon left")
+              "zero automation signals, no Chrome or daemon left")
         print(json.dumps(report, ensure_ascii=False))
         return 0
     except (Failure, subprocess.TimeoutExpired) as error:

@@ -252,7 +252,7 @@ public final class ChromiumBackendRoute: HostedEngine, Sendable {
         let session = (try? BackendArguments.session(args).rawValue) ?? SessionID.default.rawValue
         let path = (try? pinnedExecutable().path) ?? "?"
         return "chromium session \"\(session)\" (pinned \(path); no extension; "
-            + "sites can tell it is automated: navigator.webdriver, HeadlessChrome)"
+            + "sites can tell it is automated: HeadlessChrome when headless)"
     }
 
     public func quitText(_ args: [String: Any]) -> String {

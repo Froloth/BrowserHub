@@ -101,6 +101,32 @@ func buttons(in tree: JSONValue) -> [AXButton] {
 
 @Suite(.enabled(if: TestBrowser.executable != nil, "no Chromium-family browser is installed"), .serialized)
 struct ChromiumIntegrationTests {
+    @Test func navigatorWebdriverIsFalseOnSignalsPage() async throws {
+        let fixture = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/signals.html")
+        let html = try String(contentsOf: fixture, encoding: .utf8)
+        let server = try await FixtureServer.start(group: TestBrowser.group) { path, _ in
+            path == "/signals.html" ? FixtureResponse(body: html) : nil
+        }
+        defer { Task { await server.stop() } }
+
+        try await TestBrowser.with { browser in
+            let page = try await browser.activePage()
+            _ = try await page.open(try PageURL(parsing: server.url("/signals.html")))
+            let webdriver = try await page.eval(expression: "navigator.webdriver", world: .main)
+            #expect(webdriver.value == .bool(false))
+            try await Task.sleep(for: .milliseconds(300))
+            let report = try await page.eval(
+                expression: "document.getElementById('signals').textContent", world: .main)
+            let text = report.value.stringValue ?? ""
+            #expect(text.contains("SIGNALS 0"), "unexpected signals: \(text)")
+            #expect(text.contains("webdriver 0"))
+            #expect(text.contains("navigator.webdriver false"))
+        }
+    }
+
     @Test func launchAnswersOverThePipeAndClosesCleanly() async throws {
         let (product, status) = try await TestBrowser.with { browser in
             let version = try await browser.connection.send("Browser.getVersion")

@@ -26,8 +26,8 @@ browser engines
   extension               the user's Chrome with the BrowserHub extension; --profile <id> picks one of several
                           connected Chrome profiles. scripts/install-extension.sh sets it up.
   devtools                a separate Chrome with the BrowserHub profile, on an owned loopback port
-  automated_chrome        a headless Chrome per --session (default "default"), opened on first use; sites can tell
-                          it is automated (navigator.webdriver, HeadlessChrome). quit closes the session. Legacy:
+  automated_chrome        a headless Chrome per --session (default "default"), opened on first use; headless
+                          mode reports HeadlessChrome in its user agent. quit closes the session. Legacy:
                           kept until the independent backends reach parity (docs/AGENT_BROWSER_PLAN.md).
 
 independent backends (experimental; instead of --engine, no extension)

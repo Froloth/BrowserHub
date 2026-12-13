@@ -163,11 +163,12 @@ import Testing
         #expect(!ChromiumArguments.make(Self.options(headless: false)).contains { $0.hasPrefix("--headless") })
     }
 
-    @Test func neverDisablesTheSandboxOrHidesAutomation() {
+    @Test func neverDisablesTheSandboxAndDisablesAutomationControlled() {
         for headless in [true, false] {
             let arguments = ChromiumArguments.make(Self.options(headless: headless))
             #expect(!arguments.contains("--no-sandbox"))
-            #expect(!arguments.contains { $0.contains("AutomationControlled") })
+            #expect(arguments.contains("--disable-blink-features=AutomationControlled"))
+            #expect(!arguments.contains { $0.hasPrefix("--user-agent") })
         }
     }
 }
