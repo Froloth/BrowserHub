@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> BrowserHub is now part of **[Froloth/GestureHub](https://github.com/Froloth/GestureHub)**.
+> Go there for all browser engines, the `browserctl` CLI, the MCP server, and remote phone pairing (`remote serve`).
+> This standalone repository is archived for historical reference. The instructions below predate the move.
+
 # BrowserHub
 
 Desktop browser automation for AI agents on macOS. BrowserHub reads and operates web pages in the user's own browsers through three engines, and serves them as a CLI (`browserctl browser <action>`) and an MCP server (`browserctl mcp`). `browserctl` also carries the automated Chrome commands of the merged FrolothBrowser (`browserctl snapshot`, `browserctl har`, `browserctl tui`, …).

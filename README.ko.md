@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> BrowserHub를 **[Froloth/GestureHub](https://github.com/Froloth/GestureHub)**에 통합했습니다.
+> 모든 브라우저 엔진, `browserctl` CLI, MCP 서버, 휴대폰 원격 페어링(`remote serve`)은 이제 GestureHub에서 사용하세요.
+> BrowserHub 단독 저장소는 기록용으로 보관했습니다. 아래 안내는 통합 전 기준입니다.
+
 # BrowserHub
 
 macOS에서 AI 에이전트가 데스크톱 브라우저를 다루는 도구입니다. 세 가지 엔진으로 사용자의 브라우저에서 웹 페이지를 읽고 조작하며, CLI(`browserctl browser <동작>`)와 MCP 서버(`browserctl mcp`)로 제공합니다. 합쳐 들어온 FrolothBrowser의 자동화 Chrome 명령도 `browserctl`에 있습니다(`browserctl snapshot`, `browserctl har`, `browserctl tui` 등).
